@@ -1,0 +1,19 @@
+name = "magpie"
+defaultTargets = ["Magpie", "magpie", "magpie-test"]
+
+[[lean_lib]]
+name = "Magpie"
+
+[[lean_lib]]
+name = "Cli"
+
+[[lean_lib]]
+name = "Test"
+
+[[lean_exe]]
+name = "magpie"
+root = "Cli.Main"
+
+[[lean_exe]]
+name = "magpie-test"
+root = "Test.Main"
