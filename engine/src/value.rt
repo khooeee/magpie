@@ -1,0 +1,28 @@
+//! One SQL value.
+
+/// Text is borrowed from the table or the query, so a value is cheap to copy.
+#[derive(Clone, Copy)]
+pub enum Value<'a> {
+    Bool(bool),
+    Int(i128),
+    /// The first number divided by one more than the second, so the divisor is never zero.
+    Ratio(i128, u64),
+    /// Days since 1970-01-01.
+    Date(i32),
+    /// Seconds since 1970-01-01 00:00:00.
+    Timestamp(i64),
+    /// UTF-8.
+    Text(&'a [u8]),
+    Null,
+}
+
+impl Value<'_> {
+    pub fn is_null(&self) -> bool
+        ensures { result ≡ specs.is_null self.now }
+    {
+        match self {
+            Value::Null => true,
+            _ => false,
+        }
+    }
+}

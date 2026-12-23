@@ -1,0 +1,37 @@
+-- The texts that a `LIKE` pattern matches, by their bytes.
+
+from Prim.Native.Nat use ℕ
+from Rattle.engine.types use like-Tok as Tok
+from native.Bool use eqb, leb, ltb
+from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+
+-- In UTF-8, the bytes from 128 to 191 go on with a character, and any other starts one.
+abbrev pub starts_character : ℕ → Bool
+starts_character byte = ltb byte 128 || leb 192 byte
+
+-- What is left once the rest of a character is skipped.
+abbrev pub skip_character : List ℕ → List ℕ
+skip_character [] = []
+skip_character (byte ∷ text) = cond (starts_character byte) (byte ∷ text) (skip_character text)
+
+mod _ (matches_rest : List ℕ → Bool) where
+  -- `%` stands for any bytes at all, so the rest of the pattern may match from anywhere on.
+  abbrev pub from_anywhere : List ℕ → Bool
+  from_anywhere [] = matches_rest []
+  from_anywhere (byte ∷ text) = matches_rest (byte ∷ text) || from_anywhere text
+
+  abbrev pub after_character : List ℕ → Bool
+  after_character [] = false
+  after_character (_ ∷ text) = matches_rest (skip_character text)
+
+  abbrev pub after_byte : ℕ → List ℕ → Bool
+  after_byte _ [] = false
+  after_byte wanted (byte ∷ text) = eqb byte wanted && matches_rest text
+
+abbrev pub matches : List Tok → List ℕ → Bool
+matches [] [] = true
+matches [] (_ ∷ _) = false
+matches (Tok.Byte wanted ∷ pattern) text = after_byte (matches pattern) wanted text
+matches (Tok.One ∷ pattern) text = after_character (matches pattern) text
+matches (Tok.Any ∷ pattern) text = from_anywhere (matches pattern) text

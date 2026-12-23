@@ -1,0 +1,74 @@
+//! Calls of `COUNT`, `SUM` and the like.
+
+use crate::ast::Ast;
+use crate::bind::Binder;
+use crate::coerce::expect;
+use crate::size::{average, total, whole};
+use crate::ty::Ty;
+use crate::typed::Typed;
+use engine::{Agg, AggFn, Expr, Literal};
+
+pub fn is_aggregate(function: &str) -> bool {
+    matches!(function, "count" | "sum" | "avg" | "min" | "max")
+}
+
+pub fn has_aggregate(ast: &Ast) -> bool {
+    match ast {
+        Ast::Call(function, _, arguments) => is_aggregate(function) || arguments.iter().any(has_aggregate),
+        Ast::Compare(_, a, b) | Ast::Arith(_, a, b) | Ast::And(a, b) | Ast::Or(a, b) => {
+            has_aggregate(a) || has_aggregate(b)
+        }
+        Ast::Not(a) | Ast::Like(a, _) | Ast::IsNull(a) | Ast::Extract(_, a) => has_aggregate(a),
+        Ast::IsIn(a, options) => has_aggregate(a) || options.iter().any(has_aggregate),
+        Ast::Case(test, yes, no) => has_aggregate(test) || has_aggregate(yes) || has_aggregate(no),
+        Ast::Int(_) | Ast::Text(_) | Ast::Null | Ast::Bool(_) | Ast::Name(_) | Ast::Star => false,
+    }
+}
+
+/// The aggregate, and what its result is once it is in the given slot.
+pub fn bind_aggregate(
+    binder: &Binder<'_>,
+    function: &str,
+    distinct: bool,
+    arguments: &[Ast],
+    slot: usize,
+) -> Result<(Agg, Typed), String> {
+    let row_bits = binder.row_bits;
+    let result = |ty, size| Typed::new(Expr::Slot(slot), ty, size);
+    if arguments.len() != 1 {
+        return Err(format!("'{}' needs one argument", function));
+    }
+    if arguments[0] == Ast::Star {
+        if function != "count" || distinct {
+            return Err(format!("'*' is not supported in {}{}", function, if distinct { " DISTINCT" } else { "" }));
+        }
+        let one = Expr::Constant(Literal::Int(1));
+        return Ok((Agg { function: AggFn::Count, argument: one }, result(Ty::Int, whole(row_bits))));
+    }
+    let argument = binder.of_table().bind(&arguments[0])?;
+    if distinct && function != "count" {
+        return Err(format!("DISTINCT is not supported in '{}' yet", function));
+    }
+    Ok(match function {
+        "count" => {
+            let function = if distinct { AggFn::CountDistinct } else { AggFn::Count };
+            (Agg { function, argument: argument.expr }, result(Ty::Int, whole(row_bits)))
+        }
+        "min" | "max" => {
+            let function = if function == "min" { AggFn::Min } else { AggFn::Max };
+            let (ty, size) = (argument.ty, argument.size);
+            (Agg { function, argument: argument.expr }, result(ty, size))
+        }
+        _ => {
+            let argument = expect(Ty::Int, &format!("{}'s argument", function), argument)?;
+            let size = argument.size;
+            if function == "sum" {
+                let agg = Agg { function: AggFn::Sum, argument: argument.expr };
+                (agg, result(Ty::Int, total(size, row_bits)?))
+            } else {
+                let agg = Agg { function: AggFn::Avg, argument: argument.expr };
+                (agg, result(Ty::Ratio, average(size, row_bits)?))
+            }
+        }
+    })
+}

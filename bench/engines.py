@@ -1,11 +1,12 @@
 """Run SQL on Magpie and on ClickHouse over the same data."""
 
+import os
 import pathlib
 import subprocess
 import threading
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-MAGPIE = ROOT / ".lake/build/bin/magpie"
+MAGPIE = pathlib.Path(os.environ.get("MAGPIE", ROOT / "build/magpie")).resolve()
 
 # Only one ClickHouse process may use a data folder at a time.
 CLICKHOUSE_LOCK = threading.Lock()

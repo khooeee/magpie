@@ -1,0 +1,55 @@
+//! Dates and times as text.
+
+use engine::{civil_from_days, days_from_civil};
+
+/// The number that some ASCII digits spell, up to 65,535.
+fn digits(text: &[u8]) -> Option<u16> {
+    let mut n: u16 = 0;
+    for byte in text {
+        if !byte.is_ascii_digit() {
+            return None;
+        }
+        n = n.checked_mul(10)?.checked_add((*byte - b'0') as u16)?;
+    }
+    Some(n)
+}
+
+/// `YYYY-MM-DD`, as days since 1970-01-01. Refuses dates that don't exist.
+pub fn parse_date(text: &[u8]) -> Option<i32> {
+    if text.len() != 10 || text[4] != b'-' || text[7] != b'-' {
+        return None;
+    }
+    let (year, month, day) = (digits(&text[0..4])?, digits(&text[5..7])?, digits(&text[8..10])?);
+    if month < 1 || month > 12 || day > 31 {
+        return None;
+    }
+    let days = i32::try_from(days_from_civil(year as i32, month as u8, day as u8)).ok()?;
+    if civil_from_days(days) == (year as i64, month as i64, day as i64) { Some(days) } else { None }
+}
+
+/// `YYYY-MM-DD HH:MM:SS`, as seconds since 1970-01-01.
+pub fn parse_timestamp(text: &[u8]) -> Option<i64> {
+    if text.len() != 19 || (text[10] != b' ' && text[10] != b'T') || text[13] != b':' || text[16] != b':' {
+        return None;
+    }
+    let days = parse_date(&text[0..10])?;
+    let (hour, minute, second) = (digits(&text[11..13])?, digits(&text[14..16])?, digits(&text[17..19])?);
+    if hour > 23 || minute > 59 || second > 59 {
+        return None;
+    }
+    Some(days as i64 * 86400 + hour as i64 * 3600 + minute as i64 * 60 + second as i64)
+}
+
+pub fn format_date(days: i32) -> String {
+    let (year, month, day) = civil_from_days(days);
+    format!("{:04}-{:02}-{:02}", year, month, day)
+}
+
+pub fn format_timestamp(seconds: i64) -> String {
+    let rest = seconds.rem_euclid(86400);
+    let date = match i32::try_from(seconds.div_euclid(86400)) {
+        Ok(days) => format_date(days),
+        Err(_) => return format!("{} seconds since 1970", seconds),
+    };
+    format!("{} {:02}:{:02}:{:02}", date, rest / 3600, rest / 60 % 60, rest % 60)
+}

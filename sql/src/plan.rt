@@ -1,0 +1,60 @@
+//! Turns a parsed `SELECT` into a plan that the engine can run.
+
+use crate::aggregate::has_aggregate;
+use crate::ast::Select;
+use crate::bind::{Binder, Key};
+use crate::resolve::resolve;
+use crate::schema::Schema;
+use crate::size::can_compare;
+use engine::{Expr, Grouping, OrderKey, Query};
+
+pub struct Plan {
+    pub query: Query,
+    /// The headings of the answer's columns.
+    pub names: Vec<String>,
+}
+
+pub fn plan(schema: &Schema, rows: usize, parsed: &Select) -> Result<Plan, String> {
+    let select = resolve(schema, parsed)?;
+    let mut of_table = Binder::new(schema, rows, None);
+    let filter = match &select.filter {
+        Some(filter) => Some(of_table.condition("WHERE", filter)?),
+        None => None,
+    };
+    let mut keys: Vec<Key> = Vec::new();
+    let mut key_exprs: Vec<Expr> = Vec::new();
+    for ast in &select.group_by {
+        let typed = of_table.bind(ast)?;
+        keys.push(Key { ast: ast.clone(), ty: typed.ty, size: typed.size });
+        key_exprs.push(typed.expr);
+    }
+    let grouped = !select.group_by.is_empty()
+        || select.having.is_some()
+        || select.items.iter().any(|item| has_aggregate(&item.expr))
+        || select.order_by.iter().any(|key| has_aggregate(&key.expr));
+
+    let mut binder = Binder::new(schema, rows, if grouped { Some(keys) } else { None });
+    let mut project = Vec::new();
+    let mut names = Vec::new();
+    for item in &select.items {
+        project.push(binder.bind(&item.expr)?.expr);
+        names.push(match &item.alias {
+            Some(alias) => alias.clone(),
+            None => item.expr.label(),
+        });
+    }
+    let mut order = Vec::new();
+    for key in &select.order_by {
+        let typed = binder.bind(&key.expr)?;
+        can_compare(typed.size, typed.size)?;
+        order.push(OrderKey { expr: typed.expr, descending: key.descending });
+    }
+    let having = match &select.having {
+        Some(having) => Some(binder.condition("HAVING", having)?),
+        None => None,
+    };
+    let aggs = binder.into_aggs();
+    let grouping = if grouped { Some(Grouping { keys: key_exprs, aggs }) } else { None };
+    let query = Query { filter, grouping, having, order, offset: select.offset, limit: select.limit, project };
+    Ok(Plan { query, names })
+}

@@ -16,13 +16,16 @@ def magpie_ms(data, sql):
     for _ in range(3):
         done = engines.magpie(data, sql, "--time")
         if done.returncode != 0:
-            return None
+            if "function 'regexp_replace' is not supported yet" in done.stderr:
+                return None
+            raise SystemExit(done.stderr or f"Magpie exited with status {done.returncode}")
         times.append(float(done.stderr.split()[0]))
     return min(times[1:])
 
 
 def clickhouse_ms(data, sql):
     done = engines.clickhouse(data, ";".join([sql] * 3), "--time", "--format", "Null")
+    done.check_returncode()
     return min(float(t) for t in done.stderr.split()[1:]) * 1000
 
 

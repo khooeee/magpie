@@ -1,0 +1,66 @@
+//! The columns that a query reads.
+
+use crate::expr::Expr;
+use crate::plan::Query;
+
+fn add_slots(expr: &Expr, slots: &mut Vec<usize>) {
+    match expr {
+        Expr::Slot(slot) => slots.push(*slot),
+        Expr::Constant(_) => {}
+        Expr::Compare(_, a, b) => {
+            add_slots(a, slots);
+            add_slots(b, slots);
+        }
+        Expr::And(a, b) => {
+            add_slots(a, slots);
+            add_slots(b, slots);
+        }
+        Expr::Or(a, b) => {
+            add_slots(a, slots);
+            add_slots(b, slots);
+        }
+        Expr::Arith(_, a, b) => {
+            add_slots(a, slots);
+            add_slots(b, slots);
+        }
+        Expr::Not(a) => add_slots(a, slots),
+        Expr::Like(a, _) => add_slots(a, slots),
+        Expr::IsIn(a, _) => add_slots(a, slots),
+        Expr::Call(_, a) => add_slots(a, slots),
+        Expr::Choose(condition, yes, no) => {
+            add_slots(condition, slots);
+            add_slots(yes, slots);
+            add_slots(no, slots);
+        }
+    }
+}
+
+/// These may repeat. If one were missing, the engine would stop when it reads that column.
+pub fn slots_of(query: &Query) -> Vec<usize> {
+    let mut slots = Vec::new();
+    if let Some(filter) = &query.filter {
+        add_slots(filter, &mut slots);
+    }
+    match &query.grouping {
+        Some(grouping) => {
+            for key in &grouping.keys {
+                add_slots(key, &mut slots);
+            }
+            for agg in &grouping.aggs {
+                add_slots(&agg.argument, &mut slots);
+            }
+        }
+        None => {
+            if let Some(having) = &query.having {
+                add_slots(having, &mut slots);
+            }
+            for key in &query.order {
+                add_slots(&key.expr, &mut slots);
+            }
+            for expr in &query.project {
+                add_slots(expr, &mut slots);
+            }
+        }
+    }
+    slots
+}

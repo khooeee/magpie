@@ -1,0 +1,33 @@
+//! Answers a planned query over a table in memory.
+//!
+//! `run` is proved to give the answer that `specs/Answer.antt` defines. Numbers are exact: arithmetic
+//! that doesn't fit 128 bits stops the program, so an answer that comes back is never rounded or wrapped.
+
+#![targets("aarch64-macos", "x86_64-linux")]
+
+mod aggregate;
+mod calendar;
+mod column;
+mod compare;
+mod eval;
+mod expr;
+mod fraction;
+mod group;
+mod like;
+mod logic;
+mod plan;
+mod row;
+mod run;
+mod same;
+mod slots;
+mod sort;
+mod value;
+
+pub use calendar::{civil_from_days, days_from_civil};
+pub use column::{Column, Table};
+pub use expr::{ArithOp, CmpOp, Expr, Func, Literal, TimeUnit};
+pub use like::{Tok, matches};
+pub use plan::{Agg, AggFn, Grouping, OrderKey, Query};
+pub use run::run;
+pub use slots::slots_of;
+pub use value::Value;

@@ -1,0 +1,66 @@
+//! `ORDER BY`.
+
+use crate::compare::compare;
+use crate::eval::eval;
+use crate::plan::OrderKey;
+use crate::row::Row;
+use crate::value::Value;
+use std::cmp::Ordering;
+
+/// The first value and the rest. Every row has a value for each key, so the null is never used.
+fn split<'a, 'k>(values: &'k [Value<'a>]) -> (Value<'a>, &'k [Value<'a>])
+    ensures { (result.0 ≡ specs.first_or_null values.now) × (result.1.now ≡ specs.after_first values.now) }
+{
+    match values.split_first() {
+        Some((first, rest)) => (*first, rest),
+        None => (Value::Null, values),
+    }
+}
+
+/// Compares two rows by what their keys came to, from the first key to the last.
+fn compare_keys(mut order: &[OrderKey], mut a: &[Value<'_>], mut b: &[Value<'_>]) -> Ordering
+    ensures { result ≡ specs.by_values order.now a.now b.now }
+{
+    while let Some((key, later)) = order.split_first() {
+        let (x, rest_of_a) = split(a);
+        let (y, rest_of_b) = split(b);
+        let first = if key.descending { compare(x, y).reverse() } else { compare(x, y) };
+        match first {
+            Ordering::Equal => {}
+            _ => return first,
+        }
+        order = later;
+        a = rest_of_a;
+        b = rest_of_b;
+    }
+    Ordering::Equal
+}
+
+fn keys_of<'a>(order: &'a [OrderKey], row: Row<'a, '_>) -> Vec<Value<'a>>
+    ensures { result ≡ specs.values_of order.now row }
+{
+    let mut keys = Vec::with_capacity(order.len());
+    for key in order {
+        keys.push(eval(&key.expr, row));
+    }
+    keys
+}
+
+/// Rows with equal keys keep their order.
+pub fn sort<'a, 'b>(order: &'a [OrderKey], rows: Vec<Row<'a, 'b>>) -> Vec<Row<'a, 'b>>
+    ensures { specs.IsOrdered order.now rows result }
+{
+    if order.is_empty() {
+        return rows;
+    }
+    let mut keyed = Vec::with_capacity(rows.len());
+    for row in rows {
+        keyed.push((keys_of(order, row), row));
+    }
+    keyed.sort_by(|a, b| compare_keys(order, &a.0, &b.0));
+    let mut sorted = Vec::with_capacity(keyed.len());
+    for (_, row) in keyed {
+        sorted.push(row);
+    }
+    sorted
+}

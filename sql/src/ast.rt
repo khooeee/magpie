@@ -1,0 +1,61 @@
+//! A query as written, before names and types are resolved.
+
+use engine::{ArithOp, CmpOp, TimeUnit};
+
+#[derive(Clone, PartialEq)]
+pub enum Ast {
+    Int(i128),
+    Text(String),
+    Null,
+    Bool(bool),
+    Name(String),
+    Star,
+    Compare(CmpOp, Box<Ast>, Box<Ast>),
+    And(Box<Ast>, Box<Ast>),
+    Or(Box<Ast>, Box<Ast>),
+    Not(Box<Ast>),
+    Arith(ArithOp, Box<Ast>, Box<Ast>),
+    Like(Box<Ast>, String),
+    IsIn(Box<Ast>, Vec<Ast>),
+    IsNull(Box<Ast>),
+    Extract(TimeUnit, Box<Ast>),
+    /// The function's name in small letters, whether it says `DISTINCT`, and its arguments.
+    Call(String, bool, Vec<Ast>),
+    Case(Box<Ast>, Box<Ast>, Box<Ast>),
+}
+
+impl Ast {
+    /// The heading of a column that has no alias.
+    pub fn label(&self) -> String {
+        match self {
+            Ast::Name(name) => name.clone(),
+            Ast::Call(function, _, _) => function.clone(),
+            Ast::Extract(_, _) => String::from("extract"),
+            Ast::Case(_, _, _) => String::from("case"),
+            _ => String::from("?column?"),
+        }
+    }
+}
+
+#[derive(Clone)]
+pub struct SelectItem {
+    pub expr: Ast,
+    pub alias: Option<String>,
+}
+
+#[derive(Clone)]
+pub struct OrderItem {
+    pub expr: Ast,
+    pub descending: bool,
+}
+
+pub struct Select {
+    pub items: Vec<SelectItem>,
+    pub table: String,
+    pub filter: Option<Ast>,
+    pub group_by: Vec<Ast>,
+    pub having: Option<Ast>,
+    pub order_by: Vec<OrderItem>,
+    pub limit: Option<usize>,
+    pub offset: usize,
+}

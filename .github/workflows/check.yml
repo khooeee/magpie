@@ -5,10 +5,21 @@ on:
   push:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   check:
-    runs-on: ubuntu-latest
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
-      - uses: leanprover/lean-action@v1
-      - run: ./.lake/build/bin/magpie-test
+      - name: Install Rattle
+        id: rattle
+        run: |
+          brew install punnerud/rattle/rattle-macos
+          echo "version=$(brew list --versions rattle-macos | awk '{print $2}')" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/rattle-prove
+          key: rattle-prove-${{ runner.os }}-${{ runner.arch }}-${{ steps.rattle.outputs.version }}
+      - run: make check

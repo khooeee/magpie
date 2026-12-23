@@ -1,0 +1,102 @@
+//! Dates as counts of days from 1970-01-01, in the Gregorian calendar. Years start in March here, so the leap
+//! day is a year's last.
+
+use crate::expr::TimeUnit;
+
+pub const DAY: i64 = 86400;
+
+/// The year, month and day of a count of days.
+pub fn civil_from_days(days: i32) -> (i64, i64, i64)
+    ensures { result ≡ (specs.year_of days, specs.month_of days, specs.day_of days) }
+{
+    civil(days as i64)
+}
+
+fn civil(days: i64) -> (i64, i64, i64)
+    requires { specs.IsNear days }
+    ensures { result ≡ (specs.year_of days, specs.month_of days, specs.day_of days) }
+    ensures near { specs.IsNear result.0 }
+    ensures small { specs.IsSmall result.1 }
+{
+    let shifted = days + 719468;
+    let era = shifted.div_euclid(146097);
+    let day_of_era = shifted.rem_euclid(146097);
+    let year_of_era = (day_of_era - day_of_era / 1460 + day_of_era / 36524 - day_of_era / 146096) / 365;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let shifted_month = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * shifted_month + 2) / 5 + 1;
+    let month = if shifted_month < 10 { shifted_month + 3 } else { shifted_month - 9 };
+    let year = year_of_era + era * 400 + (if month <= 2 { 1 } else { 0 });
+    (year, month, day)
+}
+
+/// The other way round. The month and the day may lie outside their usual ranges.
+pub fn days_from_civil(year: i32, month: u8, day: u8) -> i64
+    ensures { result ≡ specs.days_from year (pos month) (pos day) }
+{
+    day_number(year as i64, month as i64, day as i64)
+}
+
+fn day_number(year: i64, month: i64, day: i64) -> i64
+    requires { specs.IsNear year × specs.IsSmall month × specs.IsSmall day }
+    ensures { result ≡ specs.days_from year month day }
+{
+    let shifted = if month <= 2 { year - 1 } else { year };
+    let era = shifted.div_euclid(400);
+    let year_of_era = shifted.rem_euclid(400);
+    let shifted_month = if month <= 2 { month + 9 } else { month - 3 };
+    let day_of_year = (153 * shifted_month + 2) / 5 + day - 1;
+    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+    era * 146097 + day_of_era - 719468
+}
+
+pub fn extract(unit: TimeUnit, seconds: i64) -> i64
+    ensures { result ≡ specs.extract unit seconds }
+{
+    match unit {
+        TimeUnit::Second => seconds.rem_euclid(60),
+        TimeUnit::Minute => seconds.div_euclid(60).rem_euclid(60),
+        TimeUnit::Hour => seconds.div_euclid(3600).rem_euclid(24),
+        TimeUnit::Day => civil(seconds.div_euclid(DAY)).2,
+        TimeUnit::Month => civil(seconds.div_euclid(DAY)).1,
+        TimeUnit::Year => civil(seconds.div_euclid(DAY)).0,
+    }
+}
+
+fn midnight(days: i64) -> i64
+    ensures { result ≡ days *ℤ pos 86400 }
+{
+    match days.checked_mul(DAY) {
+        Some(seconds) => seconds,
+        None => panic!("a timestamp needs more than 64 bits"),
+    }
+}
+
+fn back(seconds: i64, by: i64) -> i64
+    ensures { result ≡ seconds -ℤ by }
+{
+    match seconds.checked_sub(by) {
+        Some(earlier) => earlier,
+        None => panic!("a timestamp needs more than 64 bits"),
+    }
+}
+
+/// The start of the second, minute, hour, day, month or year.
+pub fn truncate(unit: TimeUnit, seconds: i64) -> i64
+    ensures { result ≡ specs.truncate unit seconds }
+{
+    match unit {
+        TimeUnit::Second => seconds,
+        TimeUnit::Minute => back(seconds, seconds.rem_euclid(60)),
+        TimeUnit::Hour => back(seconds, seconds.rem_euclid(3600)),
+        TimeUnit::Day => back(seconds, seconds.rem_euclid(DAY)),
+        TimeUnit::Month => {
+            let (year, month, _) = civil(seconds.div_euclid(DAY));
+            midnight(day_number(year, month, 1))
+        }
+        TimeUnit::Year => {
+            let (year, _, _) = civil(seconds.div_euclid(DAY));
+            midnight(day_number(year, 1, 1))
+        }
+    }
+}

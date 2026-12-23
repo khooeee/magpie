@@ -1,0 +1,50 @@
+//! What the engine runs: a whole `SELECT`, planned.
+
+use crate::expr::Expr;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum AggFn {
+    /// Counts the values that aren't null.
+    Count,
+    CountDistinct,
+    Sum,
+    Avg,
+    Min,
+    Max,
+}
+
+#[derive(Drop)]
+#[partial]
+pub struct Agg {
+    pub function: AggFn,
+    pub argument: Expr,
+}
+
+/// `GROUP BY`: a row for each distinct key, which holds the key and then the aggregates. With no keys the
+/// whole input is one group, even when it is empty.
+#[derive(Drop)]
+#[partial]
+pub struct Grouping {
+    pub keys: Vec<Expr>,
+    pub aggs: Vec<Agg>,
+}
+
+#[derive(Drop)]
+#[partial]
+pub struct OrderKey {
+    pub expr: Expr,
+    pub descending: bool,
+}
+
+/// `having`, `order` and `project` read the grouped row if there is a grouping, and the table's row if not.
+#[derive(Drop)]
+#[partial]
+pub struct Query {
+    pub filter: Option<Expr>,
+    pub grouping: Option<Grouping>,
+    pub having: Option<Expr>,
+    pub order: Vec<OrderKey>,
+    pub offset: usize,
+    pub limit: Option<usize>,
+    pub project: Vec<Expr>,
+}

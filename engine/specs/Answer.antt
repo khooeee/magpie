@@ -1,0 +1,105 @@
+-- The right answer to a query.
+
+from Rattle.core.specs.Sequences.Sort use Permutes, Sorts
+from Rattle.core.specs.Traits.Cmp use Equal, Ordering, and_then, list_eq, reversed
+from Rattle.engine.specs.Aggregates use aggregate, distinct, keep
+from Rattle.engine.specs.Expressions use eval, eval_all, holds
+from Rattle.engine.specs.Values use compare, same
+from Rattle.engine.types use
+    column-Table as Table, expr-Expr as Expr, plan-Agg as Agg, plan-Grouping as Grouping,
+    plan-OrderKey as OrderKey, plan-Query as Query, row-Row as Row, value-Value as Value
+from Prim.Native.Nat use suc, zero, ℕ
+from RattleOwnership.References use MutValue, RefValue
+from native.List use drop, take
+from std.Bool use Bool, cond, true
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- ---- FROM, WHERE
+
+-- The first `count` rows.
+abbrev pub rows_up_to : RefValue Table → (count : ℕ) → List Row
+rows_up_to _ zero = []
+rows_up_to table (suc count) = rows_up_to table count ++ [ Row.Stored table count ]
+
+abbrev pub meets : Option Expr → Row → Bool
+meets none _ = true
+meets (some condition) row = holds condition row
+
+-- ---- GROUP BY
+
+abbrev pub same_key : List Value → List Value → Bool
+same_key = list_eq same
+
+abbrev pub aggregates : List Agg → List Row → List Value
+aggregates [] _ = []
+aggregates (agg ∷ rest) rows =
+    aggregate agg.function (map (eval agg.argument) rows) ∷ aggregates rest rows
+
+-- A group's key, and then its aggregates.
+abbrev pub group_row : Grouping → (key : List Value) → List Row → List Value
+group_row grouping key rows = key ++ aggregates grouping.aggs rows
+
+abbrev pub has_key : Grouping → (key : List Value) → Row → Bool
+has_key grouping key row = same_key key (eval_all grouping.keys row)
+
+-- For each distinct key, in the order in which they first appear, the aggregates of the rows that have it.
+abbrev pub groups_by_key : Grouping → List Row → List (List Value)
+groups_by_key grouping rows =
+    map (λ key. group_row grouping key (keep (has_key grouping key) rows))
+      (distinct same_key (map (eval_all grouping.keys) rows))
+
+-- With no keys, all the rows make one group, even if there are none.
+abbrev pub groups_with : (keys : List Expr) → Grouping → List Row → List (List Value)
+groups_with [] grouping rows = [ group_row grouping [] rows ]
+groups_with (_ ∷ _) grouping rows = groups_by_key grouping rows
+
+abbrev pub groups : Grouping → List Row → List (List Value)
+groups grouping = groups_with grouping.keys grouping
+
+abbrev pub built : List Value → Row
+built values = Row.Built (record { now = values })
+
+abbrev pub grouped : Option Grouping → List Row → List Row
+grouped none rows = rows
+grouped (some grouping) rows = map built (groups grouping rows)
+
+-- ---- ORDER BY
+
+abbrev pub directed : (descending : Bool) → Ordering → Ordering
+directed descending ordering = cond descending (reversed ordering) ordering
+
+-- Later keys matter only where the earlier ones tie.
+abbrev pub by_keys : List OrderKey → Row → Row → Ordering
+by_keys [] _ _ = Equal
+by_keys (key ∷ rest) a b =
+    and_then (directed key.descending (compare (eval key.expr a) (eval key.expr b))) (by_keys rest a b)
+
+-- The same rows, in the order asked for, where rows that tie stay in the order that they had.
+abbrev pub IsOrdered : List OrderKey → (before after : List Row) → Type 0
+IsOrdered order before after =
+    let change : MutValue (List Row) = record { old = before; new = after } in
+    Permutes change × Sorts (by_keys order) change
+
+-- ---- OFFSET, LIMIT
+
+abbrev pub limited : Option ℕ → List Row → List Row
+limited none rows = rows
+limited (some limit) rows = take limit rows
+
+-- ---- The whole query
+
+abbrev pub to_order : Query → RefValue Table → List Row
+to_order query table =
+    keep (meets query.having)
+      (grouped query.grouping (keep (meets query.filter) (rows_up_to table table.now.rows)))
+
+abbrev pub projected : Query → List Row → List (List Value)
+projected query rows = map (eval_all query.project) (limited query.limit (drop query.offset rows))
+
+abbrev pub IsAnswer : Query → RefValue Table → List (List Value) → Type 0
+IsAnswer query table answer =
+    (ordered : List Row)
+    × IsOrdered query.order (to_order query table) ordered
+    × (answer ≡ projected query ordered)

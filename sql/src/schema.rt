@@ -1,0 +1,73 @@
+//! What a table looks like.
+
+/// The type of a stored column.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ColType {
+    Int16,
+    Int32,
+    Int64,
+    Date,
+    Timestamp,
+    Text,
+}
+
+impl ColType {
+    /// Bytes per value on disk. Text has no fixed width.
+    pub fn width(self) -> usize {
+        match self {
+            ColType::Int16 => 2,
+            ColType::Int32 | ColType::Date => 4,
+            ColType::Int64 | ColType::Timestamp => 8,
+            ColType::Text => 0,
+        }
+    }
+
+    fn sql(self) -> &'static str {
+        match self {
+            ColType::Int16 => "SMALLINT",
+            ColType::Int32 => "INTEGER",
+            ColType::Int64 => "BIGINT",
+            ColType::Date => "DATE",
+            ColType::Timestamp => "TIMESTAMP",
+            ColType::Text => "TEXT",
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct ColumnDef {
+    pub name: String,
+    pub kind: ColType,
+}
+
+#[derive(Clone, Debug)]
+pub struct Schema {
+    pub table: String,
+    pub columns: Vec<ColumnDef>,
+}
+
+/// SQL names match in any letter case.
+pub fn same_name(a: &str, b: &str) -> bool {
+    a.eq_ignore_ascii_case(b)
+}
+
+fn quoted(name: &str) -> String {
+    format!("\"{}\"", name.replace("\"", "\"\""))
+}
+
+impl Schema {
+    pub fn find(&self, name: &str) -> Option<usize> {
+        self.columns.iter().position(|column| same_name(&column.name, name))
+    }
+
+    /// The `CREATE TABLE` statement that defines this schema.
+    pub fn sql(&self) -> String {
+        let mut text = format!("CREATE TABLE {} (\n", quoted(&self.table));
+        for (i, column) in self.columns.iter().enumerate() {
+            let end = if i + 1 == self.columns.len() { "\n" } else { ",\n" };
+            text.push_str(&format!("  {} {} NOT NULL{}", quoted(&column.name), column.kind.sql(), end));
+        }
+        text.push_str(");\n");
+        text
+    }
+}

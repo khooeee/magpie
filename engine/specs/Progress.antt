@@ -1,0 +1,134 @@
+-- What the engine knows partway through the rows. Contracts between its own functions use these words, and the
+-- definition of the answer doesn't.
+
+from Prim.Native.Nat use suc, ℕ
+from Rattle.core.specs.Traits.Cmp use Equal, Ordering, and_then
+from Rattle.engine.specs.Aggregates use best, distinct, greater, keep, lesser, total
+from Rattle.engine.specs.Answer use directed, has_key, same_key
+from Rattle.engine.specs.Expressions use eval, eval_all
+from Rattle.engine.specs.Values use compare, is_null, same
+from Rattle.engine.types use
+    aggregate-Accumulator as Accumulator, expr-Expr as Expr, group-Group as Group, plan-Agg as Agg,
+    plan-AggFn as AggFn, plan-Grouping as Grouping, plan-OrderKey as OrderKey, row-Row as Row,
+    value-Value as Value
+from Rattle.std.specs.Collections.Hashed use Map, Set, has, lookup, size
+from RattleIntegers.Integer use ℤ
+from native.List use length
+from RattleGenerated.Prelude use ⊤
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- ---- Aggregates
+
+abbrev pub among : {A : Type 0} → (A → A → Bool) → A → List A → Bool
+among _ _ [] = false
+among equal x (y ∷ rest) = equal x y || among equal x rest
+
+abbrev pub known : List Value → List Value
+known = keep (λ value. not (is_null value))
+
+abbrev pub if_any : List Value → Value → Option Value
+if_any [] _ = none
+if_any (_ ∷ _) value = some value
+
+abbrev pub lesser_yet : Option Value → Value → Value
+lesser_yet none value = value
+lesser_yet (some first) value = lesser first value
+
+abbrev pub greater_yet : Option Value → Value → Value
+greater_yet none value = value
+greater_yet (some first) value = greater first value
+
+-- A set of the values so far.
+abbrev pub IsSetOf : List Value → Set Value → Type 0
+IsSetOf values set =
+    (size set ≡ length (distinct same values))
+    × ((value : Value) → has set (same value) ≡ among same value values)
+
+-- What an aggregate's state says of the values that it took in, which aren't null.
+abbrev pub IsStateOf : AggFn → List Value → Accumulator → Type 0
+IsStateOf function values (Accumulator.Count count) = (function ≡ AggFn.Count) × (count ≡ length values)
+IsStateOf function values (Accumulator.Distinct set) =
+    (function ≡ AggFn.CountDistinct) × IsSetOf values set
+IsStateOf function values (Accumulator.Sum count sum) =
+    (function ≡ AggFn.Sum) × (count ≡ length values) × (sum ≡ total values)
+IsStateOf function values (Accumulator.Avg count sum) =
+    (function ≡ AggFn.Avg) × (count ≡ length values) × (sum ≡ total values)
+IsStateOf function values (Accumulator.Min first) =
+    (function ≡ AggFn.Min) × (first ≡ if_any values (best lesser values))
+IsStateOf function values (Accumulator.Max first) =
+    (function ≡ AggFn.Max) × (first ≡ if_any values (best greater values))
+
+-- The states of a list of aggregates, once they have taken in these rows.
+abbrev pub AreStatesOf : List Agg → List Row → List Accumulator → Type 0
+AreStatesOf [] _ [] = ⊤
+AreStatesOf (agg ∷ aggs) rows (state ∷ states) =
+    IsStateOf agg.function (known (map (eval agg.argument) rows)) state × AreStatesOf aggs rows states
+AreStatesOf _ _ _ = ⊥
+
+-- ---- Groups
+
+-- Where a key first is among some keys.
+abbrev pub place_of : (key : List Value) → List (List Value) → Option ℕ
+place_of _ [] = none
+place_of key (first ∷ rest) =
+    cond (same_key key first) (some 0) (elim (place_of key rest) [ none ↦ none | some i ↦ some (suc i) ])
+
+-- Each group's states have taken in just the rows that have its key.
+abbrev pub AreGroupsOf : Grouping → List Row → List Group → Type 0
+AreGroupsOf _ _ [] = ⊤
+AreGroupsOf grouping rows (group ∷ rest) =
+    AreStatesOf grouping.aggs (keep (has_key grouping group.key) rows) group.states
+    × AreGroupsOf grouping rows rest
+
+abbrev pub keys_of : List Group → List (List Value)
+keys_of = map λ group. group.key
+
+-- The hash table knows the place of each key.
+abbrev pub HasPlaces : Map (List Value) ℕ → List (List Value) → Type 0
+HasPlaces places keys = (key : List Value) → lookup places (same_key key) ≡ place_of key keys
+
+-- No key is the same as a later one.
+abbrev pub AreApart : List (List Value) → Type 0
+AreApart [] = ⊤
+AreApart (key ∷ rest) = (among same_key key rest ≡ false) × AreApart rest
+
+abbrev pub keys_in : Grouping → List Row → List (List Value)
+keys_in grouping rows = map (eval_all grouping.keys) rows
+
+-- All that is known of the groups once they have taken in these rows.
+abbrev pub AreGathered : Grouping → List Row → List Group → Map (List Value) ℕ → Type 0
+AreGathered grouping rows groups places =
+    (keys_of groups ≡ distinct same_key (keys_in grouping rows))
+    × AreGroupsOf grouping rows groups
+    × HasPlaces places (keys_of groups)
+
+-- The same just before they take in a row with this key, whose group is at `place`.
+abbrev pub HasRoomFor : Grouping → List Row → (key : List Value) → List Group → Map (List Value) ℕ → ℕ → Type 0
+HasRoomFor grouping rows key groups places place =
+    (keys_of groups ≡ distinct same_key (keys_in grouping rows ++ [ key ]))
+    × AreGroupsOf grouping rows groups
+    × HasPlaces places (keys_of groups)
+    × (place_of key (keys_of groups) ≡ some place)
+
+-- ---- Sorting
+
+abbrev pub first_or_null : List Value → Value
+first_or_null [] = Value.Null
+first_or_null (value ∷ _) = value
+
+abbrev pub after_first : List Value → List Value
+after_first [] = []
+after_first (_ ∷ rest) = rest
+
+-- The order of two rows by what their keys came to.
+abbrev pub by_values : List OrderKey → (a b : List Value) → Ordering
+by_values [] _ _ = Equal
+by_values (key ∷ rest) a b =
+    and_then (directed key.descending (compare (first_or_null a) (first_or_null b)))
+      (by_values rest (after_first a) (after_first b))
+
+abbrev pub values_of : List OrderKey → Row → List Value
+values_of order row = map (λ key. eval key.expr row) order

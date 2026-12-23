@@ -1,0 +1,121 @@
+//! Reads tokens from left to right.
+
+use crate::token::{Token, tokenize};
+
+/// Words that end an expression, so they can't be names unless they are quoted.
+const RESERVED: [&str; 30] = [
+    "SELECT", "FROM", "WHERE", "GROUP", "BY", "HAVING", "ORDER", "LIMIT", "OFFSET", "AS", "AND", "OR", "NOT", "IN",
+    "IS", "LIKE", "BETWEEN", "CASE", "WHEN", "THEN", "ELSE", "END", "ASC", "DESC", "DISTINCT", "NULL", "TRUE",
+    "FALSE", "JOIN", "UNION",
+];
+
+/// Queries recurse as they run, so these keep the stack small.
+const MOST_TOKENS: usize = 10_000;
+const DEEPEST: usize = 200;
+
+pub struct Cursor {
+    tokens: Vec<Token>,
+    next: usize,
+    depth: usize,
+}
+
+impl Cursor {
+    pub fn new(sql: &str) -> Result<Cursor, String> {
+        let tokens = tokenize(sql)?;
+        if tokens.len() > MOST_TOKENS {
+            return Err(format!("the query is too long: it has over {} words", MOST_TOKENS));
+        }
+        Ok(Cursor { tokens, next: 0, depth: 0 })
+    }
+
+    pub fn peek(&self) -> Option<&Token> {
+        self.tokens.get(self.next)
+    }
+
+    pub fn advance(&mut self) {
+        self.next += 1;
+    }
+
+    pub fn fail<T>(&self, expected: &str) -> Result<T, String> {
+        let found = match self.peek() {
+            Some(token) => format!("'{}'", token.describe()),
+            None => String::from("the end"),
+        };
+        Err(format!("expected {} but found {}", expected, found))
+    }
+
+    /// Goes a level deeper into nested expressions. `leave` comes back out.
+    pub fn enter(&mut self) -> Result<(), String> {
+        self.depth += 1;
+        if self.depth > DEEPEST { Err(String::from("the query is nested too deeply")) } else { Ok(()) }
+    }
+
+    pub fn leave(&mut self) {
+        self.depth -= 1;
+    }
+
+    /// Skips a keyword if it is next.
+    pub fn takes_keyword(&mut self, keyword: &str) -> bool {
+        let found = match self.peek() {
+            Some(Token::Word(word)) => word.eq_ignore_ascii_case(keyword),
+            _ => false,
+        };
+        if found {
+            self.advance();
+        }
+        found
+    }
+
+    pub fn keyword(&mut self, keyword: &str) -> Result<(), String> {
+        if self.takes_keyword(keyword) { Ok(()) } else { self.fail(keyword) }
+    }
+
+    pub fn takes_symbol(&mut self, symbol: &str) -> bool {
+        let found = match self.peek() {
+            Some(Token::Symbol(next)) => *next == symbol,
+            _ => false,
+        };
+        if found {
+            self.advance();
+        }
+        found
+    }
+
+    pub fn symbol(&mut self, symbol: &str) -> Result<(), String> {
+        if self.takes_symbol(symbol) { Ok(()) } else { self.fail(&format!("'{}'", symbol)) }
+    }
+
+    pub fn takes_name(&mut self) -> Option<String> {
+        let name = match self.peek() {
+            Some(Token::Quoted(name)) => name.clone(),
+            Some(Token::Word(word)) if !RESERVED.iter().any(|reserved| reserved.eq_ignore_ascii_case(word)) => {
+                word.clone()
+            }
+            _ => return None,
+        };
+        self.advance();
+        Some(name)
+    }
+
+    pub fn name(&mut self, what: &str) -> Result<String, String> {
+        match self.takes_name() {
+            Some(name) => Ok(name),
+            None => self.fail(what),
+        }
+    }
+
+    pub fn count(&mut self, what: &str) -> Result<usize, String> {
+        let count = match self.peek() {
+            Some(Token::Number(n)) => *n,
+            _ => return self.fail(what),
+        };
+        self.advance();
+        usize::try_from(count).map_err(|_| format!("{} is too large", count))
+    }
+
+    /// Allows a last semicolon, and then nothing.
+    pub fn end(&mut self) -> Result<(), String> {
+        self.takes_symbol(";");
+        if self.peek().is_some() { self.fail("the end") } else { Ok(()) }
+    }
+}

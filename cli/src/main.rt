@@ -1,0 +1,79 @@
+//! The `magpie` command.
+
+#![dialect(Rust)]
+
+mod options;
+
+use magpie::{prepare, render_aligned, render_tsv};
+use options::{Options, parse_options};
+use sql::parse_create_table;
+use std::io::Write;
+use std::time::Instant;
+use storage::load_csv;
+
+const USAGE: &str = "Magpie, a column-store SQL database.
+
+  magpie load [--db DIR] --schema FILE CSV   load a CSV file as a new table
+  magpie query [--db DIR] [--tsv] [--time] SQL
+
+  --db DIR       the database folder (default: magpie-data)
+  --schema FILE  a CREATE TABLE statement naming the table and its columns
+  --tsv          print plain tab-separated values
+  --time         also print how long the query took, in milliseconds
+";
+
+fn print(text: &str) -> Result<(), String> {
+    std::io::stdout().write_all(text.as_bytes()).map_err(|error| format!("cannot print: {}", error))
+}
+
+fn print_error(text: &str) {
+    let _ = std::io::stderr().write_all(text.as_bytes());
+}
+
+fn load(options: &Options) -> Result<(), String> {
+    let (schema, csv) = match (&options.schema, options.rest.as_slice()) {
+        (Some(schema), [csv]) => (schema, csv),
+        _ => return Err(String::from("load needs --schema FILE and one CSV file")),
+    };
+    let text = std::fs::read_to_string(schema).map_err(|error| format!("cannot read {}: {}", schema, error))?;
+    let schema = parse_create_table(&text)?;
+    let start = Instant::now();
+    let rows = load_csv(&options.db, &schema, csv)?;
+    print(&format!("Loaded {} rows into '{}' in {} ms.\n", rows, schema.table, start.elapsed().as_millis()))
+}
+
+fn query(options: &Options) -> Result<(), String> {
+    let sql = match options.rest.as_slice() {
+        [sql] => sql,
+        _ => return Err(String::from("query needs one SQL statement in quotes")),
+    };
+    let start = Instant::now();
+    let prepared = prepare(&options.db, sql)?;
+    let rows = prepared.run();
+    let taken = start.elapsed();
+    print(&if options.tsv { render_tsv(&rows) } else { render_aligned(prepared.names(), &rows) })?;
+    if options.time {
+        print_error(&format!("{}.{:03} ms\n", taken.as_millis(), taken.as_micros() % 1000));
+    }
+    Ok(())
+}
+
+fn run(args: &[String]) -> Result<(), String> {
+    match args.first().map(|command| command.as_str()) {
+        Some("load") => load(&parse_options(&args[1..])?),
+        Some("query") => query(&parse_options(&args[1..])?),
+        None | Some("help") | Some("--help") => print(USAGE),
+        Some(command) => Err(format!("unknown command '{}'; try 'magpie help'", command)),
+    }
+}
+
+fn main() -> u8 {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    match run(&args) {
+        Ok(()) => 0,
+        Err(error) => {
+            print_error(&format!("magpie: {}\n", error));
+            1
+        }
+    }
+}

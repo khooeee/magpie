@@ -1,0 +1,38 @@
+//! The types of expressions.
+
+use crate::schema::ColType;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Ty {
+    Bool,
+    Int,
+    Ratio,
+    Date,
+    Timestamp,
+    Text,
+    /// A bare `NULL`, which fits anywhere.
+    Null,
+}
+
+impl Ty {
+    pub fn describe(self) -> &'static str {
+        match self {
+            Ty::Bool => "a condition",
+            Ty::Int => "a whole number",
+            Ty::Ratio => "a fraction",
+            Ty::Date => "a date",
+            Ty::Timestamp => "a timestamp",
+            Ty::Text => "text",
+            Ty::Null => "null",
+        }
+    }
+
+    pub fn of_column(kind: ColType) -> Ty {
+        match kind {
+            ColType::Int16 | ColType::Int32 | ColType::Int64 => Ty::Int,
+            ColType::Date => Ty::Date,
+            ColType::Timestamp => Ty::Timestamp,
+            ColType::Text => Ty::Text,
+        }
+    }
+}

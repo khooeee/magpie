@@ -1,0 +1,85 @@
+-- Dates as counts of days from 1970-01-01, in the Gregorian calendar.
+--
+-- These are the usual formulas, and the code computes the same ones. That they agree with the calendar is
+-- tested, and not proved.
+
+from Rattle.engine.types use expr-TimeUnit as TimeUnit
+from RattleIntegers.Integer use floor_div, leb_ℤ, ltb_ℤ, modulo, pos, ℤ, ◌*ℤ◌, ◌+ℤ◌, ◌-ℤ◌, ◌/ℤ◌, ◌≤ℤ◌
+from std.Bool use cond
+
+-- ---- Years that start in March, so that the leap day is a year's last
+
+-- 400 years, which always have the same number of days.
+abbrev pub era : ℤ → ℤ
+era days = floor_div (days +ℤ pos 719468) 146097
+
+abbrev pub day_of_era : ℤ → ℤ
+day_of_era days = pos (modulo (days +ℤ pos 719468) 146097)
+
+abbrev pub year_of_era : ℤ → ℤ
+year_of_era n = (n -ℤ n /ℤ pos 1460 +ℤ n /ℤ pos 36524 -ℤ n /ℤ pos 146096) /ℤ pos 365
+
+abbrev pub day_of_year : ℤ → ℤ
+day_of_year n =
+    let year = year_of_era n in
+    n -ℤ (pos 365 *ℤ year +ℤ year /ℤ pos 4 -ℤ year /ℤ pos 100)
+
+-- March is 0.
+abbrev pub shifted_month : ℤ → ℤ
+shifted_month day = (pos 5 *ℤ day +ℤ pos 2) /ℤ pos 153
+
+-- ---- The usual years
+
+abbrev pub month_of : ℤ → ℤ
+month_of days =
+    let month = shifted_month (day_of_year (day_of_era days)) in
+    cond (ltb_ℤ month (pos 10)) (month +ℤ pos 3) (month -ℤ pos 9)
+
+abbrev pub year_of : ℤ → ℤ
+year_of days =
+    year_of_era (day_of_era days) +ℤ era days *ℤ pos 400
+    +ℤ cond (leb_ℤ (month_of days) (pos 2)) (pos 1) (pos 0)
+
+abbrev pub day_of : ℤ → ℤ
+day_of days =
+    let day = day_of_year (day_of_era days) in
+    day -ℤ (pos 153 *ℤ shifted_month day +ℤ pos 2) /ℤ pos 5 +ℤ pos 1
+
+abbrev pub days_from : (year month day : ℤ) → ℤ
+days_from year month day =
+    let shifted = cond (leb_ℤ month (pos 2)) (year -ℤ pos 1) year in
+    let of_era = pos (modulo shifted 400) in
+    let from_march = cond (leb_ℤ month (pos 2)) (month +ℤ pos 9) (month -ℤ pos 3) in
+    let of_year = (pos 153 *ℤ from_march +ℤ pos 2) /ℤ pos 5 +ℤ day -ℤ pos 1 in
+    floor_div shifted 400 *ℤ pos 146097
+    +ℤ (of_era *ℤ pos 365 +ℤ of_era /ℤ pos 4 -ℤ of_era /ℤ pos 100 +ℤ of_year)
+    -ℤ pos 719468
+
+-- ---- Timestamps, in seconds from 1970-01-01 00:00:00
+
+abbrev pub day_at : ℤ → ℤ
+day_at seconds = floor_div seconds 86400
+
+abbrev pub extract : TimeUnit → ℤ → ℤ
+extract TimeUnit.Second seconds = pos (modulo seconds 60)
+extract TimeUnit.Minute seconds = pos (modulo (floor_div seconds 60) 60)
+extract TimeUnit.Hour seconds = pos (modulo (floor_div seconds 3600) 24)
+extract TimeUnit.Day seconds = day_of (day_at seconds)
+extract TimeUnit.Month seconds = month_of (day_at seconds)
+extract TimeUnit.Year seconds = year_of (day_at seconds)
+
+abbrev pub truncate : TimeUnit → ℤ → ℤ
+truncate TimeUnit.Second seconds = seconds
+truncate TimeUnit.Minute seconds = seconds -ℤ pos (modulo seconds 60)
+truncate TimeUnit.Hour seconds = seconds -ℤ pos (modulo seconds 3600)
+truncate TimeUnit.Day seconds = seconds -ℤ pos (modulo seconds 86400)
+truncate TimeUnit.Month seconds =
+    let days = day_at seconds in days_from (year_of days) (month_of days) (pos 1) *ℤ pos 86400
+truncate TimeUnit.Year seconds = days_from (year_of (day_at seconds)) (pos 1) (pos 1) *ℤ pos 86400
+
+-- Bounds that keep the arithmetic inside 64 bits.
+abbrev pub IsNear : ℤ → Type 0
+IsNear n = (pos 0 -ℤ pos 1000000000000000 ≤ℤ n) × (n ≤ℤ pos 1000000000000000)
+
+abbrev pub IsSmall : ℤ → Type 0
+IsSmall n = (pos 0 -ℤ pos 100000 ≤ℤ n) × (n ≤ℤ pos 100000)

@@ -1,29 +1,24 @@
 # Magpie
 
-A column-store SQL database in pure Lean, with a query engine proven correct. The goal is a good place on ClickBench without giving up the proofs. No C code: everything stays in Lean.
+Magpie is a column-store SQL database for ClickBench. Write the database in Rattle for Apple Silicon using [rattle-macos](https://github.com/punnerud/rattle-macos). Use AnTT for the proofs. The original Lean implementation in `lean/` is a reference for comparing results.
 
 ## Code map
 
-- `Magpie/Value.lean`, `Schema.lean`, `Calendar.lean`, `Format.lean`, `Like.lean`: values and their sort order, column types, dates, printing, `LIKE` matching.
-- `Magpie/Sql/`: SQL text to a plan. `Token` → `Parser`, `ParseExpr`, `ParseStatement` (text to `Ast`) → `Resolve` (aliases and item numbers) → `Coerce`, `Bind` (types) → `Planner`.
-- `Magpie/Plan/`: the plan the engine runs. `Expr` is a typed expression, `Query` a whole `SELECT`.
-- `Magpie/Engine/`: runs a plan. `Eval` expressions, `Accumulator` aggregates, `HashGroup` grouping, `Sort` ordering, `Run` all together. `Spec` is the readable definition of the right answer.
-- `Magpie/Proofs/`: `Query.lean` ends in `run_eq_spec`, that `Run` equals `Spec`. `Magpie/Proofs.lean` lists what is proved and fails the build if a proof is skipped.
-- `Magpie/Storage/`: files on disk. `Column` reads, `Builder` writes, `Files` is the folder layout, `Csv` and `Load` import a file.
-- `Magpie/Database.lean`: `query`, from SQL text to rows. `Cli/`: the `magpie` command.
-- `Test/`: `Units` for small pieces, `Queries` for SQL and CSV loading end to end.
-- `bench/`: ClickBench. Its queries and schema have a non-commercial licence, so they are downloaded, never committed.
+- `magpie.crates` describes the command and its dependencies. `cli/src/` handles options, loading and query output.
+- `magpie/src/` prepares a query, reads its columns and formats results.
+- `sql/src/` turns SQL into a plan. Start at `parse_statement.rt` for parsing, `resolve.rt` for names and `plan.rt` for planning. `bind.rt`, `coerce.rt` and `size.rt` check types and numeric bounds.
+- `storage/src/` loads CSV records in chunks and reads and writes column files.
+- `engine/src/` runs a plan over an in-memory table. Start at `run.rt`. Expressions, aggregates, grouping and sorting each have their own module.
+- `engine/specs/Answer.antt` defines a correct answer. `engine/lemmas/` contains supporting facts. `engine/proofs/` connects them to the code.
+- `tests/src/` covers dates and exact fractions. `tests/test_cli.py` exercises the built command.
+- `bench/` downloads the ClickBench sample and compares results and timings with ClickHouse. Keep the data, queries and schema out of Git.
 
 ## Rules
 
-- A change to `Engine/Run.lean` or anything it uses must keep `run_eq_spec` true. Change `Spec.lean` only when the meaning of SQL here changes.
-- Never use `sorry`, `axiom`, `native_decide`, `implemented_by`, `extern` or `unsafe`.
-- When something moves between proven and tested, update "What is proven" in the README.
+- Keep the `IsAnswer` contract on `run`. Change the specification only when the intended behavior changes. Document changes to proof coverage in the README.
+- Keep the engine in plain Rattle. The surrounding crates use Rattle's Rust dialect. Do not add foreign code, unsafe operations, axioms or skipped proofs.
+- Keep arithmetic exact. Reject queries whose intermediate values could overflow.
 
 ## Checks
 
-```sh
-lake build && ./.lake/build/bin/magpie-test
-```
-
-For a change to SQL, the engine or storage, also run `bench/check.py DATA_DIR`, about 30 seconds. `DATA_DIR` is made by `bench/fetch.sh DATA_DIR`; keep it in the main checkout's `data/`, which Git ignores.
+Run `make check` for the proof build, unit tests and command-line tests. For SQL, engine or storage changes also run `python3 bench/check.py DATA_DIR`. Prepare the data once with `bench/fetch.sh DATA_DIR` in the main checkout's ignored `data/` folder. The full comparison exits nonzero while query 29 needs regular expressions. Every other query must match.

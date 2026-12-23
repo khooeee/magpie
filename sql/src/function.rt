@@ -1,0 +1,44 @@
+//! Calls of the functions that give one value for each row.
+
+use crate::coerce::expect;
+use crate::parse_expr::time_unit;
+use crate::size::{NONE, whole};
+use crate::ty::Ty;
+use crate::typed::Typed;
+use engine::{Expr, Func, Literal};
+
+fn date_trunc(mut arguments: Vec<Typed>) -> Result<Typed, String> {
+    let usage = "date_trunc needs a unit in quotes and a timestamp";
+    let (from, unit) = match (arguments.pop(), arguments.pop()) {
+        (Some(from), Some(unit)) if arguments.is_empty() => (from, unit),
+        _ => return Err(String::from(usage)),
+    };
+    let name = match &unit.expr {
+        Expr::Constant(Literal::Text(name)) => String::from_utf8_lossy(name).to_string(),
+        _ => return Err(String::from(usage)),
+    };
+    let unit = match time_unit(&name) {
+        Some(unit) => unit,
+        None => return Err(format!("cannot truncate to '{}'", name)),
+    };
+    let from = expect(Ty::Timestamp, "date_trunc's second argument", from)?;
+    Ok(Typed::new(Expr::Call(Func::Truncate(unit), Box::new(from.expr)), Ty::Timestamp, NONE))
+}
+
+fn length(mut arguments: Vec<Typed>) -> Result<Typed, String> {
+    match (arguments.pop(), arguments.is_empty()) {
+        (Some(text), true) => {
+            let text = expect(Ty::Text, "length's argument", text)?;
+            Ok(Typed::new(Expr::Call(Func::Length, Box::new(text.expr)), Ty::Int, whole(63)))
+        }
+        _ => Err(String::from("length needs one argument")),
+    }
+}
+
+pub fn bind_call(function: &str, arguments: Vec<Typed>) -> Result<Typed, String> {
+    match function {
+        "length" => length(arguments),
+        "date_trunc" => date_trunc(arguments),
+        _ => Err(format!("function '{}' is not supported yet", function)),
+    }
+}

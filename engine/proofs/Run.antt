@@ -1,0 +1,14 @@
+-- A whole query.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Run ⦃this_target : ThisTarget⦄ where
+
+from Rattle.engine.crate.needs use run-keep-returns-in-None-goal, run-page-returns-goal
+from Rattle.engine.specs.Lemmas.Lists use keep_all
+from native.List use drop_of_length-le, take_of_length-le
+
+pub run-keep-returns-in-None {𝓁} : run-keep-returns-in-None-goal {𝓁}
+run-keep-returns-in-None facts = grind (keep_all facts.args.rows)
+
+pub run-page-returns {𝓁} : run-page-returns-goal {𝓁}
+run-page-returns facts = grind (drop_of_length-le, take_of_length-le)

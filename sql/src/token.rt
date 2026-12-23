@@ -1,0 +1,121 @@
+//! Splits SQL text into tokens.
+
+#[derive(Clone, PartialEq, Debug)]
+pub enum Token {
+    /// A bare word, which may be a keyword or a name.
+    Word(String),
+    /// A name in double quotes, never a keyword.
+    Quoted(String),
+    Number(i128),
+    Text(String),
+    Symbol(&'static str),
+}
+
+impl Token {
+    pub fn describe(&self) -> String {
+        match self {
+            Token::Word(word) => word.clone(),
+            Token::Quoted(name) => format!("\"{}\"", name),
+            Token::Number(n) => n.to_string(),
+            Token::Text(text) => format!("'{}'", text),
+            Token::Symbol(symbol) => symbol.to_string(),
+        }
+    }
+}
+
+const SYMBOLS: [(&str, &str); 14] = [
+    ("<>", "<>"),
+    ("!=", "<>"),
+    ("<=", "<="),
+    (">=", ">="),
+    ("(", "("),
+    (")", ")"),
+    ("*", "*"),
+    (",", ","),
+    (";", ";"),
+    ("=", "="),
+    ("<", "<"),
+    (">", ">"),
+    ("+", "+"),
+    ("-", "-"),
+];
+
+fn is_word(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || byte == b'_'
+}
+
+/// Reads up to the closing quote, where a doubled quote stands for one. Gives the text and where it ended.
+fn read_quoted(sql: &str, start: usize, quote: u8) -> Result<(String, usize), String> {
+    let bytes = sql.as_bytes();
+    let mut text: Vec<u8> = Vec::new();
+    let mut i = start;
+    while i < bytes.len() {
+        if bytes[i] != quote {
+            text.push(bytes[i]);
+            i += 1;
+        } else if i + 1 < bytes.len() && bytes[i + 1] == quote {
+            text.push(quote);
+            i += 2;
+        } else {
+            return match String::from_utf8(text) {
+                Ok(text) => Ok((text, i + 1)),
+                Err(_) => Err(String::from("the query isn't UTF-8")),
+            };
+        }
+    }
+    Err(format!("missing closing {}", quote as char))
+}
+
+fn read_number(word: &str, next: &[u8]) -> Result<Token, String> {
+    if next.len() >= 2 && next[0] == b'.' && next[1].is_ascii_digit() {
+        return Err(String::from("decimal numbers are not supported yet"));
+    }
+    match word.parse::<i128>() {
+        Ok(n) => Ok(Token::Number(n)),
+        Err(_) if word.bytes().all(|byte| byte.is_ascii_digit()) => Err(format!("the number {} is too large", word)),
+        Err(_) => Err(format!("'{}' is not a number", word)),
+    }
+}
+
+pub fn tokenize(sql: &str) -> Result<Vec<Token>, String> {
+    let bytes = sql.as_bytes();
+    let mut tokens = Vec::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        let byte = bytes[i];
+        if byte.is_ascii_whitespace() {
+            i += 1;
+        } else if bytes[i..].starts_with(b"--") {
+            while i < bytes.len() && bytes[i] != b'\n' {
+                i += 1;
+            }
+        } else if byte == b'\'' || byte == b'"' {
+            let (text, end) = read_quoted(sql, i + 1, byte)?;
+            tokens.push(if byte == b'"' { Token::Quoted(text) } else { Token::Text(text) });
+            i = end;
+        } else if is_word(byte) {
+            let start = i;
+            while i < bytes.len() && is_word(bytes[i]) {
+                i += 1;
+            }
+            let word = &sql[start..i];
+            tokens.push(if byte.is_ascii_digit() {
+                read_number(word, &bytes[i..])?
+            } else {
+                Token::Word(word.to_string())
+            });
+        } else {
+            match SYMBOLS.iter().find(|(written, _)| bytes[i..].starts_with(written.as_bytes())) {
+                Some((written, symbol)) => {
+                    tokens.push(Token::Symbol(symbol));
+                    i += written.len();
+                }
+                None => {
+                    let found = sql[i..].chars().next().unwrap_or('?');
+                    return Err(format!("unexpected character '{}'", found));
+                }
+            }
+        }
+    }
+    Ok(tokens)
+}

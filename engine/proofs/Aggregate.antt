@@ -1,0 +1,23 @@
+-- Each aggregate's state keeps up with the values that it takes in.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Aggregate ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Traits.Hash use default_hasher
+from Rattle.engine.crate.needs use aggregate-impl-Accumulator-a-add-returns-goal, aggregate-remember-returns-goal
+from Rattle.engine.specs.Lemmas.Aggregates use
+    greatest_append, known_none, known_one, least_append, set_append, total_append
+from native.List use length-append
+from std.List use [], append-nil, ◌∷◌
+
+pub aggregate-remember-returns {𝓁} : aggregate-remember-returns-goal {𝓁}
+aggregate-remember-returns facts values before =
+    set_append values facts.args.value facts.args.seen.old facts.args.seen.new before
+      (facts.insert.ensures.value default_hasher).1
+
+pub aggregate-impl-Accumulator-a-add-returns {𝓁} : aggregate-impl-Accumulator-a-add-returns-goal {𝓁}
+aggregate-impl-Accumulator-a-add-returns facts function values =
+    let value = facts.args.value in
+    grind
+      (append-nil values, known_none value, known_one value, length-append values [ value ],
+        total_append values value, least_append values value, greatest_append values value)

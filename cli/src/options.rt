@@ -1,0 +1,32 @@
+//! The command line's options.
+
+pub struct Options {
+    pub db: String,
+    pub schema: Option<String>,
+    pub tsv: bool,
+    pub time: bool,
+    /// What isn't an option.
+    pub rest: Vec<String>,
+}
+
+pub fn parse_options(args: &[String]) -> Result<Options, String> {
+    let mut options =
+        Options { db: String::from("magpie-data"), schema: None, tsv: false, time: false, rest: Vec::new() };
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--tsv" => options.tsv = true,
+            "--time" => options.time = true,
+            "--db" | "--schema" => {
+                let value = match args.next() {
+                    Some(value) => value.clone(),
+                    None => return Err(format!("{} needs a value", arg)),
+                };
+                if arg == "--db" { options.db = value } else { options.schema = Some(value) }
+            }
+            _ if arg.starts_with("--") => return Err(format!("unknown option '{}'", arg)),
+            _ => options.rest.push(arg.clone()),
+        }
+    }
+    Ok(options)
+}

@@ -1,0 +1,51 @@
+-- Lists that grow at the end, as the engine takes in rows.
+
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
+from Rattle.core.specs.Traits.Cmp use IsEquivalence
+from Rattle.engine.specs.Aggregates use distinct, keep
+from Rattle.engine.specs.Progress use among
+from std.Bool use Bool, cond, false, not, true, ◌||◌
+from std.List use List, [], append-nil, ◌++◌, ◌∷◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+mod _ {A : Type 0} where
+  pub keep_append : (test : A → Bool) (xs ys : List A) → keep test (xs ++ ys) ≡ keep test xs ++ keep test ys
+  keep_append _ [] _ = refl
+  keep_append test (x ∷ rest) ys = grind (keep_append test rest ys)
+
+  pub keep_same : (one other : A → Bool) → ((x : A) → one x ≡ other x) → (xs : List A) → keep one xs ≡ keep other xs
+  keep_same _ _ _ [] = refl
+  keep_same one other each (x ∷ rest) = grind (each x, keep_same one other each rest)
+
+  pub keep_all : (xs : List A) → keep (λ _. true) xs ≡ xs
+  keep_all [] = refl
+  keep_all (x ∷ rest) = ap (x ∷◌) (keep_all rest)
+
+mod _ {A : Type 0} {equal : A → A → Bool} (laws : IsEquivalence equal) where
+  pub among_append : (x : A) (ys zs : List A)
+      → among equal x (ys ++ zs) ≡ (among equal x ys || among equal x zs)
+  among_append _ [] _ = refl
+  among_append x (y ∷ rest) zs = grind (among_append x rest zs)
+
+  -- Taking out what equals `y` doesn't matter to what doesn't equal `y`.
+  among_keep : (x y : A) (zs : List A)
+      → equal x y ≡ false
+      → among equal x (keep (λ other. not (equal y other)) zs) ≡ among equal x zs
+  among_keep _ _ [] _ = refl
+  among_keep x y (z ∷ rest) differ =
+      grind (among_keep x y rest differ, differ, laws.congr y z x, laws.symm x y, laws.symm x z)
+
+  pub among_distinct : (x : A) (ys : List A) → among equal x (distinct equal ys) ≡ among equal x ys
+  among_distinct _ [] = refl
+  among_distinct x (y ∷ rest) =
+      by_bool (equal x y) (λ e. grind e)
+        λ e. grind (e, among_keep x y (distinct equal rest) e, among_distinct x rest)
+
+  pub distinct_append : (xs : List A) (x : A)
+      → distinct equal (xs ++ [ x ]) ≡ cond (among equal x xs) (distinct equal xs) (distinct equal xs ++ [ x ])
+  distinct_append [] _ = refl
+  distinct_append (y ∷ rest) x =
+      grind
+        (distinct_append rest x, laws.symm x y,
+          keep_append (λ other. not (equal y other)) (distinct equal rest) [ x ],
+          append-nil (keep (λ other. not (equal y other)) (distinct equal rest)))

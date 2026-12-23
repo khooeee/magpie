@@ -1,0 +1,30 @@
+//! Gets a query ready to run.
+
+use engine::{Table, Value, run, slots_of};
+use sql::{Plan, parse_select, plan};
+use storage::open_table;
+
+/// A planned query with the columns that it reads.
+pub struct Prepared {
+    plan: Plan,
+    table: Table,
+}
+
+pub fn prepare(db: &str, sql: &str) -> Result<Prepared, String> {
+    let select = parse_select(sql)?;
+    let stored = open_table(db, &select.table)?;
+    let plan = plan(&stored.schema, stored.rows, &select)?;
+    let table = stored.read_table(&slots_of(&plan.query))?;
+    Ok(Prepared { plan, table })
+}
+
+impl Prepared {
+    /// The headings of the answer's columns.
+    pub fn names(&self) -> &[String] {
+        &self.plan.names
+    }
+
+    pub fn run(&self) -> Vec<Vec<Value<'_>>> {
+        run(&self.plan.query, &self.table)
+    }
+}

@@ -52,7 +52,7 @@ def compare(data, sql):
     """None when the answers agree, otherwise what went wrong."""
     ours = engines.magpie(data, sql)
     if ours.returncode != 0:
-        return ours.stderr.strip()
+        return ours.stderr.strip() or f"Magpie exited with status {ours.returncode}"
     # ClickHouse adds up averages in 64 bits, which overflows for large IDs.
     exact = re.sub(r"\bAVG\((\w+)\)", r"AVG(toInt128(\1))", sql)
     theirs = engines.clickhouse(data, exact, "--format", "TabSeparatedWithNamesAndTypes")

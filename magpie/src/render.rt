@@ -1,0 +1,94 @@
+//! Answers as text.
+
+use crate::format::format_value;
+use engine::Value;
+
+/// The longest text that is shown whole in the aligned view.
+const LONGEST: usize = 60;
+
+/// One line per row, with tabs between values. Tabs, line breaks and backslashes inside a value are escaped.
+pub fn render_tsv(rows: &[Vec<Value<'_>>]) -> String {
+    let mut out = String::new();
+    for row in rows {
+        for (i, value) in row.iter().enumerate() {
+            if i > 0 {
+                out.push('\t');
+            }
+            for c in format_value(value).chars() {
+                match c {
+                    '\\' => out.push_str("\\\\"),
+                    '\t' => out.push_str("\\t"),
+                    '\n' => out.push_str("\\n"),
+                    '\r' => out.push_str("\\r"),
+                    c => out.push(c),
+                }
+            }
+        }
+        out.push('\n');
+    }
+    out
+}
+
+fn width(text: &str) -> usize {
+    text.chars().count()
+}
+
+fn cell(value: &Value<'_>) -> String {
+    let text = format_value(value).replace("\n", " ").replace("\r", " ");
+    if width(&text) <= LONGEST {
+        return text;
+    }
+    let mut short: String = text.chars().take(LONGEST - 1).collect();
+    short.push('…');
+    short
+}
+
+fn is_number(value: &Value<'_>) -> bool {
+    matches!(value, Value::Int(_) | Value::Ratio(_, _))
+}
+
+fn push_line(out: &mut String, cells: &[String], widths: &[usize], right: &[bool]) {
+    let mut line = String::new();
+    for i in 0..cells.len() {
+        if i > 0 {
+            line.push_str("  ");
+        }
+        let gap = " ".repeat(widths[i] - width(&cells[i]));
+        if right[i] {
+            line.push_str(&gap);
+            line.push_str(&cells[i]);
+        } else {
+            line.push_str(&cells[i]);
+            line.push_str(&gap);
+        }
+    }
+    out.push_str(line.trim_end());
+    out.push('\n');
+}
+
+/// Columns lined up for reading, with numbers on the right.
+pub fn render_aligned(names: &[String], rows: &[Vec<Value<'_>>]) -> String {
+    let mut widths: Vec<usize> = names.iter().map(|name| width(name)).collect();
+    let mut right = vec![!rows.is_empty(); names.len()];
+    let mut lines: Vec<Vec<String>> = Vec::new();
+    for row in rows {
+        let mut line = Vec::new();
+        for (i, value) in row.iter().enumerate() {
+            let text = cell(value);
+            widths[i] = widths[i].max(width(&text));
+            right[i] = right[i] && is_number(value);
+            line.push(text);
+        }
+        lines.push(line);
+    }
+    let mut out = String::new();
+    push_line(&mut out, names, &widths, &right);
+    let rules: Vec<String> = widths.iter().map(|width| "-".repeat(*width)).collect();
+    push_line(&mut out, &rules, &widths, &right);
+    for line in &lines {
+        push_line(&mut out, line, &widths, &right);
+    }
+    let count = if rows.len() == 1 { String::from("1 row") } else { format!("{} rows", rows.len()) };
+    out.push_str(&format!("({})\n", count));
+    out
+}

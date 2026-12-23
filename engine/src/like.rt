@@ -1,0 +1,54 @@
+//! `LIKE`.
+
+/// A piece of a pattern.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Tok {
+    /// `%`
+    Any,
+    /// `_`
+    One,
+    /// A byte that has to match itself.
+    Byte(u8),
+}
+
+/// The bytes after the first character of a UTF-8 text are of the form `10xxxxxx` while they belong to it.
+fn skip_character(mut text: &[u8]) -> &[u8]
+    ensures { result.now ≡ specs.skip_character text.now }
+{
+    while let Some((first, rest)) = text.split_first() {
+        if *first < 128 || 192 <= *first {
+            return text;
+        }
+        text = rest;
+    }
+    text
+}
+
+/// Does the pattern match the whole text?
+pub fn matches(pattern: &[Tok], text: &[u8]) -> bool
+    ensures { result ≡ specs.matches pattern.now text.now }
+{
+    match pattern.split_first() {
+        None => text.is_empty(),
+        Some((Tok::Byte(wanted), pattern)) => match text.split_first() {
+            None => false,
+            Some((first, text)) => *first == *wanted && matches(pattern, text),
+        },
+        Some((Tok::One, pattern)) => match text.split_first() {
+            None => false,
+            Some((_, text)) => matches(pattern, skip_character(text)),
+        },
+        Some((Tok::Any, pattern)) => {
+            let mut rest = text;
+            loop {
+                if matches(pattern, rest) {
+                    return true;
+                }
+                match rest.split_first() {
+                    None => return false,
+                    Some((_, shorter)) => rest = shorter,
+                }
+            }
+        }
+    }
+}

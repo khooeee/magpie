@@ -1,0 +1,204 @@
+//! Gives each name a slot and each expression a type.
+
+use crate::aggregate::{bind_aggregate, is_aggregate};
+use crate::ast::Ast;
+use crate::coerce::{expect, unify};
+use crate::function::bind_call;
+use crate::schema::{ColType, Schema};
+use crate::size::{NONE, Size, arith, bits, can_compare, either, whole};
+use crate::ty::Ty;
+use crate::typed::Typed;
+use engine::{Agg, Expr, Func, Literal, Tok};
+
+/// A `GROUP BY` key: what it says, and its type and size.
+pub struct Key {
+    pub ast: Ast,
+    pub ty: Ty,
+    pub size: Size,
+}
+
+/// What names mean in some part of a query.
+pub struct Binder<'a> {
+    schema: &'a Schema,
+    /// The number of bits in the table's row count.
+    pub row_bits: u32,
+    /// After grouping, a row holds these and then the aggregates. Nothing if there is no grouping.
+    keys: Option<Vec<Key>>,
+    aggs: Vec<Agg>,
+    /// What each aggregate says, so that a repeated one is worked out once.
+    written: Vec<Ast>,
+}
+
+/// A backslash makes the next character stand for itself.
+fn parse_pattern(pattern: &str) -> Vec<Tok> {
+    let mut tokens = Vec::new();
+    let mut escaped = false;
+    for byte in pattern.bytes() {
+        let token = match byte {
+            b'\\' if !escaped => {
+                escaped = true;
+                continue;
+            }
+            b'%' if !escaped => Tok::Any,
+            b'_' if !escaped => Tok::One,
+            _ => Tok::Byte(byte),
+        };
+        escaped = false;
+        if token != Tok::Any || tokens.last() != Some(&Tok::Any) {
+            tokens.push(token);
+        }
+    }
+    if escaped {
+        tokens.push(Tok::Byte(b'\\'));
+    }
+    tokens
+}
+
+fn number(what: &str, typed: Typed) -> Result<Typed, String> {
+    match typed.ty {
+        Ty::Int | Ty::Ratio | Ty::Null => Ok(typed),
+        ty => Err(format!("{} needs a number, not {}", what, ty.describe())),
+    }
+}
+
+impl<'a> Binder<'a> {
+    pub fn new(schema: &'a Schema, rows: usize, keys: Option<Vec<Key>>) -> Binder<'a> {
+        Binder { schema, row_bits: bits(rows as u128), keys, aggs: Vec::new(), written: Vec::new() }
+    }
+
+    /// The same table with no grouping, for what is inside an aggregate.
+    pub fn of_table(&self) -> Binder<'a> {
+        Binder { schema: self.schema, row_bits: self.row_bits, keys: None, aggs: Vec::new(), written: Vec::new() }
+    }
+
+    pub fn into_aggs(self) -> Vec<Agg> {
+        self.aggs
+    }
+
+    fn column(&self, name: &str) -> Result<Typed, String> {
+        if self.keys.is_some() {
+            return Err(format!("column '{}' must be in GROUP BY or inside an aggregate", name));
+        }
+        let i = match self.schema.find(name) {
+            Some(i) => i,
+            None => return Err(format!("no column named '{}'", name)),
+        };
+        let kind = self.schema.columns[i].kind;
+        let size = match kind {
+            ColType::Int16 => whole(15),
+            ColType::Int32 => whole(31),
+            ColType::Int64 => whole(63),
+            _ => NONE,
+        };
+        Ok(Typed::new(Expr::Slot(i), Ty::of_column(kind), size))
+    }
+
+    /// The key that says the same as an expression.
+    fn key(&self, ast: &Ast) -> Option<Typed> {
+        let keys = self.keys.as_ref()?;
+        let i = keys.iter().position(|key| key.ast == *ast)?;
+        Some(Typed::new(Expr::Slot(i), keys[i].ty, keys[i].size))
+    }
+
+    fn aggregate(&mut self, ast: &Ast, function: &str, distinct: bool, arguments: &[Ast]) -> Result<Typed, String> {
+        let keys = match &self.keys {
+            Some(keys) => keys.len(),
+            None => return Err(format!("'{}' is not allowed here", function)),
+        };
+        let known = self.written.iter().position(|written| written == ast);
+        let place = known.unwrap_or(self.aggs.len());
+        let (agg, result) = bind_aggregate(self, function, distinct, arguments, keys + place)?;
+        if known.is_none() {
+            self.aggs.push(agg);
+            self.written.push(ast.clone());
+        }
+        Ok(result)
+    }
+
+    pub fn condition(&mut self, what: &str, ast: &Ast) -> Result<Expr, String> {
+        let typed = self.bind(ast)?;
+        Ok(expect(Ty::Bool, what, typed)?.expr)
+    }
+
+    fn is_in(&mut self, a: &Ast, options: &[Ast]) -> Result<Typed, String> {
+        let a = self.bind(a)?;
+        let mut literals = Vec::new();
+        for option in options {
+            let option = self.bind(option)?;
+            let option = expect(a.ty, "each IN option", option)?;
+            can_compare(a.size, option.size)?;
+            match option.expr {
+                Expr::Constant(Literal::Null) => return Err(String::from("NULL inside IN is not supported yet")),
+                Expr::Constant(literal) => literals.push(literal),
+                _ => return Err(String::from("IN needs a list of plain values")),
+            }
+        }
+        Ok(Typed::new(Expr::IsIn(Box::new(a.expr), literals), Ty::Bool, NONE))
+    }
+
+    pub fn bind(&mut self, ast: &Ast) -> Result<Typed, String> {
+        if let Some(key) = self.key(ast) {
+            return Ok(key);
+        }
+        let test = |expr| Typed::new(expr, Ty::Bool, NONE);
+        Ok(match ast {
+            Ast::Int(n) => Typed::new(Expr::Constant(Literal::Int(*n)), Ty::Int, whole(bits(n.unsigned_abs()))),
+            Ast::Text(text) => {
+                Typed::new(Expr::Constant(Literal::Text(text.as_bytes().to_vec())), Ty::Text, NONE)
+            }
+            Ast::Bool(b) => test(Expr::Constant(Literal::Bool(*b))),
+            Ast::Null => Typed::new(Expr::Constant(Literal::Null), Ty::Null, NONE),
+            Ast::Name(name) => self.column(name)?,
+            Ast::Star => return Err(String::from("'*' is only allowed on its own or in COUNT(*)")),
+            Ast::Compare(op, a, b) => {
+                let (a, b) = (self.bind(a)?, self.bind(b)?);
+                let (a, b, _) = unify("compare", a, b)?;
+                can_compare(a.size, b.size)?;
+                test(Expr::Compare(*op, Box::new(a.expr), Box::new(b.expr)))
+            }
+            Ast::And(a, b) => {
+                let (a, b) = (self.condition("AND", a)?, self.condition("AND", b)?);
+                test(Expr::And(Box::new(a), Box::new(b)))
+            }
+            Ast::Or(a, b) => {
+                let (a, b) = (self.condition("OR", a)?, self.condition("OR", b)?);
+                test(Expr::Or(Box::new(a), Box::new(b)))
+            }
+            Ast::Not(a) => test(Expr::Not(Box::new(self.condition("NOT", a)?))),
+            Ast::Arith(op, a, b) => {
+                let (a, b) = (number("arithmetic", self.bind(a)?)?, number("arithmetic", self.bind(b)?)?);
+                let (a, b, ty) = unify("do arithmetic on", a, b)?;
+                let size = arith(*op, a.size, b.size)?;
+                Typed::new(Expr::Arith(*op, Box::new(a.expr), Box::new(b.expr)), ty, size)
+            }
+            Ast::Like(a, pattern) => {
+                let a = expect(Ty::Text, "LIKE", self.bind(a)?)?;
+                test(Expr::Like(Box::new(a.expr), parse_pattern(pattern)))
+            }
+            Ast::IsIn(a, options) => self.is_in(a, options)?,
+            Ast::IsNull(a) => test(Expr::Call(Func::IsNull, Box::new(self.bind(a)?.expr))),
+            Ast::Extract(unit, a) => {
+                let a = expect(Ty::Timestamp, "extract's argument", self.bind(a)?)?;
+                Typed::new(Expr::Call(Func::Extract(*unit), Box::new(a.expr)), Ty::Int, whole(40))
+            }
+            Ast::Case(condition, yes, no) => {
+                let condition = self.condition("WHEN", condition)?;
+                let (yes, no) = (self.bind(yes)?, self.bind(no)?);
+                let (yes, no, ty) = unify("mix in one CASE", yes, no)?;
+                let size = either(yes.size, no.size);
+                Typed::new(Expr::Choose(Box::new(condition), Box::new(yes.expr), Box::new(no.expr)), ty, size)
+            }
+            Ast::Call(function, distinct, arguments) if is_aggregate(function) => {
+                self.aggregate(ast, function, *distinct, arguments)?
+            }
+            Ast::Call(function, true, _) => return Err(format!("DISTINCT is not allowed in '{}'", function)),
+            Ast::Call(function, false, arguments) => {
+                let mut bound = Vec::new();
+                for argument in arguments {
+                    bound.push(self.bind(argument)?);
+                }
+                bind_call(function, bound)?
+            }
+        })
+    }
+}

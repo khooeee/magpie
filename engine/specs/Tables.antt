@@ -1,0 +1,52 @@
+-- What a table and a row hold.
+
+from Prim.Native.Nat use ℕ, ◌-◌
+from Rattle.engine.types use
+    column-Column as Column, column-Table as Table, row-Row as Row, value-Value as Value
+from RattleOwnership.References use RefValue
+from native.Bool use eqb, leb
+from native.List use drop, get_elem?, length, take
+from std.Bool use cond, ◌&&◌
+from std.List use List
+from std.Option use Option, none, some
+
+-- An item, or null past the end.
+abbrev pub at : {A : Type 0} → (A → Value) → List A → ℕ → Value
+at to_value items row = elim (get_elem? items row) [ none ↦ Value.Null | some item ↦ to_value item ]
+
+-- The bytes from `start` up to `stop`.
+abbrev pub text_between : List ℕ → (start : ℕ) → (stop : ℕ) → Value
+text_between bytes start stop =
+    cond (leb start stop && leb stop (length bytes))
+      (Value.Text (record { now = drop start (take stop bytes) }))
+      Value.Null
+
+-- Each text starts where the one before it ends.
+abbrev pub start_of : (ends : List ℕ) → (row : ℕ) → Option ℕ
+start_of ends row = cond (eqb row 0) (some 0) (get_elem? ends (row - 1))
+
+abbrev pub text_at : (bytes ends : List ℕ) → (row : ℕ) → Value
+text_at bytes ends row = elim (start_of ends row) [
+  | none ↦ Value.Null
+  | some start ↦ at (text_between bytes start) ends row
+]
+
+-- The engine stops if it is asked for a column that wasn't loaded, so no answer depends on that line.
+abbrev pub cell : Column → ℕ → Value
+cell (Column.Int16 items) row = at Value.Int items row
+cell (Column.Int32 items) row = at Value.Int items row
+cell (Column.Int64 items) row = at Value.Int items row
+cell (Column.Date items) row = at Value.Date items row
+cell (Column.Timestamp items) row = at Value.Timestamp items row
+cell (Column.Text bytes ends) row = text_at bytes ends row
+cell Column.Unread _ = Value.Null
+
+-- A slot is a column of the table, or an item of a grouped row.
+abbrev pub slot : Row → ℕ → Value
+slot (Row.Stored table row) i =
+    elim (get_elem? table.now.columns i) [ none ↦ Value.Null | some column ↦ cell column row ]
+slot (Row.Built values) i = at (λ value. value) values.now i
+
+abbrev pub text_or_null : Option (RefValue (List ℕ)) → Value
+text_or_null none = Value.Null
+text_or_null (some text) = Value.Text text

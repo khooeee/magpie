@@ -1,0 +1,73 @@
+//! Reads a table's columns.
+
+use crate::bytes::{read_i16s, read_i32s, read_i64s, read_u64s};
+use crate::files::{check_name, data_file, ends_file, exists, read, read_text, table_dir};
+use engine::{Column, Table};
+use sql::{ColType, Schema, parse_create_table};
+
+/// A table whose columns aren't read yet.
+pub struct StoredTable {
+    dir: String,
+    pub schema: Schema,
+    pub rows: usize,
+}
+
+pub fn open_table(db: &str, name: &str) -> Result<StoredTable, String> {
+    check_name(name)?;
+    let dir = table_dir(db, name);
+    if !exists(&dir) {
+        return Err(format!("no table named '{}' in {}", name, db));
+    }
+    let damaged = |file: &str| format!("{}/{} is damaged", dir, file);
+    let schema = parse_create_table(&read_text(&format!("{}/schema.sql", dir))?).map_err(|_| damaged("schema.sql"))?;
+    let rows = read_text(&format!("{}/rows", dir))?.trim().parse::<usize>().map_err(|_| damaged("rows"))?;
+    Ok(StoredTable { dir, schema, rows })
+}
+
+/// Do these say where each row's text ends, up to the end of all the text?
+fn are_ends(ends: &[u64], rows: usize, bytes: usize) -> bool {
+    let mut last = 0;
+    for end in ends {
+        if *end < last {
+            return false;
+        }
+        last = *end;
+    }
+    ends.len() == rows && last == bytes as u64
+}
+
+impl StoredTable {
+    fn read_column(&self, i: usize) -> Result<Column, String> {
+        let column = &self.schema.columns[i];
+        let damaged = || format!("column '{}' in {} is damaged", column.name, self.dir);
+        let data = read(&data_file(&self.dir, i))?;
+        if column.kind == ColType::Text {
+            let offsets = read(&ends_file(&self.dir, i))?;
+            if Some(offsets.len()) != self.rows.checked_mul(8) {
+                return Err(damaged());
+            }
+            let ends = read_u64s(&offsets);
+            return if are_ends(&ends, self.rows, data.len()) { Ok(Column::Text(data, ends)) } else { Err(damaged()) };
+        }
+        if Some(data.len()) != self.rows.checked_mul(column.kind.width()) {
+            return Err(damaged());
+        }
+        Ok(match column.kind {
+            ColType::Int16 => Column::Int16(read_i16s(&data)),
+            ColType::Int32 => Column::Int32(read_i32s(&data)),
+            ColType::Int64 => Column::Int64(read_i64s(&data)),
+            ColType::Date => Column::Date(read_i32s(&data)),
+            ColType::Timestamp => Column::Timestamp(read_i64s(&data)),
+            ColType::Text => Column::Unread,
+        })
+    }
+
+    /// Reads just the columns in these slots.
+    pub fn read_table(&self, slots: &[usize]) -> Result<Table, String> {
+        let mut columns = Vec::new();
+        for i in 0..self.schema.columns.len() {
+            columns.push(if slots.contains(&i) { self.read_column(i)? } else { Column::Unread });
+        }
+        Ok(Table { columns, rows: self.rows })
+    }
+}

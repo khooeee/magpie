@@ -1,0 +1,16 @@
+//! Tables on disk.
+//!
+//! A database is a folder with one folder per table. A table holds `schema.sql`, `rows` with the row count, and one
+//! or two files per column, named by position.
+
+#![dialect(Rust)]
+
+mod builder;
+mod bytes;
+mod csv;
+mod files;
+mod load;
+mod read;
+
+pub use load::load_csv;
+pub use read::{StoredTable, open_table};

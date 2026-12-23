@@ -1,0 +1,72 @@
+//! Arithmetic on fractions, each held as a number and one less than its divisor.
+
+use crate::expr::ArithOp;
+use std::cmp::Ordering;
+
+pub fn times(a: i128, b: i128) -> i128
+    ensures { result ≡ a *ℤ b }
+{
+    match a.checked_mul(b) {
+        Some(product) => product,
+        None => panic!("a number needs more than 128 bits"),
+    }
+}
+
+pub fn plus(a: i128, b: i128) -> i128
+    ensures { result ≡ a +ℤ b }
+{
+    match a.checked_add(b) {
+        Some(sum) => sum,
+        None => panic!("a number needs more than 128 bits"),
+    }
+}
+
+pub fn minus(a: i128, b: i128) -> i128
+    ensures { result ≡ a -ℤ b }
+{
+    match a.checked_sub(b) {
+        Some(difference) => difference,
+        None => panic!("a number needs more than 128 bits"),
+    }
+}
+
+/// The divisor of a fraction.
+fn divisor(rest: u64) -> i128
+    ensures { result ≡ specs.divisor rest }
+{
+    rest as i128 + 1
+}
+
+pub fn compare_fractions(a: i128, a_rest: u64, b: i128, b_rest: u64) -> Ordering
+    ensures { result ≡ specs.compare (types.value-Value.Ratio a a_rest) (types.value-Value.Ratio b b_rest) }
+{
+    times(a, divisor(b_rest)).cmp(&times(b, divisor(a_rest)))
+}
+
+/// One less than the product of the divisors.
+fn common(a_rest: u64, b_rest: u64) -> u64
+    ensures { result ≡ specs.common a_rest b_rest }
+{
+    match a_rest.checked_mul(b_rest) {
+        None => panic!("a divisor needs more than 64 bits"),
+        Some(product) => match a_rest.checked_add(b_rest) {
+            None => panic!("a divisor needs more than 64 bits"),
+            Some(sum) => match product.checked_add(sum) {
+                None => panic!("a divisor needs more than 64 bits"),
+                Some(rest) => rest,
+            },
+        },
+    }
+}
+
+pub fn combine(op: ArithOp, a: i128, a_rest: u64, b: i128, b_rest: u64) -> (i128, u64)
+    ensures { result ≡ (specs.top_of op a a_rest b b_rest, specs.common a_rest b_rest) }
+{
+    let rest = common(a_rest, b_rest);
+    let top = match op {
+        ArithOp::Add => plus(times(a, divisor(b_rest)), times(b, divisor(a_rest))),
+        ArithOp::Sub => minus(times(a, divisor(b_rest)), times(b, divisor(a_rest))),
+        ArithOp::Mul => times(a, b),
+    };
+    (top, rest)
+}

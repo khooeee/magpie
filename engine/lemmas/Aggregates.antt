@@ -1,0 +1,79 @@
+-- What one more value does to each aggregate.
+
+from Prim.Native.Nat use ℕ, ◌+◌
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool, ties
+from Rattle.core.specs.Traits.Cmp use Greater, IsTotalOrder, Less, Ordering
+from Rattle.engine.specs.Aggregates use best, distinct, greater, keep, lesser, number, total
+from Rattle.engine.specs.Lemmas.Lists use among_append, distinct_append, keep_append
+use Rattle.engine.specs.Lemmas.Order as order
+from Rattle.engine.specs.Progress use IsSetOf, among, greater_yet, if_any, known, lesser_yet
+from Rattle.engine.specs.Values use compare, is_null, same
+from Rattle.engine.types use value-Value as Value
+from Rattle.std.specs.Collections.Hashed use Adds, Set
+from RattleIntegers.Integer use pos, ℤ, ◌+ℤ◌
+from RattleIntegers.Proofs.Integer use integers
+from native.List use length, length-append
+from std.Bool use Bool, false, not, true
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Option use some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub known_append : {A : Type 0} (f : A → Value) (items : List A) (item : A)
+    → known (map f (items ++ [ item ])) ≡ known (map f items) ++ known [ f item ]
+known_append _ [] _ = refl
+known_append f (first ∷ rest) item = grind (known_append f rest item)
+
+pub known_one : (value : Value) → is_null value ≡ false → known [ value ] ≡ [ value ]
+known_one value e = grind e
+
+pub known_none : (value : Value) → is_null value ≡ true → known [ value ] ≡ []
+known_none value e = grind e
+
+pub total_append : (values : List Value) (value : Value) → total (values ++ [ value ]) ≡ total values +ℤ number value
+total_append [] value = grind integers
+total_append (first ∷ rest) value = grind (integers, total_append rest value)
+
+lesser_assoc : (a b c : Value) → lesser a (lesser b c) ≡ lesser (lesser a b) c
+lesser_assoc a b c =
+    let laws = order.total in
+    grind_qf
+      (laws.antisymm a b, laws.antisymm b c, laws.antisymm a c, laws.trans c b a, laws.trans c a b, laws.trans b c a,
+        laws.trans b a c, laws.congr a b c, laws.congr b a c, laws.congr b c a, laws.congr c b a, laws.congr a c b, laws.congr c a b)
+
+greater_assoc : (a b c : Value) → greater a (greater b c) ≡ greater (greater a b) c
+greater_assoc a b c =
+    let laws = order.total in
+    grind_qf
+      (laws.antisymm a b, laws.antisymm b c, laws.antisymm a c, laws.trans a b c, laws.trans b a c, laws.trans a c b,
+        laws.trans c a b, laws.congr a b c, laws.congr b a c, laws.congr b c a, laws.congr c b a, laws.congr a c b, laws.congr c a b)
+
+best_append : (better : Value → Value → Value)
+    → ((a b c : Value) → better a (better b c) ≡ better (better a b) c)
+    → (first : Value) (rest : List Value) (value : Value)
+    → best better ((first ∷ rest) ++ [ value ]) ≡ better (best better (first ∷ rest)) value
+best_append _ _ _ [] _ = refl
+best_append better assoc first (next ∷ rest) value =
+    ap (better first) (best_append better assoc next rest value) ∙ assoc first (best better (next ∷ rest)) value
+
+pub least_append : (values : List Value) (value : Value)
+    → if_any (values ++ [ value ]) (best lesser (values ++ [ value ]))
+      ≡ some (lesser_yet (if_any values (best lesser values)) value)
+least_append [] _ = refl
+least_append (first ∷ rest) value = ap some (best_append lesser lesser_assoc first rest value)
+
+pub greatest_append : (values : List Value) (value : Value)
+    → if_any (values ++ [ value ]) (best greater (values ++ [ value ]))
+      ≡ some (greater_yet (if_any values (best greater values)) value)
+greatest_append [] _ = refl
+greatest_append (first ∷ rest) value = ap some (best_append greater greater_assoc first rest value)
+
+pub set_append : {hashes : Value → ℕ → Type 0} (values : List Value) (value : Value) (old new : Set Value)
+    → IsSetOf values old
+    → Adds same hashes value old new
+    → IsSetOf (values ++ [ value ]) new
+set_append values value old new before step =
+    (grind
+        (before.0, before.1 value, step.count, distinct_append (ties order.total) values value,
+          length-append (distinct same values) [ value ]),
+      λ other.
+        grind (step.members other, before.1 other, among_append (ties order.total) other values [ value ]))
