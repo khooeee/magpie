@@ -1,6 +1,6 @@
 # Magpie
 
-Magpie is a column-store SQL database for ClickBench. Write the database in Rattle for Apple Silicon using [rattle-macos](https://github.com/punnerud/rattle-macos). Use AnTT for the proofs. The original Lean implementation in `lean/` is a reference for comparing results.
+Magpie is a column-store SQL database for ClickBench. Write the database in Rattle for Apple Silicon using [rattle-macos](https://github.com/punnerud/rattle-macos). Use AnTT for the proofs.
 
 ## Code map
 

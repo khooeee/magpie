@@ -76,6 +76,4 @@ python3 bench/check.py
 python3 bench/time.py
 ```
 
-On an Apple M5, the 42 supported queries took **7.75 seconds** in optimized Rattle, **28.04 seconds** in the [Lean reference](lean/) and **0.37 seconds** in ClickHouse. These are local sample measurements. Each total adds the faster of the second and third runs of each query. Magpie uses one core and times planning, column reads and execution before formatting. ClickHouse uses its default parallelism.
-
-To reproduce the reference run with Lean installed, build it with `(cd lean && lake build && .lake/build/bin/magpie-test)` and run `MAGPIE=lean/.lake/build/bin/magpie python3 bench/time.py` over the same data.
+On an Apple M5, the 42 supported queries took **7.75 seconds** in optimized Rattle and **0.37 seconds** in ClickHouse. These are local sample measurements. Each total adds the faster of the second and third runs of each query. Magpie uses one core and times planning, column reads and execution before formatting. ClickHouse uses its default parallelism.
