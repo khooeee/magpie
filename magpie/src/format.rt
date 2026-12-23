@@ -1,0 +1,42 @@
+//! Values as text.
+
+use engine::Value;
+use sql::{format_date, format_timestamp};
+
+const PLACES: u32 = 10;
+
+/// A fraction rounded to ten decimal places, half away from zero, without trailing zeros.
+fn format_ratio(top: i128, divisor: u128) -> String {
+    let scale = 10u128.pow(PLACES);
+    let size = top.unsigned_abs();
+    let mut whole = size / divisor;
+    // The remainder is below 2^64, so this fits.
+    let scaled = size % divisor * scale;
+    let mut part = scaled / divisor;
+    if scaled % divisor * 2 >= divisor {
+        part += 1;
+    }
+    if part == scale {
+        whole += 1;
+        part = 0;
+    }
+    let sign = if top < 0 && (whole != 0 || part != 0) { "-" } else { "" };
+    if part == 0 {
+        return format!("{}{}", sign, whole);
+    }
+    let digits = format!("{:010}", part);
+    format!("{}{}.{}", sign, whole, digits.trim_end_matches('0'))
+}
+
+/// How a value looks in an answer.
+pub fn format_value(value: &Value<'_>) -> String {
+    match value {
+        Value::Bool(b) => b.to_string(),
+        Value::Int(n) => n.to_string(),
+        Value::Ratio(top, rest) => format_ratio(*top, *rest as u128 + 1),
+        Value::Date(days) => format_date(*days),
+        Value::Timestamp(seconds) => format_timestamp(*seconds),
+        Value::Text(text) => String::from_utf8_lossy(text).to_string(),
+        Value::Null => String::from("NULL"),
+    }
+}

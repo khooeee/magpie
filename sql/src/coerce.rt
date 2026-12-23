@@ -1,0 +1,71 @@
+//! Turns an expression into the type that is wanted, where SQL allows it: quoted dates, whole numbers as
+//! fractions, and dates as midnight timestamps.
+
+use crate::dates::{parse_date, parse_timestamp};
+use crate::ty::Ty;
+use crate::typed::Typed;
+use engine::{Expr, Func, Literal};
+
+/// The literal as the wanted type, or nothing if it doesn't fit.
+fn coerce_literal(want: Ty, literal: &Literal) -> Result<Option<Literal>, String> {
+    Ok(match (want, literal) {
+        (Ty::Date, Literal::Text(text)) => match parse_date(text) {
+            Some(days) => Some(Literal::Date(days)),
+            None => return Err(format!("'{}' is not a date like '2013-07-31'", String::from_utf8_lossy(text))),
+        },
+        (Ty::Timestamp, Literal::Text(text)) => {
+            let midnight = parse_date(text).map(|days| days as i64 * 86400);
+            match parse_timestamp(text).or(midnight) {
+                Some(seconds) => Some(Literal::Timestamp(seconds)),
+                None => {
+                    let text = String::from_utf8_lossy(text);
+                    return Err(format!("'{}' is not a timestamp like '2013-07-31 09:30:00'", text));
+                }
+            }
+        }
+        (Ty::Ratio, Literal::Int(n)) => Some(Literal::Ratio(*n, 0)),
+        _ => None,
+    })
+}
+
+fn call(function: Func, typed: Typed, ty: Ty) -> Typed {
+    Typed::new(Expr::Call(function, Box::new(typed.expr)), ty, typed.size)
+}
+
+/// The expression as the wanted type, or as it was if it can't be.
+fn coerce(want: Ty, typed: Typed) -> Result<Result<Typed, Typed>, String> {
+    if typed.ty == want || typed.ty == Ty::Null || want == Ty::Null {
+        return Ok(Ok(typed));
+    }
+    if let Expr::Constant(literal) = &typed.expr {
+        if let Some(literal) = coerce_literal(want, literal)? {
+            return Ok(Ok(Typed::new(Expr::Constant(literal), want, typed.size)));
+        }
+    }
+    Ok(match (typed.ty, want) {
+        (Ty::Int, Ty::Ratio) => Ok(call(Func::IntToRatio, typed, want)),
+        (Ty::Date, Ty::Timestamp) => Ok(call(Func::DateToTimestamp, typed, want)),
+        _ => Err(typed),
+    })
+}
+
+pub fn expect(want: Ty, what: &str, typed: Typed) -> Result<Typed, String> {
+    match coerce(want, typed)? {
+        Ok(typed) => Ok(typed),
+        Err(typed) => Err(format!("{} must be {}, not {}", what, want.describe(), typed.ty.describe())),
+    }
+}
+
+/// Brings two expressions to one type, by changing whichever can be.
+pub fn unify(what: &str, a: Typed, b: Typed) -> Result<(Typed, Typed, Ty), String> {
+    let (a_ty, b_ty) = (a.ty, b.ty);
+    let ty = if b_ty == Ty::Null { a_ty } else { b_ty };
+    let a = match coerce(b_ty, a)? {
+        Ok(a) => return Ok((a, b, ty)),
+        Err(a) => a,
+    };
+    match coerce(a_ty, b)? {
+        Ok(b) => Ok((a, b, a_ty)),
+        Err(_) => Err(format!("cannot {} {} and {}", what, a_ty.describe(), b_ty.describe())),
+    }
+}

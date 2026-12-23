@@ -1,0 +1,56 @@
+//! How large a number can get, worked out before the query runs. The engine stops if a number outgrows 128 bits,
+//! so a query where that could happen is refused here with a message instead.
+
+use engine::ArithOp;
+
+/// A whole number is at most `2^top` either way. A fraction also has a divisor of at most `2^below`.
+#[derive(Clone, Copy)]
+pub struct Size {
+    pub top: u32,
+    pub below: u32,
+}
+
+pub const NONE: Size = Size { top: 0, below: 0 };
+
+/// The number of bits in a count.
+pub fn bits(count: u128) -> u32 {
+    128 - count.leading_zeros()
+}
+
+fn checked(size: Size) -> Result<Size, String> {
+    if size.top > 126 || size.below > 63 {
+        return Err(String::from("the numbers in this query could need more than 128 bits"));
+    }
+    Ok(size)
+}
+
+pub fn whole(top: u32) -> Size {
+    Size { top, below: 0 }
+}
+
+pub fn either(a: Size, b: Size) -> Size {
+    Size { top: a.top.max(b.top), below: a.below.max(b.below) }
+}
+
+/// Fractions are compared by multiplying each by the other's divisor.
+pub fn can_compare(a: Size, b: Size) -> Result<(), String> {
+    checked(whole((a.top + b.below).max(b.top + a.below)))?;
+    Ok(())
+}
+
+pub fn arith(op: ArithOp, a: Size, b: Size) -> Result<Size, String> {
+    let top = match op {
+        ArithOp::Mul => a.top + b.top,
+        _ => (a.top + b.below).max(b.top + a.below) + 1,
+    };
+    checked(Size { top, below: a.below + b.below })
+}
+
+/// The total of as many numbers as the table has rows.
+pub fn total(item: Size, row_bits: u32) -> Result<Size, String> {
+    checked(whole(item.top + row_bits))
+}
+
+pub fn average(item: Size, row_bits: u32) -> Result<Size, String> {
+    checked(Size { top: item.top + row_bits, below: row_bits })
+}

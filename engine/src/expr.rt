@@ -1,0 +1,71 @@
+//! An expression whose names and types have been resolved.
+
+use crate::like::Tok;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum CmpOp {
+    Eq,
+    Ne,
+    Lt,
+    Le,
+    Gt,
+    Ge,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ArithOp {
+    Add,
+    Sub,
+    Mul,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum TimeUnit {
+    Second,
+    Minute,
+    Hour,
+    Day,
+    Month,
+    Year,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Func {
+    /// The length of a text in bytes.
+    Length,
+    Extract(TimeUnit),
+    Truncate(TimeUnit),
+    IsNull,
+    IntToRatio,
+    DateToTimestamp,
+}
+
+/// A value written in the query, which owns its text.
+#[derive(Clone, Drop)]
+pub enum Literal {
+    Bool(bool),
+    Int(i128),
+    Ratio(i128, u64),
+    Date(i32),
+    Timestamp(i64),
+    Text(Vec<u8>),
+    Null,
+}
+
+#[derive(Clone, Drop)]
+#[partial]
+pub enum Expr {
+    /// A slot of the row: a table's column, or an item of a grouped row.
+    Slot(usize),
+    Constant(Literal),
+    Compare(CmpOp, Box<Expr>, Box<Expr>),
+    And(Box<Expr>, Box<Expr>),
+    Or(Box<Expr>, Box<Expr>),
+    Not(Box<Expr>),
+    Arith(ArithOp, Box<Expr>, Box<Expr>),
+    Like(Box<Expr>, Vec<Tok>),
+    IsIn(Box<Expr>, Vec<Literal>),
+    Call(Func, Box<Expr>),
+    /// The second if the first is true, or else the third.
+    Choose(Box<Expr>, Box<Expr>, Box<Expr>),
+}

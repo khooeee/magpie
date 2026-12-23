@@ -1,0 +1,26 @@
+//! From SQL text to a plan for the engine.
+
+#![dialect(Rust)]
+
+mod aggregate;
+mod ast;
+mod bind;
+mod coerce;
+mod cursor;
+mod dates;
+mod function;
+mod parse_expr;
+mod parse_statement;
+mod plan;
+mod resolve;
+mod schema;
+mod size;
+mod token;
+mod ty;
+mod typed;
+
+pub use ast::Select;
+pub use dates::{format_date, format_timestamp, parse_date, parse_timestamp};
+pub use parse_statement::{parse_create_table, parse_select};
+pub use plan::{Plan, plan};
+pub use schema::{ColType, ColumnDef, Schema};

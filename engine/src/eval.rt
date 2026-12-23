@@ -1,0 +1,121 @@
+//! The value of an expression on a row.
+
+use crate::calendar::{DAY, extract, truncate};
+use crate::compare::compare;
+use crate::expr::{ArithOp, Expr, Func, Literal};
+use crate::fraction::{combine, minus, plus, times};
+use crate::like::matches;
+use crate::logic::{both, either, negate, test};
+use crate::row::Row;
+use crate::value::Value;
+use std::cmp::Ordering;
+
+pub fn constant(literal: &Literal) -> Value<'_>
+    ensures { result ≡ specs.constant literal.now }
+{
+    match literal {
+        Literal::Bool(b) => Value::Bool(*b),
+        Literal::Int(n) => Value::Int(*n),
+        Literal::Ratio(n, rest) => Value::Ratio(*n, *rest),
+        Literal::Date(days) => Value::Date(*days),
+        Literal::Timestamp(seconds) => Value::Timestamp(*seconds),
+        Literal::Text(text) => Value::Text(text),
+        Literal::Null => Value::Null,
+    }
+}
+
+fn arith<'a>(op: ArithOp, a: Value<'a>, b: Value<'a>) -> Value<'a>
+    ensures { result ≡ specs.arith op a b }
+{
+    match (a, b) {
+        (Value::Int(x), Value::Int(y)) => Value::Int(match op {
+            ArithOp::Add => plus(x, y),
+            ArithOp::Sub => minus(x, y),
+            ArithOp::Mul => times(x, y),
+        }),
+        (Value::Ratio(x, m), Value::Ratio(y, n)) => {
+            let (top, rest) = combine(op, x, m, y, n);
+            Value::Ratio(top, rest)
+        }
+        _ => Value::Null,
+    }
+}
+
+fn call(function: Func, a: Value<'_>) -> Value<'_>
+    ensures { result ≡ specs.call function a }
+{
+    match (function, a) {
+        (Func::IsNull, _) => Value::Bool(a.is_null()),
+        (Func::Length, Value::Text(text)) => Value::Int(text.len() as i128),
+        (Func::Extract(unit), Value::Timestamp(seconds)) => Value::Int(extract(unit, seconds) as i128),
+        (Func::Truncate(unit), Value::Timestamp(seconds)) => Value::Timestamp(truncate(unit, seconds)),
+        (Func::IntToRatio, Value::Int(n)) => Value::Ratio(n, 0),
+        (Func::DateToTimestamp, Value::Date(days)) => Value::Timestamp(days as i64 * DAY),
+        _ => Value::Null,
+    }
+}
+
+fn is_among(value: Value<'_>, options: &[Literal]) -> bool
+    ensures { result ≡ specs.is_among value options.now }
+{
+    for option in options {
+        match compare(constant(option), value) {
+            Ordering::Equal => return true,
+            _ => {}
+        }
+    }
+    false
+}
+
+pub fn eval<'a>(expr: &'a Expr, row: Row<'a, '_>) -> Value<'a>
+    ensures { result ≡ specs.eval expr.now row }
+{
+    match expr {
+        Expr::Slot(slot) => row.slot(*slot),
+        Expr::Constant(literal) => constant(literal),
+        Expr::Compare(op, a, b) => test(*op, eval(a, row), eval(b, row)),
+        Expr::And(a, b) => match eval(a, row) {
+            Value::Bool(false) => Value::Bool(false),
+            first => both(first, eval(b, row)),
+        },
+        Expr::Or(a, b) => match eval(a, row) {
+            Value::Bool(true) => Value::Bool(true),
+            first => either(first, eval(b, row)),
+        },
+        Expr::Not(a) => negate(eval(a, row)),
+        Expr::Arith(op, a, b) => arith(*op, eval(a, row), eval(b, row)),
+        Expr::Like(a, pattern) => match eval(a, row) {
+            Value::Text(text) => Value::Bool(matches(pattern, text)),
+            _ => Value::Null,
+        },
+        Expr::IsIn(a, options) => match eval(a, row) {
+            Value::Null => Value::Null,
+            value => Value::Bool(is_among(value, options)),
+        },
+        Expr::Call(function, a) => call(*function, eval(a, row)),
+        Expr::Choose(condition, yes, no) => {
+            if holds(condition, row) { eval(yes, row) } else { eval(no, row) }
+        }
+    }
+}
+
+/// `WHERE`, `HAVING` and `WHEN` go ahead only on true, and not on null.
+pub fn holds<'a>(condition: &'a Expr, row: Row<'a, '_>) -> bool
+    ensures { result ≡ specs.holds condition.now row }
+{
+    match eval(condition, row) {
+        Value::Bool(b) => b,
+        _ => false,
+    }
+}
+
+/// The values of several expressions on one row.
+pub fn eval_all<'a>(exprs: &'a [Expr], row: Row<'a, '_>) -> Vec<Value<'a>>
+    ensures { result ≡ specs.eval_all exprs.now row }
+{
+    let mut values = Vec::with_capacity(exprs.len());
+    for expr in exprs {
+        values.push(eval(expr, row));
+    }
+    values
+}

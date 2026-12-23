@@ -1,0 +1,11 @@
+//! A SQL database: from a folder and a query to an answer.
+
+#![dialect(Rust)]
+
+mod format;
+mod prepare;
+mod render;
+
+pub use format::format_value;
+pub use prepare::{Prepared, prepare};
+pub use render::{render_aligned, render_tsv};

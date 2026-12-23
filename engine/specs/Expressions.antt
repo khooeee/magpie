@@ -1,0 +1,86 @@
+-- The value of an expression on a row.
+
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌
+from Rattle.engine.specs.Calendar use extract, truncate
+from Rattle.engine.specs.Conditions use both, either, is_true, negate, test
+from Rattle.engine.specs.Like use matches
+from Rattle.engine.specs.Tables use slot
+from Rattle.engine.specs.Values use divisor, is_null, same
+from Rattle.engine.types use
+    expr-ArithOp as ArithOp, expr-Expr as Expr, expr-Func as Func, expr-Literal as Literal, like-Tok as Tok,
+    row-Row as Row, value-Value as Value
+from RattleIntegers.Integer use pos, ℤ, ◌*ℤ◌, ◌+ℤ◌, ◌-ℤ◌
+from native.List use length
+from std.Bool use Bool, cond, false, true, ◌||◌
+from std.List use List, [], ◌∷◌
+
+abbrev pub constant : Literal → Value
+constant (Literal.Bool b) = Value.Bool b
+constant (Literal.Int n) = Value.Int n
+constant (Literal.Ratio n rest) = Value.Ratio n rest
+constant (Literal.Date days) = Value.Date days
+constant (Literal.Timestamp seconds) = Value.Timestamp seconds
+constant (Literal.Text text) = Value.Text (record { now = text })
+constant Literal.Null = Value.Null
+
+abbrev pub of_op : ArithOp → ℤ → ℤ → ℤ
+of_op ArithOp.Add x y = x +ℤ y
+of_op ArithOp.Sub x y = x -ℤ y
+of_op ArithOp.Mul x y = x *ℤ y
+
+-- The number above the line of a sum, a difference or a product of fractions.
+abbrev pub top_of : ArithOp → (x : ℤ) (m : ℕ) (y : ℤ) (n : ℕ) → ℤ
+top_of ArithOp.Add x m y n = x *ℤ divisor n +ℤ y *ℤ divisor m
+top_of ArithOp.Sub x m y n = x *ℤ divisor n -ℤ y *ℤ divisor m
+top_of ArithOp.Mul x _ y _ = x *ℤ y
+
+-- One less than (m + 1) (n + 1).
+abbrev pub common : ℕ → ℕ → ℕ
+common m n = m * n + (m + n)
+
+abbrev pub arith : ArithOp → Value → Value → Value
+arith op (Value.Int x) (Value.Int y) = Value.Int (of_op op x y)
+arith op (Value.Ratio x m) (Value.Ratio y n) = Value.Ratio (top_of op x m y n) (common m n)
+arith _ _ _ = Value.Null
+
+abbrev pub call : Func → Value → Value
+call Func.IsNull a = Value.Bool (is_null a)
+call Func.Length (Value.Text text) = Value.Int (pos (length text.now))
+call (Func.Extract unit) (Value.Timestamp seconds) = Value.Int (extract unit seconds)
+call (Func.Truncate unit) (Value.Timestamp seconds) = Value.Timestamp (truncate unit seconds)
+call Func.IntToRatio (Value.Int n) = Value.Ratio n 0
+call Func.DateToTimestamp (Value.Date days) = Value.Timestamp (days *ℤ pos 86400)
+call _ _ = Value.Null
+
+abbrev pub like : List Tok → Value → Value
+like pattern (Value.Text text) = Value.Bool (matches pattern text.now)
+like _ _ = Value.Null
+
+abbrev pub is_among : Value → List Literal → Bool
+is_among _ [] = false
+is_among value (option ∷ rest) = same (constant option) value || is_among value rest
+
+abbrev pub is_in : Value → List Literal → Value
+is_in value options = cond (is_null value) Value.Null (Value.Bool (is_among value options))
+
+abbrev pub eval : Expr → Row → Value
+eval (Expr.Slot i) row = slot row i
+eval (Expr.Constant literal) _ = constant literal
+eval (Expr.Compare op a b) row = test op (eval a row) (eval b row)
+eval (Expr.And a b) row = both (eval a row) (eval b row)
+eval (Expr.Or a b) row = either (eval a row) (eval b row)
+eval (Expr.Not a) row = negate (eval a row)
+eval (Expr.Arith op a b) row = arith op (eval a row) (eval b row)
+eval (Expr.Like a pattern) row = like pattern (eval a row)
+eval (Expr.IsIn a options) row = is_in (eval a row) options
+eval (Expr.Call function a) row = call function (eval a row)
+eval (Expr.Choose condition first second) row =
+    cond (is_true (eval condition row)) (eval first row) (eval second row)
+
+-- Whether a condition is true on a row.
+abbrev pub holds : Expr → Row → Bool
+holds condition row = is_true (eval condition row)
+
+abbrev pub eval_all : List Expr → Row → List Value
+eval_all [] _ = []
+eval_all (expr ∷ rest) row = eval expr row ∷ eval_all rest row

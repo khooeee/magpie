@@ -1,0 +1,17 @@
+//! An expression for the engine, with its type and size.
+
+use crate::size::Size;
+use crate::ty::Ty;
+use engine::Expr;
+
+pub struct Typed {
+    pub expr: Expr,
+    pub ty: Ty,
+    pub size: Size,
+}
+
+impl Typed {
+    pub fn new(expr: Expr, ty: Ty, size: Size) -> Typed {
+        Typed { expr, ty, size }
+    }
+}

@@ -1,0 +1,228 @@
+//! Parses expressions, from the loosest operator to the tightest.
+
+use crate::ast::Ast;
+use crate::cursor::Cursor;
+use crate::token::Token;
+use engine::{ArithOp, CmpOp, TimeUnit};
+
+pub fn time_unit(name: &str) -> Option<TimeUnit> {
+    match name.to_ascii_lowercase().as_str() {
+        "second" => Some(TimeUnit::Second),
+        "minute" => Some(TimeUnit::Minute),
+        "hour" => Some(TimeUnit::Hour),
+        "day" => Some(TimeUnit::Day),
+        "month" => Some(TimeUnit::Month),
+        "year" => Some(TimeUnit::Year),
+        _ => None,
+    }
+}
+
+fn comparison(token: Option<&Token>) -> Option<CmpOp> {
+    match token {
+        Some(Token::Symbol(symbol)) => match *symbol {
+            "=" => Some(CmpOp::Eq),
+            "<>" => Some(CmpOp::Ne),
+            "<" => Some(CmpOp::Lt),
+            "<=" => Some(CmpOp::Le),
+            ">" => Some(CmpOp::Gt),
+            ">=" => Some(CmpOp::Ge),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// One or more, separated by commas.
+pub fn comma_list<T>(
+    cursor: &mut Cursor,
+    item: fn(&mut Cursor) -> Result<T, String>,
+) -> Result<Vec<T>, String> {
+    let mut items = vec![item(cursor)?];
+    while cursor.takes_symbol(",") {
+        items.push(item(cursor)?);
+    }
+    Ok(items)
+}
+
+/// `OR`
+pub fn expr(cursor: &mut Cursor) -> Result<Ast, String> {
+    cursor.enter()?;
+    let mut all = conjunction(cursor)?;
+    while cursor.takes_keyword("OR") {
+        all = Ast::Or(Box::new(all), Box::new(conjunction(cursor)?));
+    }
+    cursor.leave();
+    Ok(all)
+}
+
+/// `AND`
+fn conjunction(cursor: &mut Cursor) -> Result<Ast, String> {
+    let mut all = negation(cursor)?;
+    while cursor.takes_keyword("AND") {
+        all = Ast::And(Box::new(all), Box::new(negation(cursor)?));
+    }
+    Ok(all)
+}
+
+fn negation(cursor: &mut Cursor) -> Result<Ast, String> {
+    if !cursor.takes_keyword("NOT") {
+        return predicate(cursor);
+    }
+    cursor.enter()?;
+    let negated = negation(cursor)?;
+    cursor.leave();
+    Ok(Ast::Not(Box::new(negated)))
+}
+
+/// Comparisons, `LIKE`, `IN`, `BETWEEN` and `IS NULL`.
+fn predicate(cursor: &mut Cursor) -> Result<Ast, String> {
+    let first = sum(cursor)?;
+    if let Some(op) = comparison(cursor.peek()) {
+        cursor.advance();
+        return Ok(Ast::Compare(op, Box::new(first), Box::new(sum(cursor)?)));
+    }
+    if cursor.takes_keyword("IS") {
+        let negated = cursor.takes_keyword("NOT");
+        cursor.keyword("NULL")?;
+        return Ok(negate_if(negated, Ast::IsNull(Box::new(first))));
+    }
+    let negated = cursor.takes_keyword("NOT");
+    let test = if cursor.takes_keyword("LIKE") {
+        let pattern = match cursor.peek() {
+            Some(Token::Text(pattern)) => pattern.clone(),
+            _ => return cursor.fail("a pattern in quotes"),
+        };
+        cursor.advance();
+        Ast::Like(Box::new(first), pattern)
+    } else if cursor.takes_keyword("IN") {
+        cursor.symbol("(")?;
+        let options = comma_list(cursor, sum)?;
+        cursor.symbol(")")?;
+        Ast::IsIn(Box::new(first), options)
+    } else if cursor.takes_keyword("BETWEEN") {
+        let low = sum(cursor)?;
+        cursor.keyword("AND")?;
+        let high = sum(cursor)?;
+        Ast::And(
+            Box::new(Ast::Compare(CmpOp::Ge, Box::new(first.clone()), Box::new(low))),
+            Box::new(Ast::Compare(CmpOp::Le, Box::new(first), Box::new(high))),
+        )
+    } else if negated {
+        return cursor.fail("LIKE, IN or BETWEEN");
+    } else {
+        return Ok(first);
+    };
+    Ok(negate_if(negated, test))
+}
+
+fn negate_if(negated: bool, test: Ast) -> Ast {
+    if negated { Ast::Not(Box::new(test)) } else { test }
+}
+
+fn sum(cursor: &mut Cursor) -> Result<Ast, String> {
+    let mut total = product(cursor)?;
+    loop {
+        let op = if cursor.takes_symbol("+") {
+            ArithOp::Add
+        } else if cursor.takes_symbol("-") {
+            ArithOp::Sub
+        } else {
+            return Ok(total);
+        };
+        total = Ast::Arith(op, Box::new(total), Box::new(product(cursor)?));
+    }
+}
+
+fn product(cursor: &mut Cursor) -> Result<Ast, String> {
+    let mut total = factor(cursor)?;
+    while cursor.takes_symbol("*") {
+        total = Ast::Arith(ArithOp::Mul, Box::new(total), Box::new(factor(cursor)?));
+    }
+    Ok(total)
+}
+
+fn factor(cursor: &mut Cursor) -> Result<Ast, String> {
+    if cursor.takes_symbol("-") {
+        cursor.enter()?;
+        let positive = factor(cursor)?;
+        cursor.leave();
+        return Ok(match positive {
+            Ast::Int(n) => Ast::Int(-n),
+            other => Ast::Arith(ArithOp::Sub, Box::new(Ast::Int(0)), Box::new(other)),
+        });
+    }
+    if cursor.takes_symbol("(") {
+        let inner = expr(cursor)?;
+        cursor.symbol(")")?;
+        return Ok(inner);
+    }
+    if cursor.takes_keyword("CASE") {
+        return case(cursor);
+    }
+    if cursor.takes_keyword("NULL") {
+        return Ok(Ast::Null);
+    }
+    if cursor.takes_keyword("TRUE") {
+        return Ok(Ast::Bool(true));
+    }
+    if cursor.takes_keyword("FALSE") {
+        return Ok(Ast::Bool(false));
+    }
+    let literal = match cursor.peek() {
+        Some(Token::Number(n)) => Some(Ast::Int(*n)),
+        Some(Token::Text(text)) => Some(Ast::Text(text.clone())),
+        _ => None,
+    };
+    if let Some(literal) = literal {
+        cursor.advance();
+        return Ok(literal);
+    }
+    let name = cursor.name("an expression")?;
+    if cursor.takes_symbol("(") { call(cursor, name) } else { Ok(Ast::Name(name)) }
+}
+
+/// After `CASE`. The branches become nested conditions.
+fn case(cursor: &mut Cursor) -> Result<Ast, String> {
+    let mut branches = Vec::new();
+    while cursor.takes_keyword("WHEN") {
+        let test = expr(cursor)?;
+        cursor.keyword("THEN")?;
+        branches.push((test, expr(cursor)?));
+    }
+    if branches.is_empty() {
+        return cursor.fail("WHEN");
+    }
+    let mut result = if cursor.takes_keyword("ELSE") { expr(cursor)? } else { Ast::Null };
+    cursor.keyword("END")?;
+    while let Some((test, value)) = branches.pop() {
+        result = Ast::Case(Box::new(test), Box::new(value), Box::new(result));
+    }
+    Ok(result)
+}
+
+/// After `name(`.
+fn call(cursor: &mut Cursor, name: String) -> Result<Ast, String> {
+    let function = name.to_ascii_lowercase();
+    if function == "extract" {
+        let unit = cursor.name("a unit such as minute")?;
+        let unit = match time_unit(&unit) {
+            Some(unit) => unit,
+            None => return Err(format!("cannot extract '{}'", unit)),
+        };
+        cursor.keyword("FROM")?;
+        let from = expr(cursor)?;
+        cursor.symbol(")")?;
+        return Ok(Ast::Extract(unit, Box::new(from)));
+    }
+    if cursor.takes_symbol(")") {
+        return Ok(Ast::Call(function, false, Vec::new()));
+    }
+    if cursor.takes_symbol("*") {
+        cursor.symbol(")")?;
+        return Ok(Ast::Call(function, false, vec![Ast::Star]));
+    }
+    let distinct = cursor.takes_keyword("DISTINCT");
+    let arguments = comma_list(cursor, expr)?;
+    cursor.symbol(")")?;
+    Ok(Ast::Call(function, distinct, arguments))
+}

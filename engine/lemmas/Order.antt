@@ -1,0 +1,146 @@
+-- Values are totally ordered.
+
+from Prim.Native.Nat use suc, ℕ, ◌*◌, ◌+◌, ◌/◌, ◌<◌
+use Rattle.core.specs.Lemmas.Traits.Cmp as laws
+use Rattle.core.specs.Traits.Hash as hash
+from Rattle.core.specs.Lemmas.Traits.Hash use same_bool, same_int, same_text
+from Rattle.core.specs.Traits.Cmp use
+    Equal, Greater, IsTotalOrder, Less, Ordering, and_then, bool_cmp, by_tests, int_cmp, is_eq, nat_cmp, reversed,
+    text_cmp
+from Rattle.engine.specs.Values use compare, divisor, hash_of, rank, same
+from Rattle.engine.types use value-Value as Value
+from RattleIntegers.Integer use floor_div, negative, negsuc, pos, ℤ, ◌*ℤ◌, ◌<ℤ◌
+from RattleIntegers.Proofs.Integer use integers
+from native.Nat use
+    add-mul-div_right, div-div-eq-div-mul, div-eq_of_lt, mul_comm, mul-div-mul_right, zero-add
+from std.Bool use Bool, false, true
+from std.List use List, []
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- ---- Ratios
+
+abbrev ratio_cmp : ℤ × ℕ → ℤ × ℕ → Ordering
+ratio_cmp a b = int_cmp (a.0 *ℤ divisor b.1) (b.0 *ℤ divisor a.1)
+
+scaled_less : (x y : ℤ) (k : ℕ) → x <ℤ y → x *ℤ divisor k <ℤ y *ℤ divisor k
+scaled_less x y k less = grind (integers, less)
+
+unscaled_less : (x y : ℤ) (k : ℕ) → x *ℤ divisor k <ℤ y *ℤ divisor k → x <ℤ y
+unscaled_less x y k less = grind (integers, less)
+
+swapped : (x : ℤ) (j k : ℕ) → (x *ℤ divisor j) *ℤ divisor k ≡ (x *ℤ divisor k) *ℤ divisor j
+swapped x j k = grind integers
+
+scaled : (x y : ℤ) (k : ℕ) → int_cmp (x *ℤ divisor k) (y *ℤ divisor k) ≡ int_cmp x y
+scaled x y k =
+    grind (integers, scaled_less x y k, scaled_less y x k, unscaled_less x y k, unscaled_less y x k)
+
+ratio_trans : (a b c : ℤ × ℕ) → ratio_cmp a b ≡ Less → ratio_cmp b c ≡ Less → ratio_cmp a c ≡ Less
+ratio_trans (x, m) (y, n) (z, p) first second =
+    let one : int_cmp ((x *ℤ divisor p) *ℤ divisor n) ((y *ℤ divisor m) *ℤ divisor p) ≡ Less =
+      ap (λ it. int_cmp it ((y *ℤ divisor m) *ℤ divisor p)) (swapped x p n)
+      ∙ scaled (x *ℤ divisor n) (y *ℤ divisor m) p ∙ first in
+    let other : int_cmp ((y *ℤ divisor m) *ℤ divisor p) ((z *ℤ divisor m) *ℤ divisor n) ≡ Less =
+      ap (λ it. int_cmp it ((z *ℤ divisor m) *ℤ divisor n)) (swapped y m p)
+      ∙ ap (int_cmp ((y *ℤ divisor p) *ℤ divisor m)) (swapped z m n)
+      ∙ scaled (y *ℤ divisor p) (z *ℤ divisor n) m ∙ second in
+    sym (scaled (x *ℤ divisor p) (z *ℤ divisor m) n) ∙ laws.int_total.trans
+      ((x *ℤ divisor p) *ℤ divisor n) ((y *ℤ divisor m) *ℤ divisor p) ((z *ℤ divisor m) *ℤ divisor n) one other
+
+ratio_congr : (a b c : ℤ × ℕ) → ratio_cmp a b ≡ Equal → ratio_cmp a c ≡ ratio_cmp b c
+ratio_congr (x, m) (y, n) (z, p) tie =
+    let same : x *ℤ divisor n ≡ y *ℤ divisor m = grind (integers, tie) in
+    let one : (x *ℤ divisor p) *ℤ divisor n ≡ (y *ℤ divisor p) *ℤ divisor m =
+      swapped x p n ∙ ap (λ it. it *ℤ divisor p) same ∙ swapped y m p in
+    sym (scaled (x *ℤ divisor p) (z *ℤ divisor m) n)
+    ∙ ap (λ it. int_cmp it ((z *ℤ divisor m) *ℤ divisor n)) one
+    ∙ ap (int_cmp ((y *ℤ divisor p) *ℤ divisor m)) (swapped z m n)
+    ∙ scaled (y *ℤ divisor p) (z *ℤ divisor n) m
+
+ratio_total : IsTotalOrder ratio_cmp
+ratio_total = record {
+  antisymm = λ a b. laws.int_total.antisymm (a.0 *ℤ divisor b.1) (b.0 *ℤ divisor a.1);
+  trans = ratio_trans;
+  congr = ratio_congr;
+}
+
+-- ---- Parts of values, which are the same for all values of other kinds
+
+abbrev bool_part : Value → Bool
+bool_part (Value.Bool b) = b
+bool_part _ = false
+
+abbrev int_part : Value → ℤ
+int_part (Value.Int n) = n
+int_part (Value.Date n) = n
+int_part (Value.Timestamp n) = n
+int_part _ = pos 0
+
+abbrev ratio_part : Value → ℤ × ℕ
+ratio_part (Value.Ratio n rest) = (n, rest)
+ratio_part _ = (pos 0, 0)
+
+abbrev text_part : Value → List ℕ
+text_part (Value.Text text) = text.now
+text_part _ = []
+
+abbrev layered : Value → Value → Ordering
+layered a b =
+    and_then (nat_cmp (rank a) (rank b))
+      (and_then (bool_cmp (bool_part a) (bool_part b))
+        (and_then (int_cmp (int_part a) (int_part b))
+          (and_then (ratio_cmp (ratio_part a) (ratio_part b)) (text_cmp (text_part a) (text_part b)))))
+
+agrees : (a b : Value) → compare a b ≡ layered a b
+agrees a b = grind_qf
+
+layered_total : IsTotalOrder layered
+layered_total =
+    laws.then_total (laws.total_on rank laws.nat_total)
+      (laws.then_total (laws.total_on bool_part laws.bool_total)
+        (laws.then_total (laws.total_on int_part laws.int_total)
+          (laws.then_total (laws.total_on ratio_part ratio_total) (laws.total_on text_part laws.text_total))))
+
+pub total : IsTotalOrder compare
+total = record {
+  antisymm = λ a b. agrees a b ∙ layered_total.antisymm a b ∙ ap reversed (sym (agrees b a));
+  trans = λ a b c first second.
+      agrees a c ∙ layered_total.trans a b c (sym (agrees a b) ∙ first) (sym (agrees b c) ∙ second);
+  congr = λ a b c tie. agrees a c ∙ layered_total.congr a b c (sym (agrees a b) ∙ tie) ∙ sym (agrees b c);
+}
+
+-- ---- Hashes
+
+positive : (k : ℕ) → 0 < k + 1
+positive k = omega
+
+whole_scaled : (x : ℤ) (n k : ℕ) → floor_div (x *ℤ divisor k) (n * (k + 1)) ≡ floor_div x n
+whole_scaled (pos m) n k = ap pos (mul-div-mul_right m n (positive k))
+whole_scaled (negsuc m) n k = ap (λ it. floor_div (negative it) (n * (k + 1))) near ∙ ap negsuc rounded
+  where
+    near : suc m * (k + 1) ≡ suc (k + m * (k + 1))
+    near = omega
+    below : k < k + 1
+    below = omega
+    rounded : (k + m * (k + 1)) / (n * (k + 1)) ≡ m / n
+    rounded =
+        ap ((k + m * (k + 1)) /◌) (mul_comm n (k + 1))
+        ∙ sym (div-div-eq-div-mul (k + m * (k + 1)) (k + 1) n)
+        ∙ ap (◌/ n) (add-mul-div_right k m (positive k) ∙ ap (◌+ m) (div-eq_of_lt below) ∙ zero-add m)
+
+same_whole : (x y : ℤ) (m n : ℕ) → x *ℤ divisor n ≡ y *ℤ divisor m → floor_div x (m + 1) ≡ floor_div y (n + 1)
+same_whole x y m n e =
+    sym (whole_scaled x (m + 1) n)
+    ∙ ap (λ it. floor_div it ((m + 1) * (n + 1))) e
+    ∙ ap (floor_div (y *ℤ divisor m)) (mul_comm (m + 1) (n + 1))
+    ∙ whole_scaled y (n + 1) m
+
+-- Equal ratios have the same whole part.
+same_ratio : (a b : ℤ × ℕ) → is_eq (ratio_cmp a b) ≡ true → floor_div a.0 (a.1 + 1) ≡ floor_div b.0 (b.1 + 1)
+same_ratio (x, m) (y, n) e = same_whole x y m n (same_int (x *ℤ divisor n) (y *ℤ divisor m) e)
+
+pub same_hash : (x y : Value) → same x y ≡ true → (state : hash.State) → hash_of x state ≡ hash_of y state
+same_hash x y e state =
+    grind_qf
+      (e, same_bool (bool_part x) (bool_part y), same_int (int_part x) (int_part y),
+        same_ratio (ratio_part x) (ratio_part y), same_text (text_part x) (text_part y))

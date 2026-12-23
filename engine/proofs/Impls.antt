@@ -1,0 +1,21 @@
+-- Equality of values is an equivalence, and equal values have equal hashes.
+
+use Rattle.core.specs.Lemmas.Traits.Cmp as laws
+use Rattle.core.specs.Lemmas.Traits.PartialCmp as partial_laws
+use Rattle.core.specs.Traits.Cmp as cmp
+use Rattle.core.specs.Traits.Hash as hash
+from Rattle.engine.specs.Lemmas.Order use same_hash, total
+from Rattle.engine.specs.Values use hash_of, same
+from Rattle.engine.types use value-Value as Value
+from std.Bool use true
+from std.Path use ◌≡◌
+
+pub same-impl-PartialEq-for-Value-laws : cmp.IsPartialEquivalence same
+same-impl-PartialEq-for-Value-laws = partial_laws.of_ties total
+
+pub same-impl-Eq-for-Value-laws : cmp.IsEquivalence same
+same-impl-Eq-for-Value-laws = laws.ties total
+
+pub same-impl-Hash-for-Value-respects_eq :
+    (x y : Value) → same x y ≡ true → (state : hash.State) → hash_of x state ≡ hash_of y state
+same-impl-Hash-for-Value-respects_eq = same_hash

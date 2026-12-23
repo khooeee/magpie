@@ -1,0 +1,139 @@
+//! Replaces aliases and item numbers by what they stand for, so that every name left is a column, spelled as in
+//! the table.
+
+use crate::ast::{Ast, OrderItem, Select, SelectItem};
+use crate::schema::{Schema, same_name};
+
+/// Whether an alias or a column wins when both have the name.
+#[derive(Clone, Copy)]
+enum First {
+    Column,
+    Alias,
+}
+
+struct Names<'a> {
+    schema: &'a Schema,
+    items: &'a [SelectItem],
+    first: First,
+}
+
+impl Names<'_> {
+    fn column(&self, name: &str) -> Result<Ast, String> {
+        match self.schema.find(name) {
+            Some(i) => Ok(Ast::Name(self.schema.columns[i].name.clone())),
+            None => Err(format!("no column named '{}' in '{}'", name, self.schema.table)),
+        }
+    }
+
+    fn meaning(&self, name: &str) -> Result<Ast, String> {
+        let is_named = |item: &&SelectItem| match &item.alias {
+            Some(alias) => same_name(alias, name),
+            None => false,
+        };
+        let aliased = match self.first {
+            First::Column if self.schema.find(name).is_some() => None,
+            _ => self.items.iter().find(is_named),
+        };
+        match aliased {
+            Some(item) => Ok(item.expr.clone()),
+            None => self.column(name),
+        }
+    }
+
+    fn boxed(&self, ast: &Ast) -> Result<Box<Ast>, String> {
+        Ok(Box::new(self.rename(ast)?))
+    }
+
+    fn list(&self, asts: &[Ast]) -> Result<Vec<Ast>, String> {
+        let mut renamed = Vec::new();
+        for ast in asts {
+            renamed.push(self.rename(ast)?);
+        }
+        Ok(renamed)
+    }
+
+    fn rename(&self, ast: &Ast) -> Result<Ast, String> {
+        Ok(match ast {
+            Ast::Name(name) => self.meaning(name)?,
+            Ast::Compare(op, a, b) => Ast::Compare(*op, self.boxed(a)?, self.boxed(b)?),
+            Ast::And(a, b) => Ast::And(self.boxed(a)?, self.boxed(b)?),
+            Ast::Or(a, b) => Ast::Or(self.boxed(a)?, self.boxed(b)?),
+            Ast::Not(a) => Ast::Not(self.boxed(a)?),
+            Ast::Arith(op, a, b) => Ast::Arith(*op, self.boxed(a)?, self.boxed(b)?),
+            Ast::Like(a, pattern) => Ast::Like(self.boxed(a)?, pattern.clone()),
+            Ast::IsIn(a, options) => Ast::IsIn(self.boxed(a)?, self.list(options)?),
+            Ast::IsNull(a) => Ast::IsNull(self.boxed(a)?),
+            Ast::Extract(unit, a) => Ast::Extract(*unit, self.boxed(a)?),
+            Ast::Call(function, distinct, arguments) => {
+                Ast::Call(function.clone(), *distinct, self.list(arguments)?)
+            }
+            Ast::Case(test, yes, no) => Ast::Case(self.boxed(test)?, self.boxed(yes)?, self.boxed(no)?),
+            Ast::Int(_) | Ast::Text(_) | Ast::Null | Ast::Bool(_) | Ast::Star => ast.clone(),
+        })
+    }
+
+    fn condition(&self, condition: &Option<Ast>) -> Result<Option<Ast>, String> {
+        match condition {
+            Some(ast) => Ok(Some(self.rename(ast)?)),
+            None => Ok(None),
+        }
+    }
+
+    /// In `GROUP BY` and `ORDER BY` a bare number means that item of the `SELECT` list.
+    fn key(&self, clause: &str, ast: &Ast) -> Result<Ast, String> {
+        let n = match ast {
+            Ast::Int(n) => *n,
+            _ => return self.rename(ast),
+        };
+        let item = match usize::try_from(n) {
+            Ok(n) if n >= 1 => self.items.get(n - 1),
+            _ => None,
+        };
+        match item {
+            Some(item) => Ok(item.expr.clone()),
+            None => Err(format!("{} {} does not match a selected item", clause, n)),
+        }
+    }
+}
+
+/// Replaces `*` by every column, and spells the names in the other items.
+fn expand(schema: &Schema, items: &[SelectItem]) -> Result<Vec<SelectItem>, String> {
+    let columns = Names { schema, items: &[], first: First::Column };
+    let mut expanded = Vec::new();
+    for item in items {
+        if item.expr == Ast::Star {
+            for column in &schema.columns {
+                expanded.push(SelectItem { expr: Ast::Name(column.name.clone()), alias: None });
+            }
+        } else {
+            expanded.push(SelectItem { expr: columns.rename(&item.expr)?, alias: item.alias.clone() });
+        }
+    }
+    Ok(expanded)
+}
+
+pub fn resolve(schema: &Schema, select: &Select) -> Result<Select, String> {
+    let items = expand(schema, &select.items)?;
+    let early = Names { schema, items: &items, first: First::Column };
+    let late = Names { schema, items: &items, first: First::Alias };
+    let mut group_by = Vec::new();
+    for key in &select.group_by {
+        group_by.push(early.key("GROUP BY", key)?);
+    }
+    let mut order_by = Vec::new();
+    for key in &select.order_by {
+        order_by.push(OrderItem { expr: late.key("ORDER BY", &key.expr)?, descending: key.descending });
+    }
+    let filter = early.condition(&select.filter)?;
+    let having = early.condition(&select.having)?;
+    Ok(Select {
+        items,
+        table: select.table.clone(),
+        filter,
+        group_by,
+        having,
+        order_by,
+        limit: select.limit,
+        offset: select.offset,
+    })
+}

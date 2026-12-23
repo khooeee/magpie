@@ -1,0 +1,45 @@
+-- `ORDER BY` puts the rows in order, and rows that tie stay in the order that they had.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Sort ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Traits.Calls use each_call
+from Rattle.core.specs.Traits.Cmp use Less
+from Rattle.engine.crate.needs use sort-sort-returns-goal, sort-sort-returns-then-is_empty-goal
+from Rattle.engine.specs.Answer use IsOrdered
+from Rattle.engine.specs.Lemmas.Sorting use by_pairs, keyed, ordered, pairs_total, rows_of, unordered
+from Rattle.core.specs.Sequences.Sort use Sorts
+from std.List use Perm, [], append-nil, map, ◌++◌
+from std.Logic use ◌↔◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub sort-sort-returns-then-is_empty {𝓁} : sort-sort-returns-then-is_empty-goal {𝓁}
+sort-sort-returns-then-is_empty facts =
+    let none : facts.args.order.now ≡ [] = grind in
+    subst (λ order. IsOrdered order facts.args.rows facts.args.rows) (sym none) (unordered facts.args.rows)
+
+pub sort-sort-returns {𝓁} : sort-sort-returns-goal {𝓁}
+sort-sort-returns facts =
+    let order = facts.args.order.now in
+    let rows = facts.args.rows in
+    let left : facts.loop-row.row-iterator ≡ [] = grind in
+    let keyed_rows : facts.loop-row.keyed ≡ map (keyed order) rows =
+      sym (facts.loop-row.invariant
+        ∙ ap (λ it. facts.loop-row.keyed ++ map (keyed order) it) left
+        ∙ append-nil facts.loop-row.keyed) in
+    let goes_by =
+      each_call _ (λ it. it.order ≡ facts.args.order)
+        (λ two result. (result ≡ Less) ↔ (by_pairs order two.0.now two.1.now ≡ Less))
+        (λ it two result after same call. (grind, (λ e. grind, λ e. grind))) refl in
+    let sorts = facts.sort_by.ensures.sorts (by_pairs order) (pairs_total order, goes_by) in
+    let left_after : facts.loop-row-2.row-iterator ≡ [] = grind in
+    let sorted : rows_of facts.borrow-deref_mut.new ≡ facts.loop-row-2.sorted =
+      grind (facts.loop-row-2.invariant, append-nil facts.loop-row-2.sorted, left_after) in
+    let before : facts.deref_mut.result.old ≡ map (keyed order) rows = facts.deref_mut.ensures.before ∙ keyed_rows in
+    let after : facts.deref_mut.result.new ≡ facts.borrow-deref_mut.new = grind in
+    let it = ordered order rows facts.borrow-deref_mut.new
+      (subst (λ to. Perm (map (keyed order) rows) to) after
+        (subst (λ from. Perm from facts.deref_mut.result.new) before facts.sort_by.ensures.permutes))
+      (subst (λ to. Sorts (by_pairs order) (record { old = map (keyed order) rows; new = to })) after
+        (subst (λ from. Sorts (by_pairs order) (record { old = from; new = facts.deref_mut.result.new })) before sorts)) in
+    subst (IsOrdered order rows) sorted it

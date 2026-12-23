@@ -1,0 +1,75 @@
+//! A whole query.
+
+use crate::column::Table;
+use crate::eval::{eval_all, holds};
+use crate::expr::Expr;
+use crate::group::group;
+use crate::plan::Query;
+use crate::row::Row;
+use crate::sort::sort;
+use crate::value::Value;
+
+/// The rows on which the condition is true.
+fn keep<'a, 'b>(condition: &'a Option<Expr>, rows: Vec<Row<'a, 'b>>) -> Vec<Row<'a, 'b>>
+    ensures { result ≡ specs.keep (specs.meets condition.now) rows }
+{
+    let condition = match condition {
+        None => return rows,
+        Some(condition) => condition,
+    };
+    let mut kept = Vec::new();
+    for row in rows {
+        if holds(condition, row) {
+            kept.push(row);
+        }
+    }
+    kept
+}
+
+/// The rows after `OFFSET`, up to `LIMIT`.
+fn page<'r, 'a, 'b>(query: &Query, rows: &'r [Row<'a, 'b>]) -> &'r [Row<'a, 'b>]
+    ensures { result.now ≡ specs.limited query.now.limit (drop query.now.offset rows.now) }
+{
+    let rest = if query.offset <= rows.len() { &rows[query.offset..] } else { &rows[rows.len()..] };
+    match query.limit {
+        Some(limit) => if limit <= rest.len() { &rest[..limit] } else { rest },
+        None => rest,
+    }
+}
+
+/// Everything after grouping. Only the rows that are returned get built.
+fn finish<'a>(query: &'a Query, rows: Vec<Row<'a, '_>>) -> Vec<Vec<Value<'a>>>
+    ensures {
+        (ordered : List types.row-Row)
+        × specs.IsOrdered query.now.order (specs.keep (specs.meets query.now.having) rows) ordered
+        × (result ≡ specs.projected query.now ordered)
+    }
+{
+    let sorted = sort(&query.order, keep(&query.having, rows));
+    let mut answer = Vec::new();
+    for row in page(query, &sorted) {
+        answer.push(eval_all(&query.project, *row));
+    }
+    answer
+}
+
+pub fn run<'a>(query: &'a Query, table: &'a Table) -> Vec<Vec<Value<'a>>>
+    ensures { specs.IsAnswer query.now table result }
+{
+    let mut rows = Vec::with_capacity(table.rows);
+    for row in 0..table.rows {
+        rows.push(Row::Stored(table, row));
+    }
+    let kept = keep(&query.filter, rows);
+    match &query.grouping {
+        None => finish(query, kept),
+        Some(grouping) => {
+            let groups = group(grouping, &kept);
+            let mut built = Vec::with_capacity(groups.len());
+            for values in &groups {
+                built.push(Row::Built(values));
+            }
+            finish(query, built)
+        }
+    }
+}

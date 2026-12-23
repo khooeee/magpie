@@ -1,0 +1,115 @@
+-- `GROUP BY` gives each distinct key's aggregates.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Group ⦃this_target : ThisTarget⦄ where
+
+use Rattle.core.specs.Traits.Clone as clones
+from Rattle.core.specs.Lemmas.Traits.Hash use default_hasher
+from Rattle.engine.crate.needs use
+    group-add_row-returns-goal, group-feed-returns-clause-groups-goal, group-feed-returns-clause-keys-goal,
+    group-feed-returns-in-None-clause-groups-goal,
+    group-finish-loop-state-preserved-goal, group-finish-returns-goal, group-gather-loop-row-preserved-goal,
+    group-new_group-returns-clause-states-goal, group-place_for-returns-goal, group-place_for-returns-in-Some-goal
+from Rattle.engine.specs.Lemmas.Aggregates use known_append
+from Rattle.engine.specs.Lemmas.Feeding use fed, keys_kept, place_in
+from Rattle.engine.specs.Lemmas.Finishing use IsPartWay, all_done, one_more
+from Rattle.engine.specs.Lemmas.Gathering use found, made, room_moved, taken
+from Rattle.engine.specs.Lemmas.Groups use apart
+from Rattle.std.specs.Collections.Hashed use lookup, referent
+from Rattle.core.specs.Sequences.Slice use LendsAt
+from Rattle.engine.specs.Answer use aggregates, same_key
+from Rattle.engine.specs.Expressions use eval_all
+from Rattle.engine.specs.Progress use AreApart, AreGroupsOf, HasRoomFor, keys_in, keys_of
+from std.Bool use cond
+from std.List use [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Option use some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub group-new_group-returns-clause-states {𝓁} : group-new_group-returns-clause-states-goal {𝓁}
+group-new_group-returns-clause-states facts =
+    grind (facts.loop-agg.invariant [], append-nil facts.loop-agg.states)
+
+pub group-add_row-returns {𝓁} : group-add_row-returns-goal {𝓁}
+group-add_row-returns facts rows before = grind (known_append, before)
+
+pub group-place_for-returns-in-Some {𝓁} : group-place_for-returns-in-Some-goal {𝓁}
+group-place_for-returns-in-Some facts rows before =
+    let is_at = facts.get.ensures.value default_hasher in
+    room_moved facts.end-groups facts.end-places refl
+      (found facts.args.grouping.now rows facts.args.key facts.args.groups.old facts.args.places.old before
+      facts.in-Some.field-0.now (sym is_at ∙ ap referent facts.in-Some.is))
+
+pub group-place_for-returns {𝓁} : group-place_for-returns-goal {𝓁}
+group-place_for-returns facts rows before =
+    let is_at = facts.get.ensures.value default_hasher in
+    let assigned = (facts.insert.ensures.value default_hasher).1.lookups in
+    let same : facts.clone.result ≡ facts.args.key =
+      clones.all_equal clones.same facts.args.key facts.clone.result facts.clone.ensures.value in
+    room_moved facts.push.ensures.value refl facts.len-place.ensures.value
+      (made facts.args.grouping.now rows facts.args.key facts.args.groups.old facts.args.places.old before
+      facts.args.places.new facts.new_group.result (sym is_at ∙ ap referent facts.in-None.is)
+        (λ other.
+          let before_it = lookup facts.args.places.old (same_key other) in
+          assigned other
+          ∙ ap (λ it. cond (same_key it other) (some facts.len-place.result) before_it) same
+          ∙ ap (λ it. cond (same_key facts.args.key other) (some it) before_it) facts.len-place.ensures.value)
+        facts.new_group.ensures.key (grind facts.new_group.ensures.states))
+
+pub group-feed-returns-clause-keys {𝓁} : group-feed-returns-clause-keys-goal {𝓁}
+group-feed-returns-clause-keys facts = grind keys_kept
+
+pub group-feed-returns-clause-groups {𝓁} : group-feed-returns-clause-groups-goal {𝓁}
+group-feed-returns-clause-groups facts rows before apart place =
+    let result = fed facts.args.grouping.now rows facts.args.row facts.in-Some.field-0.old facts.in-Some.field-0.new
+      grind (λ taken it. grind (facts.add_row.ensures.value taken, it)) in
+    let lent : LendsAt facts.args.groups facts.args.place facts.in-Some.field-0 = grind in
+    subst (AreGroupsOf facts.args.grouping.now (rows ++ [ facts.args.row ])) (sym lent.1)
+      (result facts.args.groups.old facts.args.place lent.0 apart place before)
+
+pub group-feed-returns-in-None-clause-groups {𝓁} : group-feed-returns-in-None-clause-groups-goal {𝓁}
+group-feed-returns-in-None-clause-groups facts rows before apart place =
+    let within = place_in _ facts.args.groups.old facts.args.place place in
+    absurd (grind within)
+
+pub group-gather-loop-row-preserved {𝓁} : group-gather-loop-row-preserved-goal {𝓁}
+group-gather-loop-row-preserved facts =
+    let before = facts.loop-row.invariant in
+    let row = facts.in-Some.field-0.now in
+    let grouping = facts.args.grouping.now in
+    let key : facts.eval_all.result ≡ eval_all grouping.keys row = grind in
+    let left : facts.loop-row.row-iterator ≡ row ∷ facts.borrow-next.new = grind in
+    let done = before.0 in
+    let made = facts.borrow-place_for.new in
+    let places = facts.borrow-place_for-2.new in
+    let place = facts.place_for-place.result in
+    let room : HasRoomFor grouping done (eval_all grouping.keys row) made places place =
+      subst (λ key. HasRoomFor grouping done key made places place) key
+        (facts.place_for-place.ensures.value done before.2) in
+    let is_apart : AreApart (keys_of made) =
+      subst AreApart (sym room.0) (apart (keys_in grouping done ++ [ eval_all grouping.keys row ])) in
+    let lent : facts.deref_mut.result.old ≡ made = facts.deref_mut.ensures.before in
+    let fed_keys : keys_of facts.borrow-deref_mut.new ≡ keys_of made = grind (facts.feed.ensures.keys) in
+    let fed_groups : AreGroupsOf grouping (done ++ [ row ]) facts.borrow-deref_mut.new =
+      grind (facts.feed.ensures.groups done, room.1, room.3, is_apart, lent) in
+    (done ++ [ row ], before.1 ∙ ap (done ++◌) left ∙ sym (append_assoc done [ row ] facts.borrow-next.new),
+      taken grouping done row made facts.borrow-deref_mut.new places place room fed_keys fed_groups)
+
+pub group-finish-loop-state-preserved {𝓁} : group-finish-loop-state-preserved-goal {𝓁}
+group-finish-loop-state-preserved facts aggs rows before =
+    let left : facts.loop-state.state-iterator ≡ facts.in-Some.field-0.now ∷ facts.borrow-next.new = grind in
+    let whole = facts.args.group.key ++ aggregates aggs rows in
+    let it : IsPartWay rows facts.loop-state.state-iterator facts.loop-state.values whole =
+      facts.loop-state.invariant aggs rows before in
+    let more : IsPartWay rows facts.borrow-next.new (facts.loop-state.values ++ [ facts.result.result ]) whole =
+      one_more rows facts.in-Some.field-0.now facts.borrow-next.new facts.loop-state.values whole facts.result.result
+        facts.result.ensures.value
+        (subst (λ states. IsPartWay rows states facts.loop-state.values whole) left it) in
+    subst (λ values. IsPartWay rows facts.borrow-next.new values whole) (sym facts.push.ensures.value) more
+
+pub group-finish-returns {𝓁} : group-finish-returns-goal {𝓁}
+group-finish-returns facts aggs rows before =
+    let left : facts.loop-state.state-iterator ≡ [] = grind in
+    let whole = facts.args.group.key ++ aggregates aggs rows in
+    all_done rows facts.loop-state.values whole
+      (subst (λ states. IsPartWay rows states facts.loop-state.values whole) left
+        (facts.loop-state.invariant aggs rows before))

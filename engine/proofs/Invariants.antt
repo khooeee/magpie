@@ -1,0 +1,117 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
+
+use Rattle.engine.crate.given {𝓁} as given
+from Rattle.engine.specs use
+    AreGathered, AreGroupsOf, AreStatesOf, aggregates, built, by_values, eval_all, from_anywhere, group_row,
+    groups_by_key, has_key, is_among, keep, keys_of, matches, meets, rows_up_to, skip_character, values_of
+from Rattle.engine.specs.Lemmas.Sorting use keyed, rows_of
+from Rattle.engine.types use aggregate-Accumulator as Accumulator, plan-Agg as Agg, row-Row as Row
+from std.List use List, [], map, ◌++◌
+from std.Path use ◌≡◌
+
+abbrev pub like-skip_character : given.like-skip_character-given
+like-skip_character = record {
+  loop-text = λ now. skip_character now.text.now ≡ skip_character now.args.text.now;
+}
+
+abbrev pub like-matches : given.like-matches-given
+like-matches = record {
+  loop-pattern = λ now.
+      matches now.args.pattern.now now.args.text.now ≡ from_anywhere (matches now.pattern.now) now.rest.now;
+}
+
+abbrev pub eval-is_among : given.eval-is_among-given
+eval-is_among = record {
+  loop-option = λ now.
+      is_among now.args.value now.args.options.now ≡ is_among now.args.value now.option-iterator;
+}
+
+abbrev pub eval-eval_all : given.eval-eval_all-given
+eval-eval_all = record {
+  loop-expr = λ now.
+      eval_all now.args.exprs.now now.args.row ≡ now.values ++ eval_all now.expr-iterator now.args.row;
+}
+
+-- Each aggregate that is left would add the state that belongs to it.
+abbrev pub group-new_group : given.group-new_group-given
+group-new_group = record {
+  loop-agg = λ now.
+      (later : List Accumulator)
+      → AreStatesOf now.agg-iterator [] later
+      → AreStatesOf now.args.aggs.now [] (now.states ++ later);
+}
+
+abbrev pub group-gather : given.group-gather-given
+group-gather = record {
+  loop-row = λ now.
+      (done : List Row)
+      × (now.args.rows.now ≡ done ++ now.row-iterator)
+      × AreGathered now.args.grouping.now done now.groups now.places;
+}
+
+abbrev pub group-finish : given.group-finish-given
+group-finish = record {
+  loop-state = λ now.
+      (aggs : List Agg) (rows : List Row)
+      → AreStatesOf aggs rows now.args.group.states
+      → (left : List Agg)
+      × AreStatesOf left rows now.state-iterator
+      × (now.values ++ aggregates left rows ≡ now.args.group.key ++ aggregates aggs rows);
+}
+
+abbrev pub group-group : given.group-group-given
+group-group = record {
+  loop-row = λ now.
+      (done : List Row)
+      × (now.args.rows.now ≡ done ++ now.row-iterator)
+      × AreStatesOf now.args.grouping.now.aggs done now.only.states
+      × (now.only.key ≡ []);
+  loop-group = λ now.
+      let grouping = now.args.grouping.now in
+      let rows = now.args.rows.now in
+      AreGroupsOf grouping rows now.group-iterator
+      × (now.results
+        ++ map (λ key. group_row grouping key (keep (has_key grouping key) rows)) (keys_of now.group-iterator)
+        ≡ groups_by_key grouping rows);
+}
+
+abbrev pub sort-compare_keys : given.sort-compare_keys-given
+sort-compare_keys = record {
+  loop-order = λ now.
+      by_values now.args.order.now now.args.a.now now.args.b.now ≡ by_values now.order.now now.a.now now.b.now;
+}
+
+abbrev pub sort-keys_of : given.sort-keys_of-given
+sort-keys_of = record {
+  loop-key = λ now.
+      values_of now.args.order.now now.args.row ≡ now.keys ++ values_of now.key-iterator now.args.row;
+}
+
+abbrev pub sort-sort : given.sort-sort-given
+sort-sort = record {
+  loop-row = λ now.
+      let keyed = keyed now.args.order.now in
+      map keyed now.args.rows ≡ now.keyed ++ map keyed now.row-iterator;
+  loop-row-2 = λ now. rows_of now.row-iterator-initial ≡ now.sorted ++ rows_of now.row-iterator;
+}
+
+abbrev pub run-keep : given.run-keep-given
+run-keep = record {
+  loop-row = λ now.
+      keep (meets now.args.condition.now) now.args.rows
+      ≡ now.kept ++ keep (meets now.args.condition.now) now.row-iterator;
+}
+
+abbrev pub run-finish : given.run-finish-given
+run-finish = record {
+  loop-row = λ now.
+      let project = eval_all now.args.query.now.project in
+      map project now.row-iterator-initial ≡ now.answer ++ map project now.row-iterator;
+}
+
+abbrev pub run-run : given.run-run-given
+run-run = record {
+  loop-row = λ now. now.rows ≡ rows_up_to now.args.table now.row;
+  loop-values = λ now. map built now.values-iterator-initial ≡ now.built ++ map built now.values-iterator;
+}

@@ -1,0 +1,58 @@
+//! Conditions. A comparison with null is null, which is neither true nor false.
+
+use crate::compare::compare;
+use crate::expr::CmpOp;
+use crate::value::Value;
+use std::cmp::Ordering;
+
+fn passes(op: CmpOp, order: Ordering) -> bool
+    ensures { result ≡ specs.passes op order }
+{
+    match op {
+        CmpOp::Eq => match order { Ordering::Equal => true, _ => false },
+        CmpOp::Ne => match order { Ordering::Equal => false, _ => true },
+        CmpOp::Lt => match order { Ordering::Less => true, _ => false },
+        CmpOp::Le => match order { Ordering::Greater => false, _ => true },
+        CmpOp::Gt => match order { Ordering::Greater => true, _ => false },
+        CmpOp::Ge => match order { Ordering::Less => false, _ => true },
+    }
+}
+
+pub fn test<'a>(op: CmpOp, a: Value<'a>, b: Value<'a>) -> Value<'a>
+    ensures { result ≡ specs.test op a b }
+{
+    if a.is_null() || b.is_null() { Value::Null } else { Value::Bool(passes(op, compare(a, b))) }
+}
+
+/// False wins over null.
+pub fn both<'a>(a: Value<'a>, b: Value<'a>) -> Value<'a>
+    ensures { result ≡ specs.both a b }
+{
+    match (a, b) {
+        (Value::Bool(false), _) => Value::Bool(false),
+        (_, Value::Bool(false)) => Value::Bool(false),
+        (Value::Bool(true), Value::Bool(true)) => Value::Bool(true),
+        _ => Value::Null,
+    }
+}
+
+/// True wins over null.
+pub fn either<'a>(a: Value<'a>, b: Value<'a>) -> Value<'a>
+    ensures { result ≡ specs.either a b }
+{
+    match (a, b) {
+        (Value::Bool(true), _) => Value::Bool(true),
+        (_, Value::Bool(true)) => Value::Bool(true),
+        (Value::Bool(false), Value::Bool(false)) => Value::Bool(false),
+        _ => Value::Null,
+    }
+}
+
+pub fn negate(a: Value<'_>) -> Value<'_>
+    ensures { result ≡ specs.negate a }
+{
+    match a {
+        Value::Bool(b) => Value::Bool(!b),
+        _ => Value::Null,
+    }
+}

@@ -1,0 +1,106 @@
+//! Parses `SELECT` and `CREATE TABLE`.
+
+use crate::ast::{Ast, OrderItem, Select, SelectItem};
+use crate::cursor::Cursor;
+use crate::parse_expr::{comma_list, expr};
+use crate::schema::{ColType, ColumnDef, Schema};
+
+fn select_item(cursor: &mut Cursor) -> Result<SelectItem, String> {
+    if cursor.takes_symbol("*") {
+        return Ok(SelectItem { expr: Ast::Star, alias: None });
+    }
+    let item = expr(cursor)?;
+    let alias = if cursor.takes_keyword("AS") { Some(cursor.name("a column alias")?) } else { cursor.takes_name() };
+    Ok(SelectItem { expr: item, alias })
+}
+
+fn order_item(cursor: &mut Cursor) -> Result<OrderItem, String> {
+    let item = expr(cursor)?;
+    let descending = cursor.takes_keyword("DESC");
+    if !descending {
+        cursor.takes_keyword("ASC");
+    }
+    Ok(OrderItem { expr: item, descending })
+}
+
+/// An expression after a keyword, if the keyword is there.
+fn condition(cursor: &mut Cursor, keyword: &str) -> Result<Option<Ast>, String> {
+    if cursor.takes_keyword(keyword) { Ok(Some(expr(cursor)?)) } else { Ok(None) }
+}
+
+/// A list after a keyword and `BY`.
+fn list_by<T>(
+    cursor: &mut Cursor,
+    keyword: &str,
+    item: fn(&mut Cursor) -> Result<T, String>,
+) -> Result<Vec<T>, String> {
+    if !cursor.takes_keyword(keyword) {
+        return Ok(Vec::new());
+    }
+    cursor.keyword("BY")?;
+    comma_list(cursor, item)
+}
+
+pub fn parse_select(sql: &str) -> Result<Select, String> {
+    let mut cursor = Cursor::new(sql)?;
+    let cursor = &mut cursor;
+    cursor.keyword("SELECT")?;
+    let items = comma_list(cursor, select_item)?;
+    cursor.keyword("FROM")?;
+    let table = cursor.name("a table name")?;
+    let filter = condition(cursor, "WHERE")?;
+    let group_by = list_by(cursor, "GROUP", expr)?;
+    let having = condition(cursor, "HAVING")?;
+    let order_by = list_by(cursor, "ORDER", order_item)?;
+    let limit = if cursor.takes_keyword("LIMIT") { Some(cursor.count("a row count")?) } else { None };
+    let offset = if cursor.takes_keyword("OFFSET") { cursor.count("a row count")? } else { 0 };
+    cursor.end()?;
+    Ok(Select { items, table, filter, group_by, having, order_by, limit, offset })
+}
+
+fn column_type(cursor: &mut Cursor) -> Result<ColType, String> {
+    let name = cursor.name("a column type")?;
+    let kind = match name.to_ascii_uppercase().as_str() {
+        "SMALLINT" => ColType::Int16,
+        "INTEGER" | "INT" => ColType::Int32,
+        "BIGINT" => ColType::Int64,
+        "DATE" => ColType::Date,
+        "TIMESTAMP" => ColType::Timestamp,
+        "TEXT" | "VARCHAR" | "CHAR" => ColType::Text,
+        _ => return Err(format!("column type '{}' is not supported", name)),
+    };
+    if cursor.takes_symbol("(") {
+        cursor.count("a length")?;
+        cursor.symbol(")")?;
+    }
+    Ok(kind)
+}
+
+/// Stored columns never hold nulls, so `NOT NULL` is required.
+fn column_def(cursor: &mut Cursor) -> Result<ColumnDef, String> {
+    let name = cursor.name("a column name")?;
+    let kind = column_type(cursor)?;
+    if !cursor.takes_keyword("NOT") {
+        return Err(format!("column '{}' must be NOT NULL; nulls are not stored yet", name));
+    }
+    cursor.keyword("NULL")?;
+    Ok(ColumnDef { name, kind })
+}
+
+pub fn parse_create_table(sql: &str) -> Result<Schema, String> {
+    let mut cursor = Cursor::new(sql)?;
+    let cursor = &mut cursor;
+    cursor.keyword("CREATE")?;
+    cursor.keyword("TABLE")?;
+    let table = cursor.name("a table name")?;
+    cursor.symbol("(")?;
+    let columns = comma_list(cursor, column_def)?;
+    for (i, column) in columns.iter().enumerate() {
+        if columns[..i].iter().any(|other| other.name.eq_ignore_ascii_case(&column.name)) {
+            return Err(format!("duplicate column '{}'", column.name));
+        }
+    }
+    cursor.symbol(")")?;
+    cursor.end()?;
+    Ok(Schema { table, columns })
+}

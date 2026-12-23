@@ -1,0 +1,36 @@
+//! The order of values.
+
+use crate::fraction::compare_fractions;
+use crate::value::Value;
+use std::cmp::Ordering;
+
+/// Where each kind of value sorts. Only null is ever mixed with another kind, since the planner refuses
+/// to compare different types.
+fn rank(value: Value<'_>) -> u8
+    ensures { result ≡ specs.rank value }
+{
+    match value {
+        Value::Bool(_) => 0,
+        Value::Int(_) => 1,
+        Value::Ratio(_, _) => 2,
+        Value::Date(_) => 3,
+        Value::Timestamp(_) => 4,
+        Value::Text(_) => 5,
+        Value::Null => 6,
+    }
+}
+
+/// Nulls come last.
+pub fn compare(a: Value<'_>, b: Value<'_>) -> Ordering
+    ensures { result ≡ specs.compare a b }
+{
+    match (a, b) {
+        (Value::Bool(x), Value::Bool(y)) => x.cmp(&y),
+        (Value::Int(x), Value::Int(y)) => x.cmp(&y),
+        (Value::Ratio(x, m), Value::Ratio(y, n)) => compare_fractions(x, m, y, n),
+        (Value::Date(x), Value::Date(y)) => x.cmp(&y),
+        (Value::Timestamp(x), Value::Timestamp(y)) => x.cmp(&y),
+        (Value::Text(x), Value::Text(y)) => x.cmp(y),
+        _ => rank(a).cmp(&rank(b)),
+    }
+}

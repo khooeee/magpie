@@ -1,0 +1,139 @@
+//! `COUNT`, `SUM` and the like, a value at a time.
+
+use crate::compare::compare;
+use crate::fraction::plus;
+use crate::plan::AggFn;
+use crate::value::Value;
+use std::cmp::Ordering;
+use std::collections::HashSet;
+
+/// What is known of the values so far.
+#[derive(Drop)]
+pub enum Accumulator<'a> {
+    Count(u64),
+    Distinct(HashSet<Value<'a>>),
+    /// How many values there were, and their total.
+    Sum(u64, i128),
+    Avg(u64, i128),
+    /// The first of the least values.
+    Min(Option<Value<'a>>),
+    Max(Option<Value<'a>>),
+}
+
+fn one_more(count: u64) -> u64
+    ensures { result ≡ count + 1 }
+{
+    match count.checked_add(1) {
+        Some(more) => more,
+        None => panic!("a count needs more than 64 bits"),
+    }
+}
+
+/// The integer inside, or 0 for any other kind of value.
+fn to_int(value: Value<'_>) -> i128
+    ensures { result ≡ specs.number value }
+{
+    match value {
+        Value::Int(n) => n,
+        _ => 0,
+    }
+}
+
+fn lesser<'a>(best: Option<Value<'a>>, value: Value<'a>) -> Value<'a>
+    ensures { result ≡ specs.lesser_yet best value }
+{
+    match best {
+        None => value,
+        Some(best) => match compare(value, best) {
+            Ordering::Less => value,
+            _ => best,
+        },
+    }
+}
+
+fn greater<'a>(best: Option<Value<'a>>, value: Value<'a>) -> Value<'a>
+    ensures { result ≡ specs.greater_yet best value }
+{
+    match best {
+        None => value,
+        Some(best) => match compare(value, best) {
+            Ordering::Greater => value,
+            _ => best,
+        },
+    }
+}
+
+fn remember<'a>(seen: &mut HashSet<Value<'a>>, value: Value<'a>)
+    ensures {
+        (values : List types.value-Value)
+        → specs.IsSetOf values seen.old
+        → specs.IsSetOf (values ++ [ value ]) seen.new
+    }
+{
+    seen.insert(value);
+}
+
+impl<'a> Accumulator<'a> {
+    pub fn new(function: AggFn) -> Accumulator<'a>
+        ensures { specs.IsStateOf function [] result }
+    {
+        match function {
+            AggFn::Count => Accumulator::Count(0),
+            AggFn::CountDistinct => Accumulator::Distinct(HashSet::new()),
+            AggFn::Sum => Accumulator::Sum(0, 0),
+            AggFn::Avg => Accumulator::Avg(0, 0),
+            AggFn::Min => Accumulator::Min(None),
+            AggFn::Max => Accumulator::Max(None),
+        }
+    }
+
+    /// Takes in one value. Every aggregate ignores nulls.
+    pub fn add(&mut self, value: Value<'a>)
+        ensures {
+            (function : types.plan-AggFn) (values : List types.value-Value)
+            → specs.IsStateOf function values self.old
+            → specs.IsStateOf function (values ++ specs.known [ value ]) self.new
+        }
+    {
+        if value.is_null() {
+            return;
+        }
+        match self {
+            Accumulator::Count(count) => *count = one_more(*count),
+            Accumulator::Distinct(seen) => remember(seen, value),
+            Accumulator::Sum(count, total) => {
+                *count = one_more(*count);
+                *total = plus(*total, to_int(value));
+            }
+            Accumulator::Avg(count, total) => {
+                *count = one_more(*count);
+                *total = plus(*total, to_int(value));
+            }
+            Accumulator::Min(best) => *best = Some(lesser(*best, value)),
+            Accumulator::Max(best) => *best = Some(greater(*best, value)),
+        }
+    }
+
+    pub fn result(&self) -> Value<'a>
+        ensures {
+            (function : types.plan-AggFn) (values : List types.value-Value)
+            → specs.IsStateOf function values self.now
+            → result ≡ specs.aggregate_known function values
+        }
+    {
+        match self {
+            Accumulator::Count(count) => Value::Int(*count as i128),
+            Accumulator::Distinct(seen) => Value::Int(seen.len() as i128),
+            Accumulator::Sum(count, total) => {
+                if *count == 0 { Value::Null } else { Value::Int(*total) }
+            }
+            Accumulator::Avg(count, total) => {
+                if *count == 0 { Value::Null } else { Value::Ratio(*total, *count - 1) }
+            }
+            Accumulator::Min(best) | Accumulator::Max(best) => match best {
+                Some(value) => *value,
+                None => Value::Null,
+            },
+        }
+    }
+}

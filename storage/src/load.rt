@@ -1,0 +1,66 @@
+//! Loads a CSV file as a new table.
+
+use crate::builder::Builder;
+use crate::csv::{last_record_end, read_records};
+use crate::files::{check_name, exists, table_dir, write};
+use sql::Schema;
+use std::fs;
+use std::fs::File;
+use std::io::Read;
+
+/// How much of the file is read at once.
+const CHUNK: u64 = 64 * 1024 * 1024;
+
+/// Reads the file in pieces. Each ends on a record's boundary, and what is left over starts the next.
+fn load_chunks(file: &mut File, csv: &str, dir: &str, schema: &Schema) -> Result<usize, String> {
+    let mut names = Vec::new();
+    let mut columns = Vec::new();
+    for column in &schema.columns {
+        names.push(column.name.clone());
+        columns.push(Builder::new(column.kind));
+    }
+    let mut rows = 0;
+    let mut buffer: Vec<u8> = Vec::new();
+    loop {
+        let read = file.by_ref().take(CHUNK).read_to_end(&mut buffer);
+        let count = read.map_err(|error| format!("cannot read {}: {}", csv, error))?;
+        let stop = if count == 0 { buffer.len() } else { last_record_end(&buffer) };
+        rows += read_records(&buffer[..stop], &names, &mut columns, rows)?;
+        for i in 0..columns.len() {
+            columns[i].flush(dir, i)?;
+        }
+        if count == 0 {
+            return Ok(rows);
+        }
+        buffer.drain(..stop);
+    }
+}
+
+fn fill(file: &mut File, csv: &str, dir: &str, schema: &Schema) -> Result<usize, String> {
+    let rows = load_chunks(file, csv, dir, schema)?;
+    write(&format!("{}/schema.sql", dir), schema.sql().as_bytes())?;
+    write(&format!("{}/rows", dir), format!("{}\n", rows).as_bytes())?;
+    Ok(rows)
+}
+
+/// The file has no header line. The table appears only once it is complete, so a failed load leaves nothing behind.
+pub fn load_csv(db: &str, schema: &Schema, csv: &str) -> Result<usize, String> {
+    check_name(&schema.table)?;
+    let finished = table_dir(db, &schema.table);
+    if exists(&finished) {
+        return Err(format!("table '{}' already exists in {}", schema.table, db));
+    }
+    let mut file = File::open(csv).map_err(|error| format!("cannot read {}: {}", csv, error))?;
+    let dir = format!("{}.loading-{}", finished, std::process::id());
+    fs::create_dir_all(db).map_err(|error| format!("cannot make {}: {}", db, error))?;
+    // Never append to a partial load left behind by another process.
+    fs::create_dir(&dir).map_err(|error| format!("cannot make {}: {}", dir, error))?;
+    let loaded = fill(&mut file, csv, &dir, schema).and_then(|rows| {
+        fs::rename(&dir, &finished).map_err(|error| format!("cannot make {}: {}", finished, error))?;
+        Ok(rows)
+    });
+    if loaded.is_err() {
+        let _ = fs::remove_dir_all(&dir);
+    }
+    loaded
+}

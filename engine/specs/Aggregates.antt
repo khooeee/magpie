@@ -1,0 +1,57 @@
+-- What each aggregate makes of all the values in a group.
+
+from Prim.Native.Nat use ℕ, ◌-◌
+from Rattle.core.specs.Traits.Cmp use Greater, Less, Ordering
+from Rattle.engine.specs.Values use compare, is_null, same
+from Rattle.engine.types use plan-AggFn as AggFn, value-Value as Value
+from RattleIntegers.Integer use pos, ℤ, ◌+ℤ◌
+from native.List use length
+from std.Bool use Bool, cond, not
+from std.List use List, [], ◌∷◌
+
+abbrev pub keep : {A : Type 0} → (A → Bool) → List A → List A
+keep _ [] = []
+keep test (x ∷ rest) = cond (test x) (x ∷ keep test rest) (keep test rest)
+
+-- The items that differ from every item before them.
+abbrev pub distinct : {A : Type 0} → (A → A → Bool) → List A → List A
+distinct _ [] = []
+distinct equal (x ∷ rest) = x ∷ keep (λ other. not (equal x other)) (distinct equal rest)
+
+abbrev pub number : Value → ℤ
+number (Value.Int n) = n
+number _ = pos 0
+
+abbrev pub total : List Value → ℤ
+total [] = pos 0
+total (value ∷ rest) = number value +ℤ total rest
+
+-- Of two values that tie, these give the first.
+abbrev pub lesser : Value → Value → Value
+lesser a b = elim (compare b a) [ Less ↦ b | _ ↦ a ]
+
+abbrev pub greater : Value → Value → Value
+greater a b = elim (compare b a) [ Greater ↦ b | _ ↦ a ]
+
+-- The best of the values, or null if there are none.
+abbrev pub best : (better : Value → Value → Value) → List Value → Value
+best _ [] = Value.Null
+best _ (value ∷ []) = value
+best better (value ∷ next ∷ rest) = better value (best better (next ∷ rest))
+
+abbrev pub unless_empty : {A : Type 0} → List A → Value → Value
+unless_empty [] _ = Value.Null
+unless_empty (_ ∷ _) value = value
+
+abbrev pub aggregate_known : AggFn → List Value → Value
+aggregate_known AggFn.Count values = Value.Int (pos (length values))
+aggregate_known AggFn.CountDistinct values = Value.Int (pos (length (distinct same values)))
+aggregate_known AggFn.Sum values = unless_empty values (Value.Int (total values))
+-- The total divided by the number of values, since a ratio holds one less than its divisor.
+aggregate_known AggFn.Avg values = unless_empty values (Value.Ratio (total values) (length values - 1))
+aggregate_known AggFn.Min values = best lesser values
+aggregate_known AggFn.Max values = best greater values
+
+-- Every aggregate ignores nulls.
+abbrev pub aggregate : AggFn → List Value → Value
+aggregate function values = aggregate_known function (keep (λ value. not (is_null value)) values)

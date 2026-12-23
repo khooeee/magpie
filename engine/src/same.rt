@@ -1,0 +1,44 @@
+//! When two values are the same, for `GROUP BY` and `COUNT(DISTINCT ..)`: neither sorts before the other. So one half
+//! is the same as two quarters.
+
+use crate::compare::compare;
+use crate::value::Value;
+use std::cmp::Ordering;
+use std::hash::{Hash, Hasher};
+
+impl PartialEq for Value<'_> {
+    ghost eq = { specs.same };
+
+    fn eq(&self, other: &Self) -> bool {
+        match (*self, *other) {
+            (Value::Int(x), Value::Int(y)) => x == y,
+            (Value::Text(x), Value::Text(y)) => x == y,
+            (a, b) => match compare(a, b) {
+                Ordering::Equal => true,
+                _ => false,
+            },
+        }
+    }
+}
+
+impl Eq for Value<'_> {}
+
+impl Hash for Value<'_> {
+    ghost hash = { specs.hash_of };
+
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        match *self {
+            Value::Bool(b) => state.write_u8(if b { 1 } else { 0 }),
+            Value::Int(n) => state.write_i128(n),
+            // Equal ratios have the same whole part.
+            Value::Ratio(n, rest) => state.write_i128(n.div_euclid(rest as i128 + 1)),
+            Value::Date(days) => state.write_i32(days),
+            Value::Timestamp(seconds) => state.write_i64(seconds),
+            Value::Text(text) => {
+                state.write(text);
+                state.write_u8(0xff);
+            }
+            Value::Null => {}
+        }
+    }
+}

@@ -1,0 +1,11 @@
+pub mod Aggregate
+pub mod Group
+pub mod Run
+pub mod Same
+pub mod Sort
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from native.List use get_elem?-eq-none
+from std.List use append-nil, append_assoc
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc, get_elem?-eq-none)

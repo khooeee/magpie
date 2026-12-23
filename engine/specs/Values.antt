@@ -1,0 +1,49 @@
+-- The order of values.
+
+from Prim.Native.Nat use ℕ, ◌+◌
+from Rattle.core.specs.Traits.Cmp use Ordering, bool_cmp, int_cmp, is_eq, nat_cmp, text_cmp
+from Rattle.engine.types use value-Value as Value
+use Rattle.core.specs.Traits.Hash as hash
+from RattleIntegers.Integer use floor_div, pos, ℤ, ◌*ℤ◌
+from std.Bool use Bool, cond, false, true
+
+abbrev pub is_null : Value → Bool
+is_null Value.Null = true
+is_null _ = false
+
+-- Where each kind of value sorts, with nulls last.
+abbrev pub rank : Value → ℕ
+rank (Value.Bool _) = 0
+rank (Value.Int _) = 1
+rank (Value.Ratio _ _) = 2
+rank (Value.Date _) = 3
+rank (Value.Timestamp _) = 4
+rank (Value.Text _) = 5
+rank Value.Null = 6
+
+-- The divisor of a ratio is one more than the number that it holds.
+abbrev pub divisor : ℕ → ℤ
+divisor rest = pos (rest + 1)
+
+abbrev pub compare : Value → Value → Ordering
+compare (Value.Bool x) (Value.Bool y) = bool_cmp x y
+compare (Value.Int x) (Value.Int y) = int_cmp x y
+compare (Value.Ratio x m) (Value.Ratio y n) = int_cmp (x *ℤ divisor n) (y *ℤ divisor m)
+compare (Value.Date x) (Value.Date y) = int_cmp x y
+compare (Value.Timestamp x) (Value.Timestamp y) = int_cmp x y
+compare (Value.Text x) (Value.Text y) = text_cmp x.now y.now
+compare a b = nat_cmp (rank a) (rank b)
+
+-- Neither sorts before the other.
+abbrev pub same : Value → Value → Bool
+same a b = is_eq (compare a b)
+
+-- What a hash table is given to go by. Equal ratios have the same whole part.
+abbrev pub hash_of : Value → hash.State → hash.State
+hash_of (Value.Bool b) state = hash.unsigned 1 (cond b 1 0) state
+hash_of (Value.Int n) state = hash.signed 16 n state
+hash_of (Value.Ratio n rest) state = hash.signed 16 (floor_div n (rest + 1)) state
+hash_of (Value.Date days) state = hash.signed 4 days state
+hash_of (Value.Timestamp seconds) state = hash.signed 8 seconds state
+hash_of (Value.Text text) state = hash.text text.now state
+hash_of Value.Null state = state

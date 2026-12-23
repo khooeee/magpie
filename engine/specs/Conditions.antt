@@ -1,0 +1,46 @@
+-- Conditions. A comparison with null is null, which is neither true nor false.
+
+from Rattle.core.specs.Traits.Cmp use Equal, Greater, Less, Ordering
+from Rattle.engine.specs.Values use compare, is_null
+from Rattle.engine.types use expr-CmpOp as CmpOp, value-Value as Value
+from std.Bool use Bool, cond, false, not, true, ◌||◌
+
+abbrev pub passes : CmpOp → Ordering → Bool
+passes CmpOp.Eq Equal = true
+passes CmpOp.Eq _ = false
+passes CmpOp.Ne Equal = false
+passes CmpOp.Ne _ = true
+passes CmpOp.Lt Less = true
+passes CmpOp.Lt _ = false
+passes CmpOp.Le Greater = false
+passes CmpOp.Le _ = true
+passes CmpOp.Gt Greater = true
+passes CmpOp.Gt _ = false
+passes CmpOp.Ge Less = false
+passes CmpOp.Ge _ = true
+
+abbrev pub test : CmpOp → Value → Value → Value
+test op a b = cond (is_null a || is_null b) Value.Null (Value.Bool (passes op (compare a b)))
+
+-- `AND`, where false wins over null.
+abbrev pub both : Value → Value → Value
+both (Value.Bool true) (Value.Bool true) = Value.Bool true
+both (Value.Bool false) _ = Value.Bool false
+both _ (Value.Bool false) = Value.Bool false
+both _ _ = Value.Null
+
+-- `OR`, where true wins over null.
+abbrev pub either : Value → Value → Value
+either (Value.Bool false) (Value.Bool false) = Value.Bool false
+either (Value.Bool true) _ = Value.Bool true
+either _ (Value.Bool true) = Value.Bool true
+either _ _ = Value.Null
+
+abbrev pub negate : Value → Value
+negate (Value.Bool b) = Value.Bool (not b)
+negate _ = Value.Null
+
+-- `WHERE`, `HAVING` and `WHEN` go ahead only on true, and not on null.
+abbrev pub is_true : Value → Bool
+is_true (Value.Bool b) = b
+is_true _ = false

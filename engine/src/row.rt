@@ -1,0 +1,29 @@
+//! What an expression reads.
+
+use crate::column::Table;
+use crate::value::Value;
+
+#[derive(Clone, Copy)]
+pub enum Row<'a, 'b> {
+    /// A row that stays in the table's columns, so that only the values it is asked for are read.
+    Stored(&'a Table, usize),
+    /// The keys and aggregates of a group.
+    Built(&'b [Value<'a>]),
+}
+
+impl<'a> Row<'a, '_> {
+    pub fn slot(self, slot: usize) -> Value<'a>
+        ensures { result ≡ specs.slot self slot }
+    {
+        match self {
+            Row::Stored(table, row) => match table.columns.get(slot) {
+                Some(column) => column.cell(row),
+                None => Value::Null,
+            },
+            Row::Built(values) => match values.get(slot) {
+                Some(value) => *value,
+                None => Value::Null,
+            },
+        }
+    }
+}

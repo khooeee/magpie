@@ -1,0 +1,124 @@
+//! Reads CSV records into columns.
+
+use crate::builder::Builder;
+
+/// Where the last whole record ends, just after its newline. Quotes pair up, so a newline after an even number of
+/// them is outside quotes.
+pub fn last_record_end(bytes: &[u8]) -> usize {
+    let mut inside = false;
+    let mut end = 0;
+    for i in 0..bytes.len() {
+        if bytes[i] == b'"' {
+            inside = !inside;
+        } else if bytes[i] == b'\n' && !inside {
+            end = i + 1;
+        }
+    }
+    end
+}
+
+/// Reads fields from a buffer of whole records.
+struct Reader<'a> {
+    bytes: &'a [u8],
+    next: usize,
+}
+
+const DOES_NOT_FIT: &str = "the value does not fit the column's type";
+
+impl Reader<'_> {
+    fn is_at(&self, byte: u8) -> bool {
+        self.next < self.bytes.len() && self.bytes[self.next] == byte
+    }
+
+    /// A Windows line ending has a carriage return before the newline.
+    fn is_at_end_of_line(&self) -> bool {
+        self.next >= self.bytes.len() || self.is_at(b'\n') || self.bytes[self.next..].starts_with(b"\r\n")
+    }
+
+    fn quoted(&mut self, column: &mut Builder) -> Result<(), &'static str> {
+        self.next += 1;
+        let start = self.next;
+        let mut undoubled: Vec<u8> = Vec::new();
+        let mut copied = start;
+        loop {
+            while self.next < self.bytes.len() && self.bytes[self.next] != b'"' {
+                self.next += 1;
+            }
+            if self.next >= self.bytes.len() {
+                return Err("missing closing quote");
+            }
+            let quote = self.next;
+            self.next += 1;
+            if !self.is_at(b'"') {
+                let rest = &self.bytes[copied..quote];
+                let added = if copied == start {
+                    column.add(rest)
+                } else {
+                    undoubled.extend_from_slice(rest);
+                    column.add(&undoubled)
+                };
+                return if added { Ok(()) } else { Err(DOES_NOT_FIT) };
+            }
+            undoubled.extend_from_slice(&self.bytes[copied..self.next]);
+            self.next += 1;
+            copied = self.next;
+        }
+    }
+
+    fn plain(&mut self, column: &mut Builder) -> Result<(), &'static str> {
+        let start = self.next;
+        while self.next < self.bytes.len() && self.bytes[self.next] != b',' && self.bytes[self.next] != b'\n' {
+            if self.is_at(b'"') {
+                return Err("unexpected quote in an unquoted field");
+            }
+            self.next += 1;
+        }
+        if self.is_at(b'\n') && self.next > start && self.bytes[self.next - 1] == b'\r' {
+            self.next -= 1;
+        }
+        if column.add(&self.bytes[start..self.next]) { Ok(()) } else { Err(DOES_NOT_FIT) }
+    }
+
+    fn record(&mut self, columns: &mut [Builder]) -> Result<(), (usize, &'static str)> {
+        let count = columns.len();
+        for i in 0..count {
+            let read = if self.is_at(b'"') { self.quoted(&mut columns[i]) } else { self.plain(&mut columns[i]) };
+            read.map_err(|problem| (i, problem))?;
+            let is_last = i + 1 == count;
+            if self.is_at_end_of_line() {
+                if !is_last {
+                    return Err((i, "the record ends too early"));
+                }
+            } else if !self.is_at(b',') {
+                return Err((i, "text after the closing quote"));
+            } else if is_last {
+                return Err((i, "more fields than the table has columns"));
+            } else {
+                self.next += 1;
+            }
+        }
+        if self.is_at(b'\r') {
+            self.next += 1;
+        }
+        self.next += 1;
+        Ok(())
+    }
+}
+
+/// Reads every record, and gives how many there were. `before` counts the ones already read, for messages.
+pub fn read_records(
+    bytes: &[u8],
+    names: &[String],
+    columns: &mut [Builder],
+    before: usize,
+) -> Result<usize, String> {
+    let mut reader = Reader { bytes, next: 0 };
+    let mut count = 0;
+    while reader.next < bytes.len() {
+        if let Err((i, problem)) = reader.record(columns) {
+            return Err(format!("record {}, column '{}': {}", before + count + 1, names[i], problem));
+        }
+        count += 1;
+    }
+    Ok(count)
+}

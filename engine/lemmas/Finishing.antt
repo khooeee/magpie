@@ -1,0 +1,29 @@
+-- Turning a group's states into its row, an aggregate at a time.
+
+from Rattle.engine.specs.Aggregates use aggregate_known
+from Rattle.engine.specs.Answer use aggregates
+from Rattle.engine.specs.Progress use AreStatesOf, IsStateOf
+from Rattle.engine.types use
+    aggregate-Accumulator as Accumulator, plan-Agg as Agg, plan-AggFn as AggFn, row-Row as Row, value-Value as Value
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- The values so far and those of the aggregates that are left come to the whole row.
+abbrev pub IsPartWay : List Row → List Accumulator → (values whole : List Value) → Type 0
+IsPartWay rows states values whole =
+    (left : List Agg) × AreStatesOf left rows states × (values ++ aggregates left rows ≡ whole)
+
+pub one_more : (rows : List Row) (state : Accumulator) (rest : List Accumulator) (values whole : List Value) (value : Value)
+    → ((function : AggFn) (taken : List Value) → IsStateOf function taken state → value ≡ aggregate_known function taken)
+    → IsPartWay rows (state ∷ rest) values whole
+    → IsPartWay rows rest (values ++ [ value ]) whole
+one_more rows state rest values whole value is_result ([], it, _) = absurd it
+one_more rows state rest values whole value is_result (agg ∷ later, it, e) =
+    (later, it.1,
+      append_assoc values [ value ] (aggregates later rows)
+      ∙ ap (λ first. values ++ (first ∷ aggregates later rows)) (is_result agg.function _ it.0)
+      ∙ e)
+
+pub all_done : (rows : List Row) (values whole : List Value) → IsPartWay rows [] values whole → values ≡ whole
+all_done rows values whole ([], _, e) = sym (append-nil values) ∙ e
+all_done rows values whole (_ ∷ _, it, _) = absurd it
