@@ -1,0 +1,57 @@
+-- Which rows have the same key. The rows are known by their numbers.
+
+from Prim.Native.Nat use ℕ
+use Rattle.core.specs.Traits.Hash as hash
+from Rattle.engine.specs.Answer use same_key
+from Rattle.engine.specs.Expressions use eval, eval_all
+from Rattle.engine.specs.Tables use slot
+from Rattle.engine.specs.Values use hash_of
+from Rattle.engine.types use column-Table as Table, expr-Expr as Expr, row-Row as Row, value-Value as Value
+from RattleGenerated.Prelude use ⊤
+from RattleOwnership.References use RefValue
+from std.Bool use Bool
+from std.List use List, [], map, ◌∷◌
+from std.Path use ◌≡◌
+
+-- Tells apart the rows that go to different groups. Rows that are alike have the same hash.
+pub record Likeness : Type 0 where
+  pub alike : ℕ → ℕ → Bool
+  pub hash : ℕ → ℕ
+
+abbrev pub key_at : List (RefValue Expr) → RefValue Table → ℕ → List Value
+key_at keys table row = map (λ key. eval key.now (Row.Stored table row)) keys
+
+abbrev pub alike_by : List (RefValue Expr) → RefValue Table → ℕ → ℕ → Bool
+alike_by keys table one other = same_key (key_at keys table one) (key_at keys table other)
+
+abbrev pub hash_by : List (RefValue Expr) → RefValue Table → ℕ → ℕ
+hash_by keys table row = (hash.each hash_of (key_at keys table row) hash.seed).word
+
+abbrev pub likeness : List (RefValue Expr) → RefValue Table → Likeness
+likeness keys table = record { alike = alike_by keys table; hash = hash_by keys table }
+
+-- ---- Keys that decide others
+
+-- Each column that is a key itself has the same value on both rows.
+abbrev pub AgreeOn : List Expr → RefValue Table → (one other : ℕ) → Type 0
+AgreeOn [] _ _ _ = ⊤
+AgreeOn (Expr.Slot i ∷ rest) table one other =
+    (slot (Row.Stored table one) i ≡ slot (Row.Stored table other) i) × AgreeOn rest table one other
+AgreeOn (_ ∷ rest) table one other = AgreeOn rest table one other
+
+-- So this expression has the same value on both too.
+abbrev pub Decide : List Expr → Expr → Type 0
+Decide keys expr =
+    (table : RefValue Table) (one other : ℕ)
+    → AgreeOn keys table one other
+    → eval expr (Row.Stored table one) ≡ eval expr (Row.Stored table other)
+
+abbrev pub IsNoColumn : Expr → Type 0
+IsNoColumn key = (table : RefValue Table) (one other : ℕ) → AgreeOn [ key ] table one other
+
+-- Rows on which the keys that were found are the same have the same key.
+abbrev pub TellApart : List Expr → (found : List (RefValue Expr)) → Type 0
+TellApart keys found =
+    (table : RefValue Table) (one other : ℕ)
+    → alike_by found table one other
+      ≡ same_key (eval_all keys (Row.Stored table one)) (eval_all keys (Row.Stored table other))

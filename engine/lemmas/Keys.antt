@@ -1,0 +1,39 @@
+-- Which rows are alike.
+
+from Prim.Native.Nat use ℕ
+use Rattle.core.specs.Traits.Hash as hash
+from Rattle.core.specs.Lemmas.Traits.Cmp use equal_on, list_equal, ties
+from Rattle.core.specs.Lemmas.Traits.Hash use both
+from Rattle.core.specs.Traits.Cmp use IsEquivalence, list_eq
+from Rattle.engine.specs.Answer use same_key
+from Rattle.engine.specs.Keys use Likeness, alike_by, hash_by, key_at, likeness
+use Rattle.engine.specs.Lemmas.Order as order
+from Rattle.engine.specs.Values use hash_of, same
+from Rattle.engine.types use column-Table as Table, expr-Expr as Expr, value-Value as Value
+from RattleOwnership.References use RefValue
+from std.Bool use true
+from std.List use List, [], ◌∷◌
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+pub key_laws : IsEquivalence same_key
+key_laws = list_equal (ties order.total)
+
+-- What the lemmas on groups need of a likeness.
+pub record IsLikeness (like : Likeness) : Type 0 where
+  pub laws : IsEquivalence like.alike
+  pub same_hash : (one other : ℕ) → like.alike one other ≡ true → like.hash one ≡ like.hash other
+
+hashed_alike : (xs ys : List Value) → same_key xs ys ≡ true → (state : hash.State) → hash.each hash_of xs state ≡ hash.each hash_of ys state
+hashed_alike [] [] _ _ = refl
+hashed_alike [] (_ ∷ _) e _ = absurd (grind e)
+hashed_alike (_ ∷ _) [] e _ = absurd (grind e)
+hashed_alike (x ∷ xs) (y ∷ ys) e state =
+    let parts = both (same x y) (same_key xs ys) e in
+    ap (hash.each hash_of xs) (order.same_hash x y parts.0 state) ∙ hashed_alike xs ys parts.1 (hash_of y state)
+
+pub is_likeness : (keys : List (RefValue Expr)) (table : RefValue Table) → IsLikeness (likeness keys table)
+is_likeness keys table = record {
+  laws = equal_on (key_at keys table) key_laws;
+  same_hash = λ one other e.
+      ap (λ state. state.word) (hashed_alike (key_at keys table one) (key_at keys table other) e hash.seed);
+}

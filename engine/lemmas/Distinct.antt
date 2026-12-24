@@ -5,7 +5,8 @@ from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
 from Rattle.core.specs.Traits.Cmp use IsEquivalence
 from Rattle.engine.specs.Aggregates use distinct, keep
 from Rattle.engine.specs.Lemmas.Lists use keep_all, keep_append, keep_keep, keep_same
-from Rattle.engine.specs.Progress use AreApart, among
+from Rattle.engine.specs.Grouping use AreApart
+from Rattle.engine.specs.Progress use among
 from native.List use length
 from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
 from std.List use List, [], append-nil, ◌++◌, ◌∷◌

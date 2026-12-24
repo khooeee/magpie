@@ -1,12 +1,12 @@
 -- Keeping some items of a list.
 
-from Prim.Native.Nat use suc, zero, ℕ
+from Prim.Native.Nat use suc, zero, ℕ, ◌-◌
 from Rattle.engine.specs.Aggregates use keep
-from native.List use get_elem?
+from native.List use get_elem?, length
 from std.Bool use Bool, true, ◌&&◌
 from std.List use List, [], map, ◌++◌, ◌∷◌
-from std.Option use some
-from std.Path use ap, refl, ◌≡◌
+from std.Option use none, some
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
 
 mod _ {A : Type 0} where
   pub keep_append : (test : A → Bool) (xs ys : List A) → keep test (xs ++ ys) ≡ keep test xs ++ keep test ys
@@ -38,3 +38,15 @@ mod _ {A B : Type 0} where
   pub keep_map : (test : B → Bool) (f : A → B) (xs : List A) → keep test (map f xs) ≡ map f (keep (λ x. test (f x)) xs)
   keep_map _ _ [] = refl
   keep_map test f (x ∷ rest) = grind (keep_map test f rest)
+
+mod _ {A : Type 0} where
+  -- An item of two lists is one of the first's, or one of the second's.
+  pub in_front : (xs ys : List A) (i : ℕ) (x : A) → get_elem? xs i ≡ some x → get_elem? (xs ++ ys) i ≡ some x
+  in_front [] _ _ _ at = absurd (grind at)
+  in_front (_ ∷ _) _ zero _ at = at
+  in_front (_ ∷ rest) ys (suc i) x at = in_front rest ys i x at
+
+  pub behind_all : (xs ys : List A) (i : ℕ) → get_elem? xs i ≡ none → get_elem? (xs ++ ys) i ≡ get_elem? ys (i - length xs)
+  behind_all [] ys i _ = ap (get_elem? ys) omega
+  behind_all (_ ∷ _) _ zero lacks = absurd (grind lacks)
+  behind_all (_ ∷ rest) ys (suc i) lacks = behind_all rest ys i lacks ∙ ap (get_elem? ys) omega

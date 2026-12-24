@@ -73,7 +73,9 @@ pub fn matches(pattern: &[Tok], text: &[u8]) -> bool
 
 /// Are these four bytes anywhere in the text, one after the other? It looks at all of it without stopping, since many
 /// bytes at once go faster.
-fn has_run(a: u8, b: u8, c: u8, d: u8, text: &[u8]) -> bool {
+fn has_run(a: u8, b: u8, c: u8, d: u8, text: &[u8]) -> bool
+    ensures { result ≡ specs.has_run a b c d text.now }
+{
     let mut found = false;
     let mut i = 3;
     while i < text.len() {

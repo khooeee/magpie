@@ -1,94 +1,63 @@
--- Where keys are among those of the groups.
+-- Where a row's like is among the first rows of the groups.
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌
-from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool, list_equal, ties
-from Rattle.core.specs.Lemmas.Traits.Hash use of_lists
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
 from Rattle.core.specs.Traits.Cmp use IsEquivalence
-from Rattle.engine.specs.Answer use same_key
-use Rattle.engine.specs.Lemmas.Order as order
-from Rattle.engine.specs.Progress use AreApart, among, equal_hash, key_hash, place_of
-from Rattle.engine.specs.Values use hash_of, same
-from Rattle.engine.types use value-Value as Value
-use Rattle.core.specs.Traits.Hash as hash
+from Rattle.engine.specs.Grouping use AreApart, place_of
+from Rattle.engine.specs.Lemmas.Distinct use among_same
+from Rattle.engine.specs.Progress use among
 from Rattle.std.specs.Lemmas.Hashed use by_option
 from native.List use get_elem?, length
-from std.Bool use cond, false, true
-from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use inl, inr
 from std.Option use none, some
-from std.Path use ap, refl, ◌≡◌
+from std.Path use refl, ◌∙◌, ◌≡◌
 
-abbrev Key : Type 0
-Key = List Value
+mod _ (alike : ℕ → ℕ → Bool) where
+  pub absent : (row : ℕ) (rows : List ℕ) → place_of alike row rows ≡ none → among alike row rows ≡ false
+  absent _ [] _ = refl
+  absent row (first ∷ rest) e =
+      elim (by_option (place_of alike row rest)) [
+        | inl found ↦ grind (e, found, absent row rest found)
+        | inr (i, found) ↦ absurd (grind (e, found))
+      ]
 
-pub key_laws : IsEquivalence same_key
-key_laws = list_equal (ties order.total)
+  pub present : (row : ℕ) (rows : List ℕ) (place : ℕ) → place_of alike row rows ≡ some place → among alike row rows ≡ true
+  present _ [] _ e = absurd (grind e)
+  present row (first ∷ rest) place e =
+      elim (by_option (place_of alike row rest)) [
+        | inl found ↦ grind (e, found)
+        | inr (i, found) ↦ grind (present row rest i found)
+      ]
 
-pub absent : (key : Key) (keys : List Key) → place_of key keys ≡ none → among same_key key keys ≡ false
-absent _ [] _ = refl
-absent key (first ∷ rest) e =
-    elim (by_option (place_of key rest)) [
-      | inl found ↦ grind (e, found, absent key rest found)
-      | inr (i, found) ↦ absurd (grind (e, found))
-    ]
+  pub place_in : (row : ℕ) (rows : List ℕ) (place : ℕ) → place_of alike row rows ≡ some place → place < length rows
+  place_in _ [] _ e = absurd (grind e)
+  place_in row (first ∷ rest) zero _ = grind
+  place_in row (first ∷ rest) (suc i) e =
+      elim (by_option (place_of alike row rest)) [
+        | inl lacks ↦ absurd (grind (e, lacks))
+        | inr (j, found) ↦ grind (e, found, place_in row rest j found)
+      ]
 
-pub present : (key : Key) (keys : List Key) (place : ℕ)
-    → place_of key keys ≡ some place
-    → among same_key key keys ≡ true
-present _ [] _ e = absurd (grind e)
-present key (first ∷ rest) place e =
-    elim (by_option (place_of key rest)) [
-      | inl found ↦ grind (e, found)
-      | inr (i, found) ↦ grind (present key rest i found)
-    ]
+  -- It is nowhere if each of them differs.
+  pub nowhere : (row : ℕ) (rows : List ℕ)
+      → ((i other : ℕ) → get_elem? rows i ≡ some other → alike row other ≡ false)
+      → place_of alike row rows ≡ none
+  nowhere _ [] _ = refl
+  nowhere row (first ∷ rest) each = grind (each 0 first refl, nowhere row rest λ i. each (suc i))
 
-pub place_append : (key new : Key) (keys : List Key)
-    → among same_key new keys ≡ false
-    → place_of key (keys ++ [ new ]) ≡ cond (same_key new key) (some (length keys)) (place_of key keys)
-place_append key new [] _ = grind (key_laws.symm key new)
-place_append key new (first ∷ rest) e = grind (e, key_laws.congr new key first, place_append key new rest)
-
--- Keys that are apart leave no doubt about the place.
-pub place_here : (key found : Key) (keys : List Key) (place : ℕ)
-    → AreApart same_key keys
-    → get_elem? keys place ≡ some found
-    → same_key key found ≡ true
-    → place_of key keys ≡ some place
-place_here _ _ [] _ _ at _ = absurd (grind at)
-place_here key found (first ∷ rest) zero _ at e = grind (at, e)
-place_here key found (first ∷ rest) (suc i) it at e =
-    let later = place_here key found rest i it.1 at e in
-    let differs : same_key key first ≡ false =
-      by_bool (same_key key first)
-        (λ is_first. absurd (grind
-            (it.0, present key rest i later, key_laws.congr key first found is_first,
-              same_among first key rest (key_laws.symm key first) is_first)))
-        λ e. e in
-    grind (differs, later)
-  where
-    same_among : (one other : Key) (keys : List Key)
-        → same_key other one ≡ same_key one other
-        → same_key other one ≡ true
-        → among same_key one keys ≡ among same_key other keys
-    same_among _ _ [] _ _ = refl
-    same_among one other (next ∷ more) f e = grind (key_laws.congr other one next e, same_among one other more f e)
-
-pub place_in : (key : Key) (keys : List Key) (place : ℕ) → place_of key keys ≡ some place → place < length keys
-place_in _ [] _ e = absurd (grind e)
-place_in key (first ∷ rest) zero _ = grind
-place_in key (first ∷ rest) (suc i) e =
-    elim (by_option (place_of key rest)) [
-      | inl lacks ↦ absurd (grind (e, lacks))
-      | inr (j, found) ↦ grind (e, found, place_in key rest j found)
-    ]
-
--- ---- Hashes
-
-pub same_key_hash : (one other : Key) → same_key one other ≡ true → key_hash one ≡ key_hash other
-same_key_hash one other e = ap (λ state. state.word) (of_lists same hash_of order.same_hash one other e hash.seed)
-
-pub no_place : (key : Key) (keys : List Key)
-    → among equal_hash (key_hash key) (map key_hash keys) ≡ false
-    → place_of key keys ≡ none
-no_place _ [] _ = refl
-no_place key (first ∷ rest) e = grind (e, same_key_hash key first, no_place key rest)
+-- Rows that are apart leave no doubt about the place.
+pub place_here : {alike : ℕ → ℕ → Bool} → IsEquivalence alike → (row found : ℕ) (rows : List ℕ) (place : ℕ)
+    → AreApart alike rows
+    → get_elem? rows place ≡ some found
+    → alike row found ≡ true
+    → place_of alike row rows ≡ some place
+place_here _ _ _ [] _ _ at _ = absurd (grind at)
+place_here _ row found (first ∷ rest) zero _ at e = grind (at, e)
+place_here {alike} laws row found (first ∷ rest) (suc i) it at e =
+    let later = place_here laws row found rest i it.1 at e in
+    by_bool (alike row first)
+      (λ is_first.
+        absurd (grind (it.0, among_same laws row first rest is_first, present alike row rest i later)))
+      λ differs. grind (differs, later)

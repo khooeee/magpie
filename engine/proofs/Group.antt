@@ -1,20 +1,84 @@
--- What one group's functions do to the states of its aggregates.
+-- What one group's functions do to the states of its aggregates, and what the group comes to.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Group ⦃this_target : ThisTarget⦄ where
 
+from Prim.Native.Nat use ℕ, ◌-◌, ◌≤◌
 from Rattle.engine.crate.needs use
-    group-absorb_all-returns-goal, group-add_row-returns-goal, group-new_group-returns-clause-states-goal
+    group-absorb_all-returns-goal, group-add_all-returns-goal, group-add_one-returns-goal, group-add_one-returns-in-Count-goal,
+    group-add_row-returns-goal, group-new_states-returns-goal, group-value_in-returns-goal,
+    group-value_in-returns-in-Some-2-goal, group-value_in-returns-in-Some-goal
+from Rattle.engine.specs.Expressions use eval, eval_all
 from Rattle.engine.specs.Lemmas.Aggregates use known_join
-from std.List use [], append-nil, ◌∷◌
+from Rattle.engine.specs.Lemmas.Lists use at_map, behind_all, in_front
+from Rattle.engine.specs.Progress use known, result_of
+from Rattle.engine.types use aggregate-Accumulator as Accumulator, expr-Expr as Expr, row-Row as Row,
+    value-Value as Value
+from native.List use get_elem?, get_elem?-eq-none, length, length-append, length-map
+from std.List use List, [], append-nil, map, ◌++◌, ◌∷◌
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
 
-pub group-new_group-returns-clause-states {𝓁} : group-new_group-returns-clause-states-goal {𝓁}
-group-new_group-returns-clause-states facts =
+pub group-new_states-returns {𝓁} : group-new_states-returns-goal {𝓁}
+group-new_states-returns facts =
     grind (facts.loop-agg.invariant [], append-nil facts.loop-agg.states)
 
+pub group-add_one-returns-in-Count {𝓁} : group-add_one-returns-in-Count-goal {𝓁}
+group-add_one-returns-in-Count facts rows before =
+    let values = map (eval facts.args.agg.now.argument) rows in
+    grind (known_join (eval facts.args.agg.now.argument) rows [ facts.args.row ], before,
+        length-append (known values) (known (map (eval facts.args.agg.now.argument) [ facts.args.row ])))
+
+pub group-add_one-returns {𝓁} : group-add_one-returns-goal {𝓁}
+group-add_one-returns facts rows before =
+    grind (known_join (eval facts.args.agg.now.argument) rows [ facts.args.row ], before)
+
 pub group-add_row-returns {𝓁} : group-add_row-returns-goal {𝓁}
-group-add_row-returns facts rows before = grind (known_join, before)
+group-add_row-returns facts rows before = grind before
+
+pub group-add_all-returns {𝓁} : group-add_all-returns-goal {𝓁}
+group-add_all-returns facts rows known before = grind (known, before)
 
 pub group-absorb_all-returns {𝓁} : group-absorb_all-returns-goal {𝓁}
 group-absorb_all-returns facts [] rows more before is_later = grind (before, is_later)
 group-absorb_all-returns facts (agg ∷ aggs) rows more before is_later = grind (known_join, before, is_later)
+
+all_there : (keys : List Expr) (row : Row) → eval_all keys row ≡ map (λ key. eval key row) keys
+all_there [] _ = refl
+all_there (key ∷ rest) row = ap (eval key row ∷◌) (all_there rest row)
+
+count_there : (keys : List Expr) (row : Row) → length (eval_all keys row) ≡ length keys
+count_there keys row = ap length (all_there keys row) ∙ length-map keys (λ key. eval key row)
+
+pub group-value_in-returns-in-Some {𝓁} : group-value_in-returns-in-Some-goal {𝓁}
+group-value_in-returns-in-Some facts =
+    let keys = facts.args.grouping.now.keys in
+    let row = Row.Stored facts.args.table facts.args.group.now.first in
+    let results = map result_of facts.args.group.now.states in
+    let there = at_map (λ key. eval key row) keys facts.args.slot facts.in-Some.field-0.now grind in
+    let same = ap (λ values. get_elem? values facts.args.slot) (all_there keys row) in
+    grind (in_front (eval_all keys row) results facts.args.slot (eval facts.in-Some.field-0.now row) (same ∙ there))
+
+-- Past the keys, the slots are the aggregates'.
+past : (keys : List Expr) (row : Row) (results : List Value) (slot : ℕ)
+    → length keys ≤ slot
+    → get_elem? (eval_all keys row ++ results) slot ≡ get_elem? results (slot - length keys)
+past keys row results slot few =
+    behind_all (eval_all keys row) results slot (get_elem?-eq-none (eval_all keys row) (grind (few, count_there keys row)))
+    ∙ ap (λ count. get_elem? results (slot - count)) (count_there keys row)
+
+pub group-value_in-returns-in-Some-2 {𝓁} : group-value_in-returns-in-Some-2-goal {𝓁}
+group-value_in-returns-in-Some-2 facts =
+    let keys = facts.args.grouping.now.keys in
+    let row = Row.Stored facts.args.table facts.args.group.now.first in
+    let states = facts.args.group.now.states in
+    grind
+      (past keys row (map result_of states) facts.args.slot grind,
+        at_map result_of states (facts.args.slot - length keys) facts.in-Some-get.field-0.now grind)
+
+pub group-value_in-returns {𝓁} : group-value_in-returns-goal {𝓁}
+group-value_in-returns facts =
+    let keys = facts.args.grouping.now.keys in
+    let row = Row.Stored facts.args.table facts.args.group.now.first in
+    let states = facts.args.group.now.states in
+    let few : length (map result_of states) ≤ facts.args.slot - length keys = grind (length-map states result_of) in
+    grind (past keys row (map result_of states) facts.args.slot grind, get_elem?-eq-none (map result_of states) few)

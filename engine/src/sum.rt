@@ -28,6 +28,19 @@ fn add_up<T: Whole>(items: &[T], rows: &[usize]) -> (u64, i128)
     (count, total)
 }
 
+/// The count and the total of a column of whole numbers.
+fn add_up_column(slot: usize, table: &Table, rows: &[usize]) -> Option<(u64, i128)>
+    ensures { specs.HasTotalIfAny (map (specs.eval (types.expr-Expr.Slot slot)) (specs.stored table rows.now)) result }
+{
+    match table.columns.get(slot) {
+        Some(Column::Int16(items)) => return Some(add_up(items, rows)),
+        Some(Column::Int32(items)) => return Some(add_up(items, rows)),
+        Some(Column::Int64(items)) => return Some(add_up(items, rows)),
+        _ => {}
+    }
+    None
+}
+
 /// A column whose total was found, with how many numbers it has on these rows.
 #[derive(Clone, Copy)]
 pub enum Known {
@@ -35,26 +48,34 @@ pub enum Known {
     Total(usize, u64, i128),
 }
 
-/// The count and the total of a column of whole numbers.
-fn total_of_column(slot: usize, table: &Table, rows: &[usize], known: &mut Known) -> Option<(u64, i128)> {
+/// The same, but it doesn't add up the last column again.
+fn total_of_column(slot: usize, table: &Table, rows: &[usize], known: &mut Known) -> Option<(u64, i128)>
+    ensures total {
+        specs.IsKnown table rows.now known.old
+        → specs.HasTotalIfAny (map (specs.eval (types.expr-Expr.Slot slot)) (specs.stored table rows.now)) result
+    }
+    ensures known { specs.IsKnown table rows.now known.old → specs.IsKnown table rows.now known.new }
+{
     match *known {
         Known::Total(other, count, total) => if other == slot { return Some((count, total)); },
         Known::Nothing => {}
     }
-    let (count, total) = match table.columns.get(slot) {
-        Some(Column::Int16(items)) => add_up(items, rows),
-        Some(Column::Int32(items)) => add_up(items, rows),
-        Some(Column::Int64(items)) => add_up(items, rows),
-        _ => return None,
-    };
-    *known = Known::Total(slot, count, total);
-    Some((count, total))
+    let found = add_up_column(slot, table, rows);
+    match found {
+        Some((count, total)) => *known = Known::Total(slot, count, total),
+        None => {}
+    }
+    found
 }
 
 /// How many whole numbers an expression has on some rows, and their total. It is `None` for an expression that this
 /// doesn't handle.
 fn total_of(expr: &Expr, table: &Table, rows: &[usize], known: &mut Known) -> Option<(u64, i128)>
-    ensures { specs.HasTotalIfAny (map (specs.eval expr.now) (specs.stored table rows.now)) result }
+    ensures total {
+        specs.IsKnown table rows.now known.old
+        → specs.HasTotalIfAny (map (specs.eval expr.now) (specs.stored table rows.now)) result
+    }
+    ensures known { specs.IsKnown table rows.now known.old → specs.IsKnown table rows.now known.new }
 {
     match expr {
         Expr::Slot(slot) => return total_of_column(*slot, table, rows, known),
@@ -79,11 +100,13 @@ fn total_of(expr: &Expr, table: &Table, rows: &[usize], known: &mut Known) -> Op
 
 /// The state of a `SUM` or an `AVG` of some rows, if their total is easy to come by.
 fn summed<'a>(agg: &Agg, table: &Table, rows: &[usize], known: &mut Known) -> Option<Accumulator<'a>>
-    ensures {
+    ensures state {
         (state : types.aggregate-Accumulator)
+        → specs.IsKnown table rows.now known.old
         → result ≡ some state
         → specs.IsStateOf agg.now.function (specs.known (map (specs.eval agg.now.argument) (specs.stored table rows.now))) state
     }
+    ensures known { specs.IsKnown table rows.now known.old → specs.IsKnown table rows.now known.new }
 {
     match agg.function {
         AggFn::Sum => match total_of(&agg.argument, table, rows, known) {
@@ -99,12 +122,14 @@ fn summed<'a>(agg: &Agg, table: &Table, rows: &[usize], known: &mut Known) -> Op
 }
 
 pub fn add_rows<'a>(agg: &'a Agg, state: &mut Accumulator<'a>, table: &'a Table, rows: &[usize], known: &mut Known)
-    ensures {
+    ensures state {
         (before : List types.row-Row)
+        → specs.IsKnown table rows.now known.old
         → specs.IsStateOf agg.now.function (specs.known (map (specs.eval agg.now.argument) before)) state.old
         → specs.IsStateOf agg.now.function
             (specs.known (map (specs.eval agg.now.argument) (before ++ specs.stored table rows.now))) state.new
     }
+    ensures known { specs.IsKnown table rows.now known.old → specs.IsKnown table rows.now known.new }
 {
     match summed(agg, table, rows, known) {
         Some(more) => return state.absorb(&more),

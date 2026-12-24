@@ -1,0 +1,147 @@
+-- The keys that are left out of a comparison are decided by the others.
+
+from Prim.Native.Nat use ℕ
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
+from Rattle.core.specs.Lemmas.Traits.Hash use same_bool, same_int, same_text
+from Rattle.engine.specs.Answer use same_key
+from Rattle.engine.specs.Expressions use eval, eval_all
+from Rattle.engine.specs.Keys use AgreeOn, Decide, alike_by
+from Rattle.engine.specs.Lemmas.Keys use key_laws
+use Rattle.engine.specs.Lemmas.Order as order
+from Rattle.engine.specs.Tables use cell, slot, start_of, text_at, text_between
+from Rattle.engine.specs.Values use same
+from Rattle.engine.types use
+    column-Column as Column, column-Table as Table, expr-Expr as Expr, row-Row as Row, value-Value as Value
+from Rattle.std.specs.Lemmas.Hashed use by_option
+from RattleGenerated.Prelude use ⊤
+from RattleOwnership.References use RefValue
+from native.List use get_elem?
+from std.Bool use Bool, false, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- ---- Values in a column
+
+-- Only ratios can be the same and yet not equal, and no column has any.
+abbrev is_plain : Value → Bool
+is_plain (Value.Ratio _ _) = false
+is_plain _ = true
+
+same_plain : (a b : Value) → is_plain a ≡ true → same a b ≡ true → a ≡ b
+same_plain (Value.Bool x) (Value.Bool y) _ e = ap Value.Bool (same_bool x y e)
+same_plain (Value.Int x) (Value.Int y) _ e = ap Value.Int (same_int x y e)
+same_plain (Value.Date x) (Value.Date y) _ e = ap Value.Date (same_int x y e)
+same_plain (Value.Timestamp x) (Value.Timestamp y) _ e = ap Value.Timestamp (same_int x y e)
+same_plain (Value.Text x) (Value.Text y) _ e = ap (λ text. Value.Text (record { now = text })) (same_text x.now y.now e)
+same_plain a b plain e = grind (plain, e)
+
+plain_cell : (column : Column) (row : ℕ) → is_plain (cell column row) ≡ true
+plain_cell (Column.Int16 items) row = grind
+plain_cell (Column.Int32 items) row = grind
+plain_cell (Column.Int64 items) row = grind
+plain_cell (Column.Date items) row = grind
+plain_cell (Column.Timestamp items) row = grind
+plain_cell (Column.Text bytes ends) row = grind
+plain_cell Column.Unread _ = refl
+
+plain_slot : (table : RefValue Table) (row i : ℕ) → is_plain (slot (Row.Stored table row) i) ≡ true
+plain_slot table row i =
+    elim (by_option (get_elem? table.now.columns i)) [
+      | inl lacks ↦ grind lacks
+      | inr (column, at) ↦ grind (at, plain_cell column row)
+    ]
+
+-- ---- Keys
+
+mod _ (table : RefValue Table) (one other : ℕ) where
+  abbrev same_on : List Expr → Bool
+  same_on keys = same_key (eval_all keys (Row.Stored table one)) (eval_all keys (Row.Stored table other))
+
+  abbrev same_there : Expr → Bool
+  same_there key = same (eval key (Row.Stored table one)) (eval key (Row.Stored table other))
+
+  one_more_same : (done : List Expr) (key : Expr) → same_on (done ++ [ key ]) ≡ (same_on done && same_there key)
+  one_more_same [] key = grind
+  one_more_same (first ∷ rest) key = grind (one_more_same rest key)
+
+  one_more_alike : (found : List (RefValue Expr)) (key : RefValue Expr)
+      → alike_by (found ++ [ key ]) table one other ≡ (alike_by found table one other && same_there key.now)
+  one_more_alike [] key = grind
+  one_more_alike (first ∷ rest) key = grind (one_more_alike rest key)
+
+  one_more_agrees : (done : List Expr) (key : Expr)
+      → AgreeOn done table one other
+      → AgreeOn [ key ] table one other
+      → AgreeOn (done ++ [ key ]) table one other
+  one_more_agrees [] _ _ it = it
+  one_more_agrees (Expr.Slot i ∷ rest) key before it = (before.0, one_more_agrees rest key before.1 it)
+  one_more_agrees (Expr.Constant _ ∷ rest) key before it = one_more_agrees rest key before it
+  one_more_agrees (Expr.Compare _ _ _ ∷ rest) key before it = one_more_agrees rest key before it
+  one_more_agrees (Expr.And _ _ ∷ rest) key before it = one_more_agrees rest key before it
+  one_more_agrees (Expr.Or _ _ ∷ rest) key before it = one_more_agrees rest key before it
+  one_more_agrees (Expr.Not _ ∷ rest) key before it = one_more_agrees rest key before it
+  one_more_agrees (Expr.Arith _ _ _ ∷ rest) key before it = one_more_agrees rest key before it
+  one_more_agrees (Expr.Like _ _ ∷ rest) key before it = one_more_agrees rest key before it
+  one_more_agrees (Expr.IsIn _ _ ∷ rest) key before it = one_more_agrees rest key before it
+  one_more_agrees (Expr.Call _ _ ∷ rest) key before it = one_more_agrees rest key before it
+  one_more_agrees (Expr.Choose _ _ _ ∷ rest) key before it = one_more_agrees rest key before it
+
+  its_column : (key : Expr) → same_there key ≡ true → AgreeOn [ key ] table one other
+  its_column (Expr.Slot i) e =
+      (same_plain (slot (Row.Stored table one) i) (slot (Row.Stored table other) i) (plain_slot table one i) e, tt)
+  its_column (Expr.Constant _) _ = tt
+  its_column (Expr.Compare _ _ _) _ = tt
+  its_column (Expr.And _ _) _ = tt
+  its_column (Expr.Or _ _) _ = tt
+  its_column (Expr.Not _) _ = tt
+  its_column (Expr.Arith _ _ _) _ = tt
+  its_column (Expr.Like _ _) _ = tt
+  its_column (Expr.IsIn _ _) _ = tt
+  its_column (Expr.Call _ _) _ = tt
+  its_column (Expr.Choose _ _ _) _ = tt
+
+-- What is known once some of the keys were looked at.
+abbrev pub IsDecided :
+    (keys : List Expr) → RefValue Table → (one other : ℕ) → (done : List Expr) (found : List (RefValue Expr)) → Type 0
+IsDecided keys table one other done found =
+    (same_on table one other done ≡ true → alike_by found table one other ≡ true)
+    × (alike_by found table one other ≡ true → AgreeOn done table one other)
+    × (alike_by found table one other ≡ true → AgreeOn keys table one other → same_on table one other done ≡ true)
+
+mod _ (keys : List Expr) (table : RefValue Table) (one other : ℕ) (done : List Expr) (found : List (RefValue Expr))
+    (before : IsDecided keys table one other done found) where
+  pub key_found : (key : RefValue Expr) → IsDecided keys table one other (done ++ [ key.now ]) (found ++ [ key ])
+  key_found key =
+      let sames = one_more_same table one other done key.now in
+      let alikes = one_more_alike table one other found key in
+      ((λ e. grind (sames, alikes, e, before.0)),
+        (λ e.
+          one_more_agrees table one other done key.now (before.1 (grind (alikes, e)))
+            (its_column table one other key.now (grind (alikes, e)))),
+        λ e agree. grind (sames, alikes, e, before.2 (grind (alikes, e)) agree))
+
+  -- A key that the others decide is left out. It isn't a column.
+  pub key_decided : (key : Expr)
+      → Decide keys key
+      → AgreeOn [ key ] table one other
+      → IsDecided keys table one other (done ++ [ key ]) found
+  key_decided key decides no_column =
+      let sames = one_more_same table one other done key in
+      ((λ e. before.0 (grind (sames, e))),
+        (λ e. one_more_agrees table one other done key (before.1 e) no_column),
+        λ e agree.
+          let is : same_there table one other key ≡ true =
+            ap (same (eval key (Row.Stored table one))) (sym (decides table one other agree))
+            ∙ order_refl (eval key (Row.Stored table one)) in
+          grind (sames, before.2 e agree, is))
+    where
+      order_refl : (value : Value) → same value value ≡ true
+      order_refl value = grind (key_laws.refl [ value ])
+
+  pub all_decided : done ≡ keys → alike_by found table one other ≡ same_on table one other keys
+  all_decided all =
+      by_bool (alike_by found table one other)
+        (λ e. grind (e, before.2 e (std.Path.subst (λ keys. AgreeOn keys table one other) all (before.1 e)), all))
+        λ e. grind (e, before.0, all)

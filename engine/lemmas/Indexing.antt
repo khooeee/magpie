@@ -1,53 +1,166 @@
--- The hash table goes on having the hash of each group.
+-- The group of a row is found if it is there.
 
-from Prim.Native.Nat use ℕ
-from Rattle.engine.specs.Answer use same_key
+from Prim.Native.Nat use suc, zero, ℕ, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from Rattle.engine.specs.Grouping use
+    AreApart, AreLinked, IsIndexed, IsLast, IsLeft, bare, firsts_of, hashes_of, links_of, place_of, slot_in
+from Rattle.engine.specs.Keys use Likeness
 from Rattle.engine.specs.Lemmas.Distinct use apart_append
-from Rattle.engine.specs.Lemmas.Groups use absent, key_laws
-from Rattle.engine.specs.Lemmas.Lists use map_append
-from Rattle.engine.specs.Progress use AreApart, IsIndexed, among, equal_hash, hashes_of, key_hash, keys_of, place_of
-from Rattle.engine.types use group-Group as Group, groups-Groups as Groups
-from Rattle.std.specs.Collections.Hashed use lookup
-from std.Bool use false, ◌||◌
+from Rattle.engine.specs.Lemmas.Feeding use part_kept, same_firsts, same_hashes
+from Rattle.engine.specs.Lemmas.Groups use absent, nowhere, place_here
+from Rattle.engine.specs.Lemmas.Keys use IsLikeness
+from Rattle.engine.specs.Lemmas.Lists use at_map, map_append
+from Rattle.engine.types use
+    aggregate-Accumulator as Accumulator, group-Group as Group, groups-Groups as Groups
+from native.Bool use eqb, ltb
+from native.List use get_elem?, length, length-map, set
+from std.Bool use Bool, false, true
 from std.List use List, [], map, ◌++◌, ◌∷◌
-from std.Option use none
-from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+from std.Option use none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
-among_more : (it : ℕ) (hashes : List ℕ) (hash : ℕ)
-    → among equal_hash it (hashes ++ [ hash ]) ≡ (among equal_hash it hashes || equal_hash it hash)
-among_more _ [] _ = grind
-among_more it (first ∷ rest) hash = grind (among_more it rest hash)
+pub from_map : {A B : Type 0} (f : A → B) (xs : List A) (i : ℕ) (y : B)
+    → get_elem? (map f xs) i ≡ some y
+    → (x : A) × (get_elem? xs i ≡ some x) × (f x ≡ y)
+from_map _ [] _ _ at = absurd (grind at)
+from_map f (x ∷ rest) zero y at = (x, refl, grind at)
+from_map f (x ∷ rest) (suc i) y at = from_map f rest i y at
 
-pub one_more_group : (old new : Groups) (group : Group)
-    → new.list ≡ old.list ++ [ group ]
-    → ((it : ℕ)
-      → lookup new.places (equal_hash it) ≡ none
-      → (lookup old.places (equal_hash it) ≡ none) × (equal_hash it group.hash ≡ false))
-    → IsIndexed old
-    → group.hash ≡ key_hash group.key
-    → place_of group.key (keys_of old.list) ≡ none
-    → IsIndexed new
-one_more_group old new group list places before is_hash lacks =
-    (subst (AreApart same_key) (sym keys)
-        (apart_append key_laws (keys_of old.list) group.key before.0 (absent group.key (keys_of old.list) lacks)),
-      hashes ∙ ap (◌++ [ group.hash ]) before.1 ∙ ap (λ it. map key_hash (keys_of old.list) ++ [ it ]) is_hash
-        ∙ sym (ap (map key_hash) keys ∙ map_append key_hash (keys_of old.list) [ group.key ]),
-      λ it absent.
-        let was = places it absent in
-        ap (among equal_hash it) hashes ∙ among_more it (hashes_of old.list) group.hash ∙ grind (before.2 it was.0, was.1))
-  where
-    keys : keys_of new.list ≡ keys_of old.list ++ [ group.key ]
-    keys = ap keys_of list ∙ map_append (λ it. it.key) old.list [ group ]
-    hashes : hashes_of new.list ≡ hashes_of old.list ++ [ group.hash ]
-    hashes = ap hashes_of list ∙ map_append (λ it. it.hash) old.list [ group ]
+mod _ {like : Likeness} (is_like : IsLikeness like) where
+  pub its_hash : (groups : List Group) (i : ℕ) (group : Group)
+      → hashes_of groups ≡ map like.hash (firsts_of groups)
+      → get_elem? groups i ≡ some group
+      → group.hash ≡ like.hash group.first
+  its_hash [] _ _ _ at = absurd (grind at)
+  its_hash (first ∷ rest) zero group hashes at = grind (hashes, at)
+  its_hash (first ∷ rest) (suc i) group hashes at = its_hash rest i group (grind hashes) at
 
-pub stays_indexed : (old new : Groups)
-    → keys_of new.list ≡ keys_of old.list
-    → hashes_of new.list ≡ hashes_of old.list
-    → new.places ≡ old.places
-    → IsIndexed old
-    → IsIndexed new
-stays_indexed old new keys hashes places before =
-    (subst (AreApart same_key) (sym keys) before.0, hashes ∙ before.1 ∙ sym (ap (map key_hash) keys),
-      λ it absent.
-        ap (among equal_hash it) hashes ∙ before.2 it (subst (λ map. lookup map (equal_hash it) ≡ none) places absent))
+  mod _ (groups : Groups) (hash row : ℕ) (indexed : IsIndexed like groups) (is_hash : hash ≡ like.hash row) where
+    abbrev slots : ℕ
+    slots = length groups.heads
+
+    abbrev slot : ℕ
+    slot = slot_in hash slots
+
+    -- A group in another slot has another key.
+    other_slot : (first : ℕ) → (slot_in (like.hash first) slots ≡ slot → ⊥) → like.alike row first ≡ false
+    other_slot first differs =
+        by_bool (like.alike row first)
+          (λ e. absurd (differs (ap (λ hash. slot_in hash slots) (sym (is_hash ∙ is_like.same_hash row first e)))))
+          λ e. e
+
+    -- If it isn't at `to` or later, then it isn't after the last group before `to` that is in its slot.
+    before_last : (last to : ℕ)
+        → to ≤ length groups.list
+        → IsLast slots slot (links_of groups.list) to last
+        → ((i first : ℕ) → to ≤ i → get_elem? (firsts_of groups.list) i ≡ some first → like.alike row first ≡ false)
+        → IsLeft like groups hash row last
+    before_last last to within it later =
+        (omega only (within, it.0),
+          (λ i first low at.
+            by_bool (ltb i to)
+              (λ e.
+                let (group, here, is) = from_map (λ (it : Group). it.first) groups.list i first at in
+                other_slot first λ same.
+                  it.1 i (group.hash, group.next) low (grind e)
+                    (at_map (λ (it : Group). (it.hash, it.next)) groups.list i group here)
+                    (ap (λ hash. slot_in hash slots) (its_hash groups.list i group indexed.1 here ∙ ap like.hash is) ∙ same))
+              λ e. later i first (grind e) at),
+          it.2)
+
+    pub from_head : (head : ℕ) → get_elem? groups.heads slot ≡ some head → IsLeft like groups hash row head
+    from_head head at =
+        before_last head (length groups.list) omega
+          (subst (λ count. IsLast slots slot (links_of groups.list) count head)
+            (length-map groups.list (λ (it : Group). (it.hash, it.next))) (indexed.2.1.0 slot head at))
+          λ i first low there.
+            absurd (grind (at_bound (firsts_of groups.list) i there, length-map groups.list (λ (it : Group). it.first), low))
+
+    pub from_next : (place : ℕ) (group : Group)
+        → IsLeft like groups hash row (suc place)
+        → get_elem? groups.list place ≡ some group
+        → like.alike row group.first ≡ false
+        → IsLeft like groups hash row group.next
+    from_next place group it at differs =
+        let link = at_map (λ (it : Group). (it.hash, it.next)) groups.list place group at in
+        before_last group.next place (omega only it.0)
+          (subst (λ slot. IsLast slots slot (links_of groups.list) place group.next)
+            (it.2 place (group.hash, group.next) refl link) (indexed.2.1.1 place (group.hash, group.next) link))
+          λ i first low there.
+            by_bool (eqb i place)
+              (λ e.
+                let same : i ≡ place = grind e in
+                grind (same, there, at_map (λ (it : Group). it.first) groups.list place group at, differs))
+              λ e. it.1 i first (grind (e, low)) there
+
+    -- A group whose hash differs has another key.
+    pub other_hash : (place : ℕ) (group : Group)
+        → get_elem? groups.list place ≡ some group
+        → (group.hash ≡ hash → ⊥)
+        → like.alike row group.first ≡ false
+    other_hash place group at differs =
+        by_bool (like.alike row group.first)
+          (λ e.
+            absurd (differs
+              (its_hash groups.list place group indexed.1 at ∙ sym (is_hash ∙ is_like.same_hash row group.first e))))
+          λ e. e
+
+    pub none_left : IsLeft like groups hash row 0 → place_of like.alike row (firsts_of groups.list) ≡ none
+    none_left it = nowhere like.alike row (firsts_of groups.list) λ i first. it.1 i first omega
+
+    pub found : (place : ℕ) (group : Group)
+        → get_elem? groups.list place ≡ some group
+        → like.alike group.first row ≡ true
+        → place_of like.alike row (firsts_of groups.list) ≡ some place
+    found place group at same =
+        place_here is_like.laws row group.first (firsts_of groups.list) place indexed.0
+          (at_map (λ (it : Group). it.first) groups.list place group at) (is_like.laws.symm row group.first ∙ same)
+
+-- ---- Adding a group, and changing the states of one
+
+  pub one_more_indexed : (old new : Groups) (group : Group)
+      → IsIndexed like old
+      → group.hash ≡ like.hash group.first
+      → place_of like.alike group.first (firsts_of old.list) ≡ none
+      → map bare new.list ≡ map bare (old.list ++ [ group ])
+      → AreLinked new.heads (links_of new.list)
+      → IsIndexed like new
+  one_more_indexed old new group before is_hash lacks list linked =
+      (subst (AreApart like.alike) (sym firsts)
+          (apart_append is_like.laws (firsts_of old.list) group.first before.0
+            (absent like.alike group.first (firsts_of old.list) lacks)),
+        hashes ∙ ap (◌++ [ group.hash ]) before.1
+          ∙ ap (λ it. map like.hash (firsts_of old.list) ++ [ it ]) is_hash
+          ∙ sym (ap (map like.hash) firsts ∙ map_append like.hash (firsts_of old.list) [ group.first ]),
+        linked)
+    where
+      firsts : firsts_of new.list ≡ firsts_of old.list ++ [ group.first ]
+      firsts = same_firsts new.list (old.list ++ [ group ]) list ∙ map_append (λ (it : Group). it.first) old.list [ group ]
+      hashes : hashes_of new.list ≡ hashes_of old.list ++ [ group.hash ]
+      hashes = same_hashes new.list (old.list ++ [ group ]) list ∙ map_append (λ (it : Group). it.hash) old.list [ group ]
+
+abbrev pub with_states : Group → List Accumulator → Group
+with_states group states =
+    record { hash = group.hash; first = group.first; next = group.next; states = states }
+
+abbrev pub changed_at : Groups → ℕ → Group → Groups
+changed_at groups place group = record { list = set groups.list place group; heads = groups.heads }
+
+pub firsts_stay : (groups : Groups) (place : ℕ) (group : Group) (states : List Accumulator)
+    → get_elem? groups.list place ≡ some group
+    → firsts_of (changed_at groups place (with_states group states)).list ≡ firsts_of groups.list
+firsts_stay groups place group states at =
+    part_kept (λ (it : Group). it.first) groups.list place group (with_states group states) at refl
+
+pub stays_indexed : {like : Likeness} (groups : Groups) (place : ℕ) (group : Group) (states : List Accumulator)
+    → get_elem? groups.list place ≡ some group
+    → IsIndexed like groups
+    → IsIndexed like (changed_at groups place (with_states group states))
+stays_indexed {like} groups place group states at before =
+    let firsts = firsts_stay groups place group states at in
+    let hashes = part_kept (λ (it : Group). it.hash) groups.list place group (with_states group states) at refl in
+    let links = part_kept (λ (it : Group). (it.hash, it.next)) groups.list place group (with_states group states) at refl in
+    (subst (AreApart like.alike) (sym firsts) before.0,
+      hashes ∙ before.1 ∙ sym (ap (map like.hash) firsts),
+      subst (AreLinked groups.heads) (sym links) before.2)

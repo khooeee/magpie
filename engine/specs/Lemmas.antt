@@ -4,12 +4,14 @@ pub mod Order
 pub mod Lists
 pub mod Distinct
 pub mod Aggregates
+pub mod Keys
+pub mod Deciding
 pub mod Groups
 pub mod Feeding
+pub mod Linking
 pub mod Indexing
 pub mod Gathering
 pub mod Merging
-pub mod Finishing
 pub mod Scanning
 pub mod Columns
 pub mod Inserting

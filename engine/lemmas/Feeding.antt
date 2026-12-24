@@ -1,115 +1,146 @@
--- More rows for a key change only the group that has it.
+-- More rows like some row change only the group that has its key.
 
 from Prim.Native.Nat use suc, zero, ℕ
+from Rattle.core.specs.Traits.Cmp use IsEquivalence
 from Rattle.engine.specs.Aggregates use keep
-from Rattle.engine.specs.Answer use has_key, same_key
-from Rattle.engine.specs.Expressions use eval_all
+from Rattle.engine.specs.Grouping use AreApart, HaveTaken, bare, firsts_of, hashes_of, place_of, rows_like
+from Rattle.engine.specs.Keys use Likeness
 from Rattle.engine.specs.Lemmas.Distinct use among_same
-from Rattle.engine.specs.Lemmas.Groups use key_laws
-from Rattle.engine.specs.Lemmas.Lists use keep_append
-from Rattle.engine.specs.Progress use AreApart, AreStatesOf, HaveTaken, among, hashes_of, keys_of, place_of
+from Rattle.engine.specs.Lemmas.Lists use keep_append, map_append
+from Rattle.engine.specs.Progress use AreStatesOf, among
+from Rattle.engine.specs.Scanning use stored
 from Rattle.engine.types use
-    group-Group as Group, plan-Agg as Agg, plan-Grouping as Grouping, row-Row as Row, value-Value as Value
+    column-Table as Table, group-Group as Group, plan-Agg as Agg, row-Row as Row
 from Rattle.std.specs.Lemmas.Hashed use by_option
+from RattleOwnership.References use RefValue
 from native.List use get_elem?, set
-from std.Bool use false, true
-from std.List use List, [], append-nil, ◌++◌, ◌∷◌
+from std.Bool use Bool, false, true
+from std.List use List, [], append-nil, map, map-map, ◌++◌, ◌∷◌
 from std.Logic use inl, inr
 from std.Option use some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
-pub keys_kept : (groups : List Group) (place : ℕ) (old new : Group)
+-- What a list of parts of the groups holds stays if one group's part does.
+pub part_kept : {A : Type 0} (part : Group → A) (groups : List Group) (place : ℕ) (old new : Group)
     → get_elem? groups place ≡ some old
-    → new.key ≡ old.key
-    → keys_of (set groups place new) ≡ keys_of groups
-keys_kept [] _ _ _ _ _ = refl
-keys_kept (first ∷ rest) zero old new at same = grind (at, same)
-keys_kept (first ∷ rest) (suc i) old new at same = ap (first.key ∷◌) (keys_kept rest i old new at same)
+    → part new ≡ part old
+    → map part (set groups place new) ≡ map part groups
+part_kept _ [] _ _ _ _ _ = refl
+part_kept part (first ∷ rest) zero old new at same = grind (at, same)
+part_kept part (first ∷ rest) (suc i) old new at same = ap (part first ∷◌) (part_kept part rest i old new at same)
 
-pub hashes_kept : (groups : List Group) (place : ℕ) (old new : Group)
-    → get_elem? groups place ≡ some old
-    → new.hash ≡ old.hash
-    → hashes_of (set groups place new) ≡ hashes_of groups
-hashes_kept [] _ _ _ _ _ = refl
-hashes_kept (first ∷ rest) zero old new at same = grind (at, same)
-hashes_kept (first ∷ rest) (suc i) old new at same = ap (first.hash ∷◌) (hashes_kept rest i old new at same)
+mod _ (aggs : List Agg) (rows_for : ℕ → List Row) where
+  pub taken_bare : (groups : List Group) → HaveTaken aggs rows_for groups → HaveTaken aggs rows_for (map bare groups)
+  taken_bare [] _ = tt
+  taken_bare (_ ∷ rest) it = (it.0, taken_bare rest it.1)
 
-mod _ (key : List Value) where
-  at_first : (one : List Value) (keys : List (List Value))
-      → place_of key (one ∷ keys) ≡ some 0
-      → same_key key one ≡ true
-  at_first one keys e =
-      elim (by_option (place_of key keys)) [
+  pub bare_taken : (groups : List Group) → HaveTaken aggs rows_for (map bare groups) → HaveTaken aggs rows_for groups
+  bare_taken [] _ = tt
+  bare_taken (_ ∷ rest) it = (it.0, bare_taken rest it.1)
+
+  pub joined : (groups : List Group) (group : Group)
+      → HaveTaken aggs rows_for groups
+      → AreStatesOf aggs (rows_for group.first) group.states
+      → HaveTaken aggs rows_for (groups ++ [ group ])
+  joined [] _ _ it = (it, tt)
+  joined (first ∷ rest) group before it = (before.0, joined rest group before.1 it)
+
+-- Parts that don't tell the links are the same for groups that differ only in those.
+pub same_firsts : (one other : List Group) → map bare one ≡ map bare other → firsts_of one ≡ firsts_of other
+same_firsts one other e =
+    sym (map-map (λ (it : Group). it.first) bare one)
+    ∙ ap firsts_of e
+    ∙ map-map (λ (it : Group). it.first) bare other
+
+pub same_hashes : (one other : List Group) → map bare one ≡ map bare other → hashes_of one ≡ hashes_of other
+same_hashes one other e =
+    sym (map-map (λ (it : Group). it.hash) bare one)
+    ∙ ap hashes_of e
+    ∙ map-map (λ (it : Group). it.hash) bare other
+
+pub same_taken_in : (aggs : List Agg) (rows_for : ℕ → List Row) (one other : List Group)
+    → map bare one ≡ map bare other
+    → HaveTaken aggs rows_for one
+    → HaveTaken aggs rows_for other
+same_taken_in aggs rows_for one other e it =
+    bare_taken aggs rows_for other (subst (HaveTaken aggs rows_for) e (taken_bare aggs rows_for one it))
+
+mod _ {alike : ℕ → ℕ → Bool} (laws : IsEquivalence alike) (row : ℕ) where
+  at_first : (one : ℕ) (rows : List ℕ) → place_of alike row (one ∷ rows) ≡ some 0 → alike row one ≡ true
+  at_first one rows e =
+      elim (by_option (place_of alike row rows)) [
         | inl none ↦ grind (e, none)
         | inr (i, found) ↦ grind (e, found)
       ]
 
-  at_later : (one : List Value) (keys : List (List Value)) (i : ℕ)
-      → place_of key (one ∷ keys) ≡ some (suc i)
-      → (same_key key one ≡ false) × (place_of key keys ≡ some i)
-  at_later one keys i e =
-      elim (by_option (place_of key keys)) [
+  at_later : (one : ℕ) (rows : List ℕ) (i : ℕ)
+      → place_of alike row (one ∷ rows) ≡ some (suc i)
+      → (alike row one ≡ false) × (place_of alike row rows ≡ some i)
+  at_later one rows i e =
+      elim (by_option (place_of alike row rows)) [
         | inl none ↦ absurd (grind (e, none))
         | inr (j, found) ↦ (grind (e, found), grind (e, found))
       ]
 
-  mod _ (aggs : List Agg) (rows_for later : List Value → List Row) (more : List Row)
-      (its_own : (one : List Value) → same_key key one ≡ true → later one ≡ rows_for one ++ more)
-      (others : (one : List Value) → same_key key one ≡ false → later one ≡ rows_for one) where
+  mod _ (aggs : List Agg) (rows_for later : ℕ → List Row) (more : List Row)
+      (its_own : (one : ℕ) → alike row one ≡ true → later one ≡ rows_for one ++ more)
+      (others : (one : ℕ) → alike row one ≡ false → later one ≡ rows_for one) where
     passed_by : (group : Group)
-        → same_key key group.key ≡ false
-        → AreStatesOf aggs (rows_for group.key) group.states
-        → AreStatesOf aggs (later group.key) group.states
+        → alike row group.first ≡ false
+        → AreStatesOf aggs (rows_for group.first) group.states
+        → AreStatesOf aggs (later group.first) group.states
     passed_by group differs =
-        subst (λ taken. AreStatesOf aggs taken group.states) (sym (others group.key differs))
+        subst (λ taken. AreStatesOf aggs taken group.states) (sym (others group.first differs))
 
     pub all_passed_by : (groups : List Group)
-        → among same_key key (keys_of groups) ≡ false
+        → among alike row (firsts_of groups) ≡ false
         → HaveTaken aggs rows_for groups
         → HaveTaken aggs later groups
     all_passed_by [] _ _ = tt
     all_passed_by (group ∷ rest) none it = (passed_by group (grind none) it.0, all_passed_by rest (grind none) it.1)
 
     mod _ (old new : Group)
-        (same : new.key ≡ old.key)
+        (same : new.first ≡ old.first)
         (step : (taken : List Row)
           → AreStatesOf aggs taken old.states
           → AreStatesOf aggs (taken ++ more) new.states) where
-      taken_in : same_key key old.key ≡ true
-          → AreStatesOf aggs (rows_for old.key) old.states
-          → AreStatesOf aggs (later new.key) new.states
+      taken_in : alike row old.first ≡ true
+          → AreStatesOf aggs (rows_for old.first) old.states
+          → AreStatesOf aggs (later new.first) new.states
       taken_in found it =
-          subst (λ taken. AreStatesOf aggs taken new.states) (sym (ap later same ∙ its_own old.key found))
-            (step (rows_for old.key) it)
+          subst (λ taken. AreStatesOf aggs taken new.states) (sym (ap later same ∙ its_own old.first found))
+            (step (rows_for old.first) it)
 
       pub fed : (groups : List Group) (place : ℕ)
           → get_elem? groups place ≡ some old
-          → AreApart same_key (keys_of groups)
-          → place_of key (keys_of groups) ≡ some place
+          → AreApart alike (firsts_of groups)
+          → place_of alike row (firsts_of groups) ≡ some place
           → HaveTaken aggs rows_for groups
           → HaveTaken aggs later (set groups place new)
       fed [] _ at _ _ _ = absurd (grind at)
       fed (first ∷ rest) zero at apart place it =
           let is : first ≡ old = grind at in
-          let found = at_first first.key (keys_of rest) place in
-          (taken_in (subst (λ group. same_key key group.key ≡ true) is found)
-              (subst (λ group. AreStatesOf aggs (rows_for group.key) group.states) is it.0),
-            all_passed_by rest (among_same key_laws key first.key (keys_of rest) found ∙ apart.0) it.1)
+          let found = at_first first.first (firsts_of rest) place in
+          (taken_in (subst (λ group. alike row group.first ≡ true) is found)
+              (subst (λ group. AreStatesOf aggs (rows_for group.first) group.states) is it.0),
+            all_passed_by rest (among_same laws row first.first (firsts_of rest) found ∙ apart.0) it.1)
       fed (first ∷ rest) (suc i) at apart place it =
-          let next = at_later first.key (keys_of rest) i place in
+          let next = at_later first.first (firsts_of rest) i place in
           (passed_by first next.0 it.0, fed rest i at apart.1 next.1 it.1)
 
--- One more row is more rows for its key.
-mod _ (grouping : Grouping) (rows : List Row) (row : Row) where
-  pub its_group : (one : List Value)
-      → same_key (eval_all grouping.keys row) one ≡ true
-      → keep (has_key grouping one) (rows ++ [ row ]) ≡ keep (has_key grouping one) rows ++ [ row ]
+-- One more row is more rows for those like it.
+mod _ (like : Likeness) (laws : IsEquivalence like.alike) (table : RefValue Table) (rows : List ℕ) (row : ℕ) where
+  pub its_group : (one : ℕ)
+      → like.alike row one ≡ true
+      → rows_like like table (rows ++ [ row ]) one ≡ rows_like like table rows one ++ [ Row.Stored table row ]
   its_group one e =
-      keep_append (has_key grouping one) rows [ row ] ∙ grind (e, key_laws.symm (eval_all grouping.keys row) one)
+      ap (stored table) (keep_append (like.alike one) rows [ row ] ∙ grind (e, laws.symm row one))
+      ∙ map_append (Row.Stored table) (keep (like.alike one) rows) [ row ]
 
-  pub other_groups : (one : List Value)
-      → same_key (eval_all grouping.keys row) one ≡ false
-      → keep (has_key grouping one) (rows ++ [ row ]) ≡ keep (has_key grouping one) rows
+  pub other_groups : (one : ℕ)
+      → like.alike row one ≡ false
+      → rows_like like table (rows ++ [ row ]) one ≡ rows_like like table rows one
   other_groups one e =
-      keep_append (has_key grouping one) rows [ row ]
-      ∙ grind (e, key_laws.symm (eval_all grouping.keys row) one, append-nil (keep (has_key grouping one) rows))
+      ap (stored table)
+        (keep_append (like.alike one) rows [ row ]
+          ∙ grind (e, laws.symm row one, append-nil (keep (like.alike one) rows)))

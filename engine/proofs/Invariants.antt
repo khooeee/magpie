@@ -1,20 +1,22 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.core.specs.Sequences.Sorting use Reorders, Rises
 from Rattle.core.specs.Traits.Iterator.Counted use firsts
 use Rattle.engine.crate.given {𝓁} as given
 from Rattle.engine.specs use
-    AreGathered, AreStatesOf, HasTotal, IsIndexed, IsSetOf, IsStateOf, at, built, by_pairs, by_values, eval, eval_all,
-    finished, from_anywhere, holds_at, is_among, keep, key_hash, keys_of, known, matches, meets, numbers, passes_at,
-    place_of, result_of, skip_character, stored, values_of
-from Rattle.engine.specs.Lemmas.Merging use IsMerging
-from Rattle.engine.specs.Lemmas.Sorting use keyed, rows_of
+    AgreeOn, AreGathered, AreLinked, AreStatesOf, HasTotal, IsIndexed, IsLeft, IsSetOf, IsStateOf, alike_by, at, bare, built, by_values, eval, eval_all,
+    from_anywhere, has_run, hash_of, holds_at, is_among, keep, key_at, known, likeness, links_of, matches, meets, numbers, passes_at,
+    result_of, skip_character, stored, values_in, values_of
 from Rattle.engine.types use
-    aggregate-Accumulator as Accumulator, group-Group as Group, like-Tok as Tok, plan-Agg as Agg,
+    aggregate-Accumulator as Accumulator, expr-Expr as Expr, group-Group as Group, like-Tok as Tok, plan-Agg as Agg,
     plan-Grouping as Grouping, row-Row as Row, value-Value as Value
-from native.List use length, take
+from Rattle.core.specs.Traits.Hash use each, folding, seed
+from Rattle.engine.specs.Lemmas.Deciding use IsDecided
+from RattleOwnership.References use RefValue
+from native.List use drop, length, take
+from std.Bool use ◌||◌
 from std.List use List, [], map, ◌++◌, ◌∷◌
 from std.Option use none, some
 from std.Path use ◌≡◌
@@ -43,12 +45,67 @@ eval-eval_all = record {
 }
 
 -- Each aggregate that is left would add the state that belongs to it.
-abbrev pub group-new_group : given.group-new_group-given
-group-new_group = record {
+abbrev pub like-has_run : given.like-has_run-given
+like-has_run = record {
+  loop-i = λ now.
+      let find = has_run now.args.a now.args.b now.args.c now.args.d in
+      (3 ≤ now.i) × (find now.args.text.now ≡ (now.found || find (drop (now.i - 3) now.args.text.now)));
+}
+
+-- Each aggregate that is left would add the state that belongs to it.
+abbrev pub group-new_states : given.group-new_states-given
+group-new_states = record {
   loop-agg = λ now.
       (later : List Accumulator)
       → AreStatesOf now.agg-iterator [] later
       → AreStatesOf now.args.aggs.now [] (now.states ++ later);
+}
+
+abbrev pub group-set_values : given.group-set_values-given
+group-set_values = record {
+  loop-key = λ now.
+      let row = Row.Stored now.args.table now.args.group.now.first in
+      eval_all now.args.grouping.now.keys row ≡ now.values.old ++ eval_all now.key-iterator row;
+  loop-state = λ now.
+      values_in now.args.grouping.now now.args.table now.args.group.now
+      ≡ now.values.old ++ map result_of now.state-iterator;
+}
+
+abbrev pub group-set_order : given.group-set_order-given
+group-set_order = record {
+  loop-key = λ now.
+      let row = built (values_in now.args.grouping.now now.args.table now.args.group.now) in
+      values_of now.args.order.now row ≡ now.keys.old ++ values_of now.key-iterator row;
+}
+
+abbrev pub keys-has_slot : given.keys-has_slot-given
+keys-has_slot = record {
+  loop-key = λ now.
+      (table : _) (one other : ℕ)
+      → AgreeOn now.args.keys.now table one other
+      → AgreeOn now.key-iterator table one other;
+}
+
+abbrev pub keys-deciding : given.keys-deciding-given
+keys-deciding = record {
+  loop-key = λ now.
+      (done : List Expr)
+      × (now.args.keys.now ≡ done ++ now.key-iterator)
+      × ((table : _) (one other : ℕ) → IsDecided now.args.keys.now table one other done now.found);
+}
+
+abbrev pub keys-hash_row : given.keys-hash_row-given
+keys-hash_row = record {
+  loop-key = λ now.
+      let values = λ (keys : List (RefValue Expr)). key_at keys now.args.table now.args.row in
+      each hash_of (values now.args.keys.now) seed ≡ each hash_of (values now.key-iterator) (folding now.hasher);
+}
+
+abbrev pub keys-have_same_key : given.keys-have_same_key-given
+keys-have_same_key = record {
+  loop-key = λ now.
+      let alike = λ (keys : List (RefValue Expr)). alike_by keys now.args.table now.args.one now.args.other in
+      alike now.args.keys.now ≡ alike now.key-iterator;
 }
 
 abbrev pub like-follows : given.like-follows-given
@@ -66,48 +123,24 @@ aggregate-remember_all = record {
       × ((values : List Value) → IsSetOf values now.args.seen.old → IsSetOf (values ++ done) now.seen.old);
 }
 
-abbrev pub group-finish : given.group-finish-given
-group-finish = record {
-  loop-state = λ now.
-      now.args.group.key ++ map result_of now.args.group.states ≡ now.values ++ map result_of now.state-iterator;
+abbrev pub groups-no_groups : given.groups-no_groups-given
+groups-no_groups = record { loop-slots = λ now. 0 < now.slots }
+
+abbrev pub groups-find : given.groups-find-given
+groups-find = record {
+  loop-left = λ now.
+      let like = likeness now.args.keys.now now.args.table in
+      IsIndexed like now.args.groups.now
+      → now.args.hash ≡ like.hash now.args.row
+      → IsLeft like now.args.groups.now now.args.hash now.args.row now.left;
 }
 
-abbrev pub groups-search : given.groups-search-given
-groups-search = record {
-  loop-group = λ now.
-      (now.i + length now.group-iterator ≡ length now.args.list.now)
-      × (place_of now.args.key.now (keys_of now.args.list.now)
-      ≡ elim (place_of now.args.key.now (keys_of now.group-iterator)) [ none ↦ none | some i ↦ some (now.i + i) ]);
-}
-
-abbrev pub groups-copy_key : given.groups-copy_key-given
-groups-copy_key = record {
-  loop-value = λ now. now.args.key.now ≡ now.copy ++ now.value-iterator;
-}
-
-abbrev pub groups-set_key : given.groups-set_key-given
-groups-set_key = record {
-  loop-expr = λ now.
-      eval_all now.args.exprs.now now.args.row ≡ now.key.old ++ eval_all now.expr-iterator now.args.row;
-}
-
-abbrev pub groups-gather : given.groups-gather-given
-groups-gather = record {
-  loop-row = λ now.
-      (done : List ℕ)
-      × (now.args.rows.now ≡ done ++ now.row-iterator)
-      × AreGathered now.args.grouping.now (stored now.args.table done) now.groups;
-}
-
-abbrev pub groups-merge : given.groups-merge-given
-groups-merge = record {
-  loop-group = λ now.
-      (done : List Group)
-      × (now.args.later.list ≡ done ++ now.group-iterator)
-      × ((grouping : Grouping) (rows more : List Row)
-        → AreGathered grouping rows now.args.groups
-        → AreGathered grouping more now.args.later
-        → IsMerging grouping rows more (keys_of done) now.groups);
+abbrev pub groups-grow : given.groups-grow-given
+groups-grow = record {
+  loop-place = λ now.
+      (map bare now.groups.old.list ≡ map bare now.args.groups.old.list)
+      × (now.place ≤ length now.groups.old.list)
+      × (0 < length now.args.groups.old.heads → AreLinked now.heads (links_of (take now.place now.groups.old.list)));
 }
 
 abbrev pub select-pick : (g : _) → given.select-pick-given g
@@ -148,60 +181,15 @@ scan-scan = record {
   loop-row = λ now. now.args.from ≤ now.row × (now.rows ≡ numbers now.args.from (now.row - now.args.from));
 }
 
-abbrev pub split-finish_split : given.split-finish_split-given
-split-finish_split = record {
-  loop-group = λ now. map finished now.args.groups ≡ now.results ++ map finished now.group-iterator;
-}
-
-abbrev pub sort-compare_keys : given.sort-compare_keys-given
-sort-compare_keys = record {
+abbrev pub order-compare_keys : given.order-compare_keys-given
+order-compare_keys = record {
   loop-order = λ now.
       by_values now.args.order.now now.args.a.now now.args.b.now ≡ by_values now.order.now now.a.now now.b.now;
 }
 
-abbrev pub sort-set_keys : given.sort-set_keys-given
-sort-set_keys = record {
+abbrev pub order-set_keys : given.order-set_keys-given
+order-set_keys = record {
   loop-key = λ now.
       values_of now.args.order.now now.args.row ≡ now.keys.old ++ values_of now.key-iterator now.args.row;
 }
 
-abbrev pub sort-sort_few : given.sort-sort_few-given
-sort-sort_few = record {
-  loop-row = λ now.
-      let order = now.args.order.now in
-      (done : List Row)
-      × (sorted : List (List Value × Row))
-      × (now.args.rows ≡ done ++ now.row-iterator)
-      × Reorders (by_pairs order) (map (keyed order) done) sorted
-      × Rises (by_pairs order) sorted
-      × (now.best ≡ take now.args.count sorted);
-  loop-row-2 = λ now. rows_of now.row-iterator-initial ≡ now.sorted ++ rows_of now.row-iterator;
-}
-
-abbrev pub sort-sort : given.sort-sort-given
-sort-sort = record {
-  loop-row = λ now.
-      let keyed = keyed now.args.order.now in
-      map keyed now.args.rows ≡ now.keyed ++ map keyed now.row-iterator;
-  loop-row-2 = λ now. rows_of now.row-iterator-initial ≡ now.sorted ++ rows_of now.row-iterator;
-}
-
-abbrev pub run-keep : given.run-keep-given
-run-keep = record {
-  loop-row = λ now.
-      keep (meets now.args.condition.now) now.args.rows
-      ≡ now.kept ++ keep (meets now.args.condition.now) now.row-iterator;
-}
-
-abbrev pub run-finish : given.run-finish-given
-run-finish = record {
-  loop-row = λ now.
-      let project = eval_all now.args.query.now.project in
-      map project now.row-iterator-initial ≡ now.answer ++ map project now.row-iterator;
-}
-
-abbrev pub run-run : given.run-run-given
-run-run = record {
-  loop-row = λ now. stored now.args.table now.row-iterator-initial ≡ now.rows ++ stored now.args.table now.row-iterator;
-  loop-values = λ now. map built now.values-iterator-initial ≡ now.built ++ map built now.values-iterator;
-}

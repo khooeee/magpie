@@ -1,0 +1,34 @@
+-- Which keys have to be compared.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Keys ⦃this_target : ThisTarget⦄ where
+
+from Rattle.engine.crate.needs use keys-deciding-loop-key-preserved-goal, keys-deciding-returns-goal
+from Rattle.engine.specs.Lemmas.Deciding use IsDecided, all_decided, key_decided, key_found
+from std.List use [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Path use ap, subst, sym, ◌∙◌
+
+pub keys-deciding-loop-key-preserved {𝓁} : keys-deciding-loop-key-preserved-goal {𝓁}
+keys-deciding-loop-key-preserved facts =
+    let (done, split, before) = facts.loop-key.invariant in
+    let key = facts.in-Some.field-0 in
+    let keys = facts.args.keys.now in
+    (done ++ [ key.now ], grind (split, append_assoc done [ key.now ] facts.borrow-next.new),
+      λ table one other.
+        elim facts.if-not-is_spare.branch [
+          | inl way ↦
+              grind
+                (key_found keys table one other done facts.loop-key.found (before table one other) key)
+          | inr way ↦
+              let (decides, no_column) = facts.is_spare.ensures.value grind in
+              grind
+                (key_decided keys table one other done facts.loop-key.found (before table one other) key.now decides
+                  (no_column table one other))
+        ])
+
+pub keys-deciding-returns {𝓁} : keys-deciding-returns-goal {𝓁}
+keys-deciding-returns facts table one other =
+    let (done, split, before) = facts.loop-key.invariant in
+    all_decided facts.args.keys.now table one other done facts.loop-key.found (before table one other)
+      (grind (split, append-nil done))

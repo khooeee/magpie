@@ -35,3 +35,9 @@ matches [] (_ ∷ _) = false
 matches (Tok.Byte wanted ∷ pattern) text = after_byte (matches pattern) wanted text
 matches (Tok.One ∷ pattern) text = after_character (matches pattern) text
 matches (Tok.Any ∷ pattern) text = from_anywhere (matches pattern) text
+
+-- These four bytes are somewhere in the text, one after the other.
+abbrev pub has_run : (a b c d : ℕ) → List ℕ → Bool
+has_run a b c d (w ∷ x ∷ y ∷ z ∷ rest) =
+    (((eqb w a && eqb x b) && eqb y c) && eqb z d) || has_run a b c d (x ∷ y ∷ z ∷ rest)
+has_run _ _ _ _ _ = false

@@ -1,0 +1,119 @@
+-- The groups in a slot go on leading to one another.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Lists use at_replicate
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set, written_next
+from Rattle.engine.specs.Grouping use AreLinked, IsLast, Lead, links_of, slot_in
+from Rattle.engine.specs.Lemmas.Lists use map_append
+from Rattle.engine.types use group-Group as Group
+from native.Bits use bit_and-le_right
+from native.List use get_elem?, length, length-append, length-replicate, length-set, replicate, set, take
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Option use some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub slot_fits : (hash slots : ℕ) → 0 < slots → slot_in hash slots < slots
+slot_fits hash slots some_slots = let it = bit_and-le_right hash (slots - 1) in omega only (it, some_slots)
+
+-- An item of a longer list is one of the shorter one's or the last.
+pub or_last : {A : Type 0} (list : List A) (last : A) (i : ℕ) (x : A)
+    → get_elem? (list ++ [ last ]) i ≡ some x
+    → ((i < length list) × (get_elem? list i ≡ some x)) ⊎ ((i ≡ length list) × (x ≡ last))
+or_last [] last zero x at = inr (refl, grind at)
+or_last [] last (suc i) x at = absurd (grind at)
+or_last (first ∷ rest) last zero x at = inl (omega, at)
+or_last (first ∷ rest) last (suc i) x at =
+    elim (or_last rest last i x at) [
+      | inl it ↦ inl (omega only it.0, it.1)
+      | inr it ↦ inr (omega only it.0, it.1)
+    ]
+
+abbrev nothing : ℕ
+nothing = 0
+
+pub none_linked : (slots : ℕ) → 0 < slots → AreLinked (replicate slots 0) []
+none_linked slots some_slots =
+    (omega only (some_slots, length-replicate slots nothing),
+      ((λ slot head at.
+          let within = at_bound (replicate slots nothing) slot at in
+          let is : head ≡ 0 = grind (at, at_replicate slots slot nothing (omega only (within, length-replicate slots nothing))) in
+          (omega only is, (λ i link _ less _. absurd (omega only less)), λ i link e _. absurd (omega only (e, is)))),
+        λ i link at. absurd (grind at)))
+
+mod _ (heads : List ℕ) (links : List (ℕ × ℕ)) (hash head : ℕ) where
+  abbrev slots : ℕ
+  slots = length heads
+  abbrev its_slot : ℕ
+  its_slot = slot_in hash slots
+  abbrev longer : List (ℕ × ℕ)
+  longer = links ++ [ (hash, head) ]
+  abbrev changed : List ℕ
+  changed = set heads its_slot (length links + 1)
+
+  -- What was the last one of so many still is.
+  still_last : (slot to last : ℕ) → to ≤ length links → IsLast slots slot links to last → IsLast slots slot longer to last
+  still_last slot to last short it =
+      (it.0, (λ i link from less at. it.1 i link from less (was i link (omega only (less, short)) at)),
+        λ i link e at. it.2 i link e (was i link (omega only (e, it.0, short)) at))
+    where
+      was : (i : ℕ) (link : ℕ × ℕ) → i < length links → get_elem? longer i ≡ some link → get_elem? links i ≡ some link
+      was i link less at =
+          elim (or_last links (hash, head) i link at) [
+            | inl it ↦ it.1
+            | inr it ↦ absurd (omega only (less, it.0))
+          ]
+
+  one_longer : length longer ≡ length links + 1
+  one_longer = length-append links [ (hash, head) ]
+
+  leads : get_elem? heads its_slot ≡ some head → Lead slots heads links → Lead slots changed longer
+  leads at before = (heads_lead, links_lead)
+    where
+      heads_lead : (slot first : ℕ) → get_elem? changed slot ≡ some first → IsLast slots slot longer (length longer) first
+      heads_lead slot first there =
+          elim (at_set heads its_slot slot (length links + 1) there) [
+            | inl (same, is) ↦
+                (omega only (is, one_longer),
+                  (λ i link from less _. absurd (omega only (from, less, is, one_longer))),
+                  λ i link e at_link.
+                    elim (or_last links (hash, head) i link at_link) [
+                      | inl it ↦ absurd (omega only (it.0, e, is))
+                      | inr it ↦ ap (λ (link : ℕ × ℕ). slot_in link.0 slots) it.1 ∙ sym same
+                    ])
+            | inr (differs, was) ↦
+                let old = before.0 slot first was in
+                let still = still_last slot (length links) first omega old in
+                (omega only (old.0, one_longer),
+                  (λ i link from less at_link.
+                    elim (or_last links (hash, head) i link at_link) [
+                      | inl it ↦ still.1 i link from it.0 at_link
+                      | inr it ↦ λ is. differs (sym is ∙ ap (λ (link : ℕ × ℕ). slot_in link.0 slots) it.1)
+                    ]),
+                  still.2)
+          ]
+
+      links_lead : (i : ℕ) (link : ℕ × ℕ)
+          → get_elem? longer i ≡ some link
+          → IsLast slots (slot_in link.0 slots) longer i link.1
+      links_lead i link there =
+          elim (or_last links (hash, head) i link there) [
+            | inl it ↦ still_last (slot_in link.0 slots) i link.1 (omega only it.0) (before.1 i link it.1)
+            | inr it ↦
+                subst (λ (link : ℕ × ℕ). IsLast slots (slot_in link.0 slots) longer i link.1) (sym it.1)
+                  (subst (λ i. IsLast slots its_slot longer i head) (sym it.0)
+                    (still_last its_slot (length links) head omega (before.0 its_slot head at)))
+          ]
+
+  -- A group goes to the head of its slot, and leads to the one that was there.
+  pub linked : get_elem? heads its_slot ≡ some head → AreLinked heads links → AreLinked changed longer
+  linked at (some_slots, before) =
+      let count : length changed ≡ slots = length-set heads its_slot (length links + 1) in
+      (omega only (some_slots, count), subst (λ slots. Lead slots changed longer) (sym count) (leads at before))
+
+pub one_more_link : (list : List Group) (place : ℕ) (old new : Group)
+    → get_elem? list place ≡ some old
+    → links_of (take (place + 1) (set list place new)) ≡ links_of (take place list) ++ [ (new.hash, new.next) ]
+one_more_link list place old new at =
+    ap links_of (written_next list place new (at_bound list place at))
+    ∙ map_append (λ (it : Group). (it.hash, it.next)) (take place list) [ new ]
