@@ -58,7 +58,9 @@ pub fn is_late(order: &[OrderKey], best: &Best<'_>, count: Option<usize>, keys: 
 }
 
 /// Puts the rows in order, and drops those that come too late.
-pub fn settle<'a>(order: &[OrderKey], best: &mut Best<'a>, count: Option<usize>) {
+pub fn settle<'a>(order: &[OrderKey], best: &mut Best<'a>, count: Option<usize>)
+    ensures length { length best.new.rows ≤ length best.old.rows }
+{
     best.rows.sort_by(|a, b| compare_row(order, &a.keys, a.first, b));
     match count {
         Some(count) => if count <= best.rows.len() {
