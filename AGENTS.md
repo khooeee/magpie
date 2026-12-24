@@ -21,4 +21,4 @@ Magpie is a column-store SQL database for ClickBench. Write the database in Ratt
 
 ## Checks
 
-Run `make check` for the proof build, unit tests and command-line tests. For SQL, engine or storage changes also run `python3 bench/check.py DATA_DIR`. Prepare the data once with `bench/fetch.sh DATA_DIR` in the main checkout's ignored `data/` folder. The full comparison exits nonzero while query 29 needs regular expressions. Every other query must match.
+Run `make test` while editing. It runs the unit and command-line tests in seconds, without proofs. Before pushing, run `make check`, which adds the proof build. For SQL, engine or storage changes also run `python3 bench/check.py DATA_DIR`. Prepare the data once with `bench/fetch.sh DATA_DIR` in the main checkout's ignored `data/` folder. The full comparison exits nonzero while query 29 needs regular expressions. Every other query must match.
