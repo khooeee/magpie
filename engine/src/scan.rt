@@ -1,0 +1,43 @@
+//! Which rows a query reads, shared out among threads.
+
+use crate::column::Table;
+use crate::expr::Expr;
+use crate::select::select;
+use std::thread::join;
+
+/// A thread takes longer to start than this many rows take to read.
+pub const FEWEST: usize = 20000;
+
+/// The rows from `from` up to `to` on which the condition is true.
+pub fn scan(filter: &Option<Expr>, table: &Table, from: usize, to: usize) -> Vec<usize>
+    requires { from ≤ to }
+    ensures { result ≡ specs.scanned filter.now table from to }
+{
+    let mut rows = Vec::with_capacity(to - from);
+    for row in from..to {
+        rows.push(row);
+    }
+    match filter {
+        Some(condition) => return select(condition, table, rows),
+        None => {}
+    }
+    rows
+}
+
+pub fn scan_split(filter: &Option<Expr>, table: &Table, from: usize, to: usize, parts: usize) -> Vec<usize>
+    requires { from ≤ to }
+    ensures { result ≡ specs.scanned filter.now table from to }
+{
+    if parts < 2 || to - from < FEWEST {
+        return scan(filter, table, from, to);
+    }
+    let middle = from + (to - from) / 2;
+    let (mut first, mut second) = join(
+        move || requires { from ≤ middle } ensures { result ≡ specs.scanned filter.now table from middle }
+        { scan_split(filter, table, from, middle, parts / 2) },
+        move || requires { middle ≤ to } ensures { result ≡ specs.scanned filter.now table middle to }
+        { scan_split(filter, table, middle, to, parts / 2) },
+    );
+    first.append(&mut second);
+    first
+}

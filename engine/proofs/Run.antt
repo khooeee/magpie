@@ -3,12 +3,79 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Run ⦃this_target : ThisTarget⦄ where
 
-from Rattle.engine.crate.needs use run-keep-returns-in-None-goal, run-page-returns-goal
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌
+from Rattle.engine.crate.needs use
+    run-finish-returns-goal, run-keep-returns-in-None-goal, run-page-returns-goal, run-run-returns-in-None-goal,
+    run-run-returns-in-Some-goal
+from Rattle.engine.specs.Aggregates use keep
+from Rattle.engine.specs.Answer use IsOrdered, grouped, limited, meets, projected, rows_up_to
 from Rattle.engine.specs.Lemmas.Lists use keep_all
-from native.List use drop_of_length-le, take_of_length-le
+from Rattle.engine.specs.Lemmas.Scanning use all_scanned
+from Rattle.engine.types use plan-Query as Query, row-Row as Row, value-Value as Value
+from Rattle.std.specs.Lemmas.Hashed use by_option
+from native.List use drop, drop-take, drop_of_length-le, take, take_of_length-le
+from std.List use List, append-nil
+from std.Logic use inl, inr
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
 
 pub run-keep-returns-in-None {𝓁} : run-keep-returns-in-None-goal {𝓁}
 run-keep-returns-in-None facts = grind (keep_all facts.args.rows)
 
 pub run-page-returns {𝓁} : run-page-returns-goal {𝓁}
 run-page-returns facts = grind (drop_of_length-le, take_of_length-le)
+
+-- A page needs only the rows up to its end.
+same_page : (limit offset : ℕ) (one other : List Row)
+    → take (limit + offset) one ≡ take (limit + offset) other
+    → take limit (drop offset one) ≡ take limit (drop offset other)
+same_page limit offset one other e =
+    let left : (limit + offset) - offset ≡ limit = omega in
+    let page = λ (rows : List Row). drop-take offset (limit + offset) rows ∙ ap (λ count. take count (drop offset rows)) left in
+    sym (page one) ∙ ap (drop offset) e ∙ page other
+
+abbrev Finishes : Query → List Row → List (List Value) → Type 0
+Finishes query rows answer =
+    (ordered : List Row)
+    × IsOrdered query.order (keep (meets query.having) rows) ordered
+    × (answer ≡ projected query ordered)
+
+pub run-finish-returns {𝓁} : run-finish-returns-goal {𝓁}
+run-finish-returns facts =
+    let query = facts.args.query.now in
+    let sorted = facts.sort_first-sorted.result in
+    let (ordered, is, first) = facts.sort_first-sorted.ensures.value in
+    let same : limited query.limit (drop query.offset sorted) ≡ limited query.limit (drop query.offset ordered) =
+      elim facts.match-limit.branch [
+        | inl way ↦
+            let limit = way.in-Some.field-0 in
+            elim (by_option way.checked_add-count.result) [
+              | inl past ↦ grind (first, way.count-is, past)
+              | inr (count, found) ↦
+                  grind (same_page limit query.offset sorted ordered, first, way.count-is, found, way.in-Some.is,
+                      way.checked_add-count.ensures.value)
+            ]
+        | inr way ↦ grind (first, way.count-is)
+      ] in
+    let order : facts.deref.result.now ≡ query.order = grind in
+    (ordered,
+      subst (λ rows. IsOrdered query.order rows ordered) grind
+        (subst (λ order. IsOrdered order facts.keep.result ordered) order is),
+      grind (facts.loop-row.invariant, append-nil facts.loop-row.answer, facts.page.ensures.value, same))
+
+pub run-run-returns-in-None {𝓁} : run-run-returns-in-None-goal {𝓁}
+run-run-returns-in-None facts =
+    let query = facts.args.query.now in
+    let table = facts.args.table in
+    let rows : facts.loop-row.rows ≡ grouped query.grouping (keep (meets query.filter) (rows_up_to table table.now.rows)) =
+      grind (facts.loop-row.invariant, append-nil facts.loop-row.rows, facts.scan_split-kept.ensures.value,
+          all_scanned query.filter table table.now.rows) in
+    subst (λ rows. Finishes query rows facts.finish.result) rows facts.finish.ensures.value
+
+pub run-run-returns-in-Some {𝓁} : run-run-returns-in-Some-goal {𝓁}
+run-run-returns-in-Some facts =
+    let query = facts.args.query.now in
+    let table = facts.args.table in
+    let rows : facts.loop-values.built ≡ grouped query.grouping (keep (meets query.filter) (rows_up_to table table.now.rows)) =
+      grind (facts.loop-values.invariant, append-nil facts.loop-values.built, facts.group_split-groups.ensures.value,
+          all_scanned query.filter table table.now.rows) in
+    subst (λ rows. Finishes query rows facts.finish-answer.result) rows facts.finish-answer.ensures.value

@@ -1,29 +1,52 @@
--- Turning a group's states into its row, an aggregate at a time.
+-- Finished groups are the rows of `GROUP BY`.
 
-from Rattle.engine.specs.Aggregates use aggregate_known
-from Rattle.engine.specs.Answer use aggregates
-from Rattle.engine.specs.Progress use AreStatesOf, IsStateOf
+from Rattle.engine.specs.Aggregates use aggregate_known, keep
+from Rattle.engine.specs.Answer use aggregates, group_row, groups_by_key, groups_with, has_key
+from Rattle.engine.specs.Lemmas.Aggregates use state_result
+from Rattle.engine.specs.Expressions use eval
+from Rattle.engine.specs.Progress use AreGathered, AreGroupsOf, AreStatesOf, finished, keys_of, known, result_of
 from Rattle.engine.types use
-    aggregate-Accumulator as Accumulator, plan-Agg as Agg, plan-AggFn as AggFn, row-Row as Row, value-Value as Value
-from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
-from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+    aggregate-Accumulator as Accumulator, expr-Expr as Expr, group-Group as Group, groups-Groups as Groups, plan-Agg as Agg,
+    plan-Grouping as Grouping, row-Row as Row, value-Value as Value
+from native.Bool use eqb
+from native.List use length
+from std.Bool use false, true
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
 
--- The values so far and those of the aggregates that are left come to the whole row.
-abbrev pub IsPartWay : List Row → List Accumulator → (values whole : List Value) → Type 0
-IsPartWay rows states values whole =
-    (left : List Agg) × AreStatesOf left rows states × (values ++ aggregates left rows ≡ whole)
+pub results : (aggs : List Agg) (rows : List Row) (states : List Accumulator)
+    → AreStatesOf aggs rows states
+    → map result_of states ≡ aggregates aggs rows
+results [] _ [] _ = refl
+results [] _ (_ ∷ _) it = absurd it
+results (_ ∷ _) _ [] it = absurd it
+results (agg ∷ aggs) rows (state ∷ states) it =
+    let values = known (map (eval agg.argument) rows) in
+    ap (◌∷ map result_of states) (state_result agg.function values state it.0)
+    ∙ ap (aggregate_known agg.function values ∷◌) (results aggs rows states it.1)
 
-pub one_more : (rows : List Row) (state : Accumulator) (rest : List Accumulator) (values whole : List Value) (value : Value)
-    → ((function : AggFn) (taken : List Value) → IsStateOf function taken state → value ≡ aggregate_known function taken)
-    → IsPartWay rows (state ∷ rest) values whole
-    → IsPartWay rows rest (values ++ [ value ]) whole
-one_more rows state rest values whole value is_result ([], it, _) = absurd it
-one_more rows state rest values whole value is_result (agg ∷ later, it, e) =
-    (later, it.1,
-      append_assoc values [ value ] (aggregates later rows)
-      ∙ ap (λ first. values ++ (first ∷ aggregates later rows)) (is_result agg.function _ it.0)
-      ∙ e)
+mod _ (grouping : Grouping) (rows : List Row) where
+  pub with_none : (keys : List Expr)
+      → eqb (length keys) 0 ≡ true
+      → groups_with keys grouping rows ≡ [ group_row grouping [] rows ]
+  with_none [] _ = refl
+  with_none (_ ∷ _) e = absurd (grind e)
 
-pub all_done : (rows : List Row) (values whole : List Value) → IsPartWay rows [] values whole → values ≡ whole
-all_done rows values whole ([], _, e) = sym (append-nil values) ∙ e
-all_done rows values whole (_ ∷ _, it, _) = absurd it
+  pub with_some : (keys : List Expr)
+      → eqb (length keys) 0 ≡ false
+      → groups_with keys grouping rows ≡ groups_by_key grouping rows
+  with_some [] e = absurd (grind e)
+  with_some (_ ∷ _) _ = refl
+
+  all_finished : (groups : List Group)
+      → AreGroupsOf grouping rows groups
+      → map finished groups ≡ map (λ key. group_row grouping key (keep (has_key grouping key) rows)) (keys_of groups)
+  all_finished [] _ = refl
+  all_finished (group ∷ rest) it =
+      ap (λ it. (group.key ++ it) ∷ map finished rest) (results grouping.aggs _ group.states it.0)
+      ∙ ap (group_row grouping group.key (keep (has_key grouping group.key) rows) ∷◌) (all_finished rest it.1)
+
+  pub gathered : (groups : Groups) → AreGathered grouping rows groups → map finished groups.list ≡ groups_by_key grouping rows
+  gathered groups it =
+      all_finished groups.list it.1
+      ∙ ap (map (λ key. group_row grouping key (keep (has_key grouping key) rows))) it.0

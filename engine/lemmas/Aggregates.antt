@@ -1,27 +1,29 @@
--- What one more value does to each aggregate.
+-- What more values do to each aggregate.
 
 from Prim.Native.Nat use ℕ, ◌+◌
-from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool, ties
-from Rattle.core.specs.Traits.Cmp use Greater, IsTotalOrder, Less, Ordering
-from Rattle.engine.specs.Aggregates use best, distinct, greater, keep, lesser, number, total
-from Rattle.engine.specs.Lemmas.Lists use among_append, distinct_append, keep_append
+from Rattle.core.specs.Lemmas.Traits.Cmp use ties
+from Rattle.core.specs.Traits.Cmp use IsEquivalence
+from Rattle.core.specs.Traits.Iterator.Counted use firsts
+from Rattle.engine.specs.Aggregates use aggregate_known, best, distinct, greater, lesser, total
+from Rattle.engine.specs.Lemmas.Distinct use among_append, among_distinct, apart, distinct_append, same_length
+from Rattle.engine.specs.Lemmas.Lists use keep_append, map_append
 use Rattle.engine.specs.Lemmas.Order as order
-from Rattle.engine.specs.Progress use IsSetOf, among, greater_yet, if_any, known, lesser_yet
-from Rattle.engine.specs.Values use compare, is_null, same
-from Rattle.engine.types use value-Value as Value
-from Rattle.std.specs.Collections.Hashed use Adds, Set
-from RattleIntegers.Integer use pos, ℤ, ◌+ℤ◌
+from Rattle.engine.specs.Progress use IsSetOf, IsStateOf, among, greater_yet, if_any, known, lesser_yet, result_of
+from Rattle.engine.specs.Values use is_null, same
+from Rattle.engine.types use aggregate-Accumulator as Accumulator, plan-AggFn as AggFn, value-Value as Value
+from Rattle.std.specs.Collections.Hashed use Adds, Set, has
+from RattleIntegers.Integer use ◌+ℤ◌
 from RattleIntegers.Proofs.Integer use integers
 from native.List use length, length-append
-from std.Bool use Bool, false, not, true
-from std.List use List, [], map, ◌++◌, ◌∷◌
-from std.Option use some
+from std.Bool use false, not, true, ◌||◌
+from std.List use List, [], append-nil, map, ◌++◌, ◌∷◌
+from std.Option use Option, none, some
 from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 
-pub known_append : {A : Type 0} (f : A → Value) (items : List A) (item : A)
-    → known (map f (items ++ [ item ])) ≡ known (map f items) ++ known [ f item ]
-known_append _ [] _ = refl
-known_append f (first ∷ rest) item = grind (known_append f rest item)
+pub known_join : {A : Type 0} (f : A → Value) (items more : List A)
+    → known (map f (items ++ more)) ≡ known (map f items) ++ known (map f more)
+known_join f items more =
+    ap known (map_append f items more) ∙ keep_append (λ value. not (is_null value)) (map f items) (map f more)
 
 pub known_one : (value : Value) → is_null value ≡ false → known [ value ] ≡ [ value ]
 known_one value e = grind e
@@ -29,9 +31,9 @@ known_one value e = grind e
 pub known_none : (value : Value) → is_null value ≡ true → known [ value ] ≡ []
 known_none value e = grind e
 
-pub total_append : (values : List Value) (value : Value) → total (values ++ [ value ]) ≡ total values +ℤ number value
-total_append [] value = grind integers
-total_append (first ∷ rest) value = grind (integers, total_append rest value)
+pub total_join : (values more : List Value) → total (values ++ more) ≡ total values +ℤ total more
+total_join [] more = grind integers
+total_join (first ∷ rest) more = grind (integers, total_join rest more)
 
 lesser_assoc : (a b c : Value) → lesser a (lesser b c) ≡ lesser (lesser a b) c
 lesser_assoc a b c =
@@ -47,25 +49,32 @@ greater_assoc a b c =
       (laws.antisymm a b, laws.antisymm b c, laws.antisymm a c, laws.trans a b c, laws.trans b a c, laws.trans a c b,
         laws.trans c a b, laws.congr a b c, laws.congr b a c, laws.congr b c a, laws.congr c b a, laws.congr a c b, laws.congr c a b)
 
-best_append : (better : Value → Value → Value)
-    → ((a b c : Value) → better a (better b c) ≡ better (better a b) c)
-    → (first : Value) (rest : List Value) (value : Value)
-    → best better ((first ∷ rest) ++ [ value ]) ≡ better (best better (first ∷ rest)) value
-best_append _ _ _ [] _ = refl
-best_append better assoc first (next ∷ rest) value =
-    ap (better first) (best_append better assoc next rest value) ∙ assoc first (best better (next ∷ rest)) value
+mod _ (better : Value → Value → Value) (assoc : (a b c : Value) → better a (better b c) ≡ better (better a b) c) where
+  best_join : (first : Value) (rest : List Value) (next : Value) (more : List Value)
+      → best better ((first ∷ rest) ++ (next ∷ more)) ≡ better (best better (first ∷ rest)) (best better (next ∷ more))
+  best_join _ [] _ _ = refl
+  best_join first (second ∷ rest) next more =
+      ap (better first) (best_join second rest next more)
+      ∙ assoc first (best better (second ∷ rest)) (best better (next ∷ more))
 
-pub least_append : (values : List Value) (value : Value)
-    → if_any (values ++ [ value ]) (best lesser (values ++ [ value ]))
-      ≡ some (lesser_yet (if_any values (best lesser values)) value)
-least_append [] _ = refl
-least_append (first ∷ rest) value = ap some (best_append lesser lesser_assoc first rest value)
+abbrev pub least : List Value → Option Value
+least values = if_any values (best lesser values)
 
-pub greatest_append : (values : List Value) (value : Value)
-    → if_any (values ++ [ value ]) (best greater (values ++ [ value ]))
-      ≡ some (greater_yet (if_any values (best greater values)) value)
-greatest_append [] _ = refl
-greatest_append (first ∷ rest) value = ap some (best_append greater greater_assoc first rest value)
+abbrev pub greatest : List Value → Option Value
+greatest values = if_any values (best greater values)
+
+pub least_join : (values more : List Value)
+    → least (values ++ more) ≡ elim (least more) [ none ↦ least values | some value ↦ some (lesser_yet (least values) value) ]
+least_join values [] = ap least (append-nil values)
+least_join [] (_ ∷ _) = refl
+least_join (first ∷ rest) (next ∷ more) = ap some (best_join lesser lesser_assoc first rest next more)
+
+pub greatest_join : (values more : List Value)
+    → greatest (values ++ more)
+      ≡ elim (greatest more) [ none ↦ greatest values | some value ↦ some (greater_yet (greatest values) value) ]
+greatest_join values [] = ap greatest (append-nil values)
+greatest_join [] (_ ∷ _) = refl
+greatest_join (first ∷ rest) (next ∷ more) = ap some (best_join greater greater_assoc first rest next more)
 
 pub set_append : {hashes : Value → ℕ → Type 0} (values : List Value) (value : Value) (old new : Set Value)
     → IsSetOf values old
@@ -77,3 +86,45 @@ set_append values value old new before step =
           length-append (distinct same values) [ value ]),
       λ other.
         grind (step.members other, before.1 other, among_append (ties order.total) other values [ value ]))
+
+among_firsts : (value : Value) (set : Set Value) → has set (same value) ≡ among same value (firsts set)
+among_firsts _ [] = refl
+among_firsts value (entry ∷ rest) = grind (among_firsts value rest)
+
+-- A set gives its values in some order, and each of them once or more.
+pub set_join : (values more : List Value) (later new : Set Value)
+    → IsSetOf more later
+    → IsSetOf (values ++ firsts later) new
+    → IsSetOf (values ++ more) new
+set_join values more later new is_later it = (it.0 ∙ count, λ value. it.1 value ∙ each value)
+  where
+    laws : IsEquivalence same
+    laws = ties order.total
+    each : (value : Value) → among same value (values ++ firsts later) ≡ among same value (values ++ more)
+    each value =
+        among_append laws value values (firsts later)
+        ∙ ap (among same value values ||◌) (sym (among_firsts value later) ∙ is_later.1 value)
+        ∙ sym (among_append laws value values more)
+    count : length (distinct same (values ++ firsts later)) ≡ length (distinct same (values ++ more))
+    count =
+        same_length laws (distinct same (values ++ firsts later)) (distinct same (values ++ more))
+          (apart laws (values ++ firsts later)) (apart laws (values ++ more))
+          λ value.
+            among_distinct laws value (values ++ firsts later) ∙ each value
+            ∙ sym (among_distinct laws value (values ++ more))
+
+-- A state gives what the aggregate comes to.
+pub state_result : (function : AggFn) (values : List Value) (state : Accumulator)
+    → IsStateOf function values state
+    → result_of state ≡ aggregate_known function values
+state_result _ [] (Accumulator.Count _) it = grind it
+state_result _ (_ ∷ _) (Accumulator.Count _) it = grind it
+state_result _ _ (Accumulator.Distinct _) it = grind it
+state_result _ [] (Accumulator.Sum _ _) it = grind it
+state_result _ (_ ∷ _) (Accumulator.Sum _ _) it = grind it
+state_result _ [] (Accumulator.Avg _ _) it = grind it
+state_result _ (_ ∷ _) (Accumulator.Avg _ _) it = grind it
+state_result _ [] (Accumulator.Min _) it = grind it
+state_result _ (_ ∷ _) (Accumulator.Min _) it = grind it
+state_result _ [] (Accumulator.Max _) it = grind it
+state_result _ (_ ∷ _) (Accumulator.Max _) it = grind it

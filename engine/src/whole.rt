@@ -1,0 +1,35 @@
+//! The whole numbers that a column may hold.
+
+pub trait Whole: Copy {
+    ghost whole: { Self → ℤ };
+
+    fn widen(self) -> i128
+        ensures { result ≡ whole self };
+}
+
+impl Whole for i16 {
+    ghost whole = { λ n. n };
+
+    #[inline]
+    fn widen(self) -> i128 {
+        self as i128
+    }
+}
+
+impl Whole for i32 {
+    ghost whole = { λ n. n };
+
+    #[inline]
+    fn widen(self) -> i128 {
+        self as i128
+    }
+}
+
+impl Whole for i64 {
+    ghost whole = { λ n. n };
+
+    #[inline]
+    fn widen(self) -> i128 {
+        self as i128
+    }
+}

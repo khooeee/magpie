@@ -1,9 +1,10 @@
 //! Reads a table's columns.
 
-use crate::bytes::{read_i16s, read_i32s, read_i64s, read_u64s};
-use crate::files::{check_name, data_file, ends_file, exists, read, read_text, table_dir};
+use crate::bytes::{read_bytes, read_items};
+use crate::files::{check_name, data_file, ends_file, exists, read_text, table_dir};
 use engine::{Column, Table};
 use sql::{ColType, Schema, parse_create_table};
+use std::lang::rust::native::thread::join;
 
 /// A table whose columns aren't read yet.
 pub struct StoredTable {
@@ -40,33 +41,45 @@ impl StoredTable {
     fn read_column(&self, i: usize) -> Result<Column, String> {
         let column = &self.schema.columns[i];
         let damaged = || format!("column '{}' in {} is damaged", column.name, self.dir);
-        let data = read(&data_file(&self.dir, i))?;
-        if column.kind == ColType::Text {
-            let offsets = read(&ends_file(&self.dir, i))?;
-            if Some(offsets.len()) != self.rows.checked_mul(8) {
-                return Err(damaged());
-            }
-            let ends = read_u64s(&offsets);
-            return if are_ends(&ends, self.rows, data.len()) { Ok(Column::Text(data, ends)) } else { Err(damaged()) };
-        }
-        if Some(data.len()) != self.rows.checked_mul(column.kind.width()) {
-            return Err(damaged());
-        }
+        let path = data_file(&self.dir, i);
         Ok(match column.kind {
-            ColType::Int16 => Column::Int16(read_i16s(&data)),
-            ColType::Int32 => Column::Int32(read_i32s(&data)),
-            ColType::Int64 => Column::Int64(read_i64s(&data)),
-            ColType::Date => Column::Date(read_i32s(&data)),
-            ColType::Timestamp => Column::Timestamp(read_i64s(&data)),
-            ColType::Text => Column::Unread,
+            ColType::Int16 => Column::Int16(read_items(&path, self.rows)?.ok_or_else(damaged)?),
+            ColType::Int32 => Column::Int32(read_items(&path, self.rows)?.ok_or_else(damaged)?),
+            ColType::Int64 => Column::Int64(read_items(&path, self.rows)?.ok_or_else(damaged)?),
+            ColType::Date => Column::Date(read_items(&path, self.rows)?.ok_or_else(damaged)?),
+            ColType::Timestamp => Column::Timestamp(read_items(&path, self.rows)?.ok_or_else(damaged)?),
+            ColType::Text => {
+                let ends = read_items(&ends_file(&self.dir, i), self.rows)?.ok_or_else(damaged)?;
+                let data = read_bytes(&path)?;
+                if !are_ends(&ends, self.rows, data.len()) {
+                    return Err(damaged());
+                }
+                Column::Text(data, ends)
+            }
         })
+    }
+
+    /// The columns with these numbers, read at the same time.
+    fn read_columns(&self, wanted: &[usize]) -> Result<Vec<Column>, String> {
+        if wanted.len() < 2 {
+            return wanted.iter().map(|i| self.read_column(*i)).collect();
+        }
+        let (first, second) = wanted.split_at(wanted.len() / 2);
+        let (first, second) = join(|| self.read_columns(first), || self.read_columns(second));
+        let mut columns = first?;
+        columns.extend(second?);
+        Ok(columns)
     }
 
     /// Reads just the columns in these slots.
     pub fn read_table(&self, slots: &[usize]) -> Result<Table, String> {
-        let mut columns = Vec::new();
-        for i in 0..self.schema.columns.len() {
-            columns.push(if slots.contains(&i) { self.read_column(i)? } else { Column::Unread });
+        let count = self.schema.columns.len();
+        let wanted: Vec<usize> = (0..count).filter(|i| slots.contains(i)).collect();
+        let mut found = self.read_columns(&wanted)?.into_iter();
+        let mut columns = Vec::with_capacity(count);
+        for i in 0..count {
+            let column = if slots.contains(&i) { found.next() } else { None };
+            columns.push(column.unwrap_or(Column::Unread));
         }
         Ok(Table { columns, rows: self.rows })
     }

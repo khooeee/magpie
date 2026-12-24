@@ -1,0 +1,69 @@
+-- However many threads share the work of `GROUP BY`, the groups are the same.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Split ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌/◌, ◌≤◌
+from Rattle.engine.crate.needs use
+    split-finish_split-returns-goal, split-group_all-returns-clause-states-goal, split-group_keys-returns-goal,
+    split-group_split-returns-goal, split-group_split-returns-then-is_empty-goal
+from Rattle.engine.specs.Lemmas.Finishing use gathered, results, with_none, with_some
+from Rattle.engine.specs.Lemmas.Lists use map_append
+from Rattle.engine.specs.Lemmas.Scanning use scanned_join
+from Rattle.engine.specs.Progress use AreGathered, AreStatesOf, finished
+from Rattle.engine.specs.Scanning use scanned, stored
+from Rattle.engine.types use row-Row as Row
+from native.List use drop, take, take-append-drop
+from std.List use [], map, ◌∷◌
+from std.Path use ap, subst, sym, ◌∙◌
+
+pub split-group_all-returns-clause-states {𝓁} : split-group_all-returns-clause-states-goal {𝓁}
+split-group_all-returns-clause-states facts =
+    let args = facts.args in
+    let grouping = args.grouping.now in
+    let middle = facts.middle.result in
+    let low : args.from ≤ middle = grind in
+    let high : middle ≤ args.to = grind in
+    let first = scanned args.filter.now args.table args.from middle in
+    let later = scanned args.filter.now args.table middle args.to in
+    subst (λ rows. AreStatesOf grouping.aggs rows facts.borrow-deref_mut-2.new)
+      (sym (map_append (Row.Stored args.table) first later)
+        ∙ ap (stored args.table) (scanned_join args.filter.now args.table args.from middle args.to low high))
+      (grind (facts.absorb_all.ensures.value grouping.aggs (stored args.table first) (stored args.table later),
+        facts.join-first.ensures.value))
+
+pub split-group_keys-returns {𝓁} : split-group_keys-returns-goal {𝓁}
+split-group_keys-returns facts =
+    let args = facts.args in
+    let grouping = args.grouping.now in
+    let middle = facts.middle.result in
+    let low : args.from ≤ middle = grind in
+    let high : middle ≤ args.to = grind in
+    let first = scanned args.filter.now args.table args.from middle in
+    let later = scanned args.filter.now args.table middle args.to in
+    subst (λ rows. AreGathered grouping rows facts.merge.result)
+      (sym (map_append (Row.Stored args.table) first later)
+        ∙ ap (stored args.table) (scanned_join args.filter.now args.table args.from middle args.to low high))
+      (facts.merge.ensures.value grouping (stored args.table first) (stored args.table later)
+        (facts.join-first.ensures.value.0).lower (facts.join-first.ensures.value.1).lower)
+
+pub split-finish_split-returns {𝓁} : split-finish_split-returns-goal {𝓁}
+split-finish_split-returns facts =
+    let groups = facts.args.groups in
+    let half = facts.len-2.result / 2 in
+    grind (map_append finished (take half groups) (drop half groups), take-append-drop half groups)
+
+pub split-group_split-returns-then-is_empty {𝓁} : split-group_split-returns-then-is_empty-goal {𝓁}
+split-group_split-returns-then-is_empty facts =
+    let grouping = facts.args.grouping.now in
+    let rows = stored facts.args.table (scanned facts.args.filter.now facts.args.table 0 facts.args.table.now.rows) in
+    let group = facts.vec!group_all.result in
+    grind (with_none grouping rows grouping.keys (grind facts.is_empty.ensures.value),
+        results grouping.aggs rows group.states facts.vec!group_all.ensures.states)
+
+pub split-group_split-returns {𝓁} : split-group_split-returns-goal {𝓁}
+split-group_split-returns facts =
+    let grouping = facts.args.grouping.now in
+    let rows = stored facts.args.table (scanned facts.args.filter.now facts.args.table 0 facts.args.table.now.rows) in
+    grind (with_some grouping rows grouping.keys (grind facts.is_empty.ensures.value),
+        gathered grouping rows facts.group_keys-list.result facts.group_keys-list.ensures.value)

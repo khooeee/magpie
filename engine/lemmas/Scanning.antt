@@ -1,0 +1,67 @@
+-- Going through rows by their numbers.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌≤◌
+from Rattle.engine.specs.Aggregates use keep
+from Rattle.engine.specs.Answer use meets, rows_up_to
+from Rattle.engine.specs.Conditions use both, is_true
+from Rattle.engine.specs.Expressions use eval, holds
+from Rattle.engine.specs.Lemmas.Lists use keep_append, keep_keep, keep_map, keep_same, map_append
+from Rattle.engine.specs.Scanning use holds_at, numbers, scanned, stored
+from Rattle.engine.types use column-Table as Table, expr-Expr as Expr, row-Row as Row, value-Value as Value
+from RattleOwnership.References use RefValue
+from native.Nat use add-zero, sub-zero
+from std.Bool use Bool, true, ◌&&◌
+from std.List use List, [], append-nil, append_assoc, map, ◌++◌, ◌∷◌
+from std.Option use Option
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+one_later : (first second : ℕ) → first + suc second ≡ suc (first + second)
+one_later _ _ = omega
+
+numbers_join : (start first second : ℕ) → numbers start (first + second) ≡ numbers start first ++ numbers (start + first) second
+numbers_join start first zero = ap (numbers start) (add-zero first) ∙ sym (append-nil (numbers start first))
+numbers_join start first (suc second) =
+    ap (numbers start) (one_later first second)
+    ∙ ap (◌++ [ start + (first + second) ]) (numbers_join start first second)
+    ∙ append_assoc (numbers start first) (numbers (start + first) second) [ start + (first + second) ]
+    ∙ ap (λ last. numbers start first ++ (numbers (start + first) second ++ [ last ])) omega
+
+pub scanned_join : (filter : Option Expr) (table : RefValue Table) (from middle to : ℕ)
+    → from ≤ middle
+    → middle ≤ to
+    → scanned filter table from middle ++ scanned filter table middle to ≡ scanned filter table from to
+scanned_join filter table from middle to low high =
+    let test : ℕ → Bool = λ row. meets filter (Row.Stored table row) in
+    let count : to - from ≡ (middle - from) + (to - middle) = omega in
+    sym
+      (ap (λ count. keep test (numbers from count)) count
+        ∙ ap (keep test) (numbers_join from (middle - from) (to - middle))
+        ∙ keep_append test (numbers from (middle - from)) (numbers (from + (middle - from)) (to - middle))
+        ∙ ap (λ start. scanned filter table from middle ++ keep test (numbers start (to - middle))) omega)
+
+rows_stored : (table : RefValue Table) (count : ℕ) → rows_up_to table count ≡ stored table (numbers 0 count)
+rows_stored _ zero = refl
+rows_stored table (suc count) =
+    ap (◌++ [ Row.Stored table count ]) (rows_stored table count)
+    ∙ ap (λ last. stored table (numbers 0 count) ++ [ Row.Stored table last ]) omega
+    ∙ sym (map_append (Row.Stored table) (numbers 0 count) [ 0 + count ])
+
+-- The rows that a query reads.
+pub all_scanned : (filter : Option Expr) (table : RefValue Table) (count : ℕ)
+    → stored table (scanned filter table 0 count) ≡ keep (meets filter) (rows_up_to table count)
+all_scanned filter table count =
+    ap (λ count. stored table (keep (λ row. meets filter (Row.Stored table row)) (numbers 0 count))) (sub-zero count)
+    ∙ sym (ap (keep (meets filter)) (rows_stored table count) ∙ keep_map (meets filter) (Row.Stored table) (numbers 0 count))
+
+holds_both : (a b : Expr) (row : Row) → holds (Expr.And a b) row ≡ (holds a row && holds b row)
+holds_both a b row = both_true (eval a row) (eval b row)
+  where
+    both_true : (x y : Value)
+        → is_true (both x y) ≡ (is_true x && is_true y)
+    both_true x y = grind_qf
+
+pub kept_by_both : (a b : Expr) (table : RefValue Table) (rows : List ℕ)
+    → keep (holds_at b table) (keep (holds_at a table) rows) ≡ keep (holds_at (Expr.And a b) table) rows
+kept_by_both a b table rows =
+    keep_keep (holds_at b table) (holds_at a table) rows
+    ∙ keep_same _ (holds_at (Expr.And a b) table) (λ row. sym (holds_both a b (Row.Stored table row))) rows

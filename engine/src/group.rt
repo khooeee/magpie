@@ -1,22 +1,23 @@
-//! `GROUP BY`, in one pass over the rows.
+//! One group of `GROUP BY`: its key, and the state of each aggregate.
 
 use crate::aggregate::Accumulator;
-use crate::eval::{eval, eval_all};
-use crate::plan::{Agg, Grouping};
+use crate::column::Table;
+use crate::eval::value_of;
+use crate::plan::Agg;
 use crate::row::Row;
+use crate::sum::add_rows;
 use crate::value::Value;
-use std::collections::HashMap;
-
-ghost { from std.List use map };
-ghost { from std.Option use some };
 
 #[derive(Drop)]
-struct Group<'a> {
-    key: Vec<Value<'a>>,
-    states: Vec<Accumulator<'a>>,
+pub struct Group<'a> {
+    /// The hash of the key.
+    pub hash: u64,
+    pub key: Vec<Value<'a>>,
+    pub states: Vec<Accumulator<'a>>,
 }
 
-fn new_group<'a>(key: Vec<Value<'a>>, aggs: &[Agg]) -> Group<'a>
+pub fn new_group<'a>(hash: u64, key: Vec<Value<'a>>, aggs: &[Agg]) -> Group<'a>
+    ensures hash { result.hash ≡ hash }
     ensures key { result.key ≡ key }
     ensures states { specs.AreStatesOf aggs.now [] result.states }
 {
@@ -24,11 +25,11 @@ fn new_group<'a>(key: Vec<Value<'a>>, aggs: &[Agg]) -> Group<'a>
     for agg in aggs {
         states.push(Accumulator::new(agg.function));
     }
-    Group { key, states }
+    Group { hash, key, states }
 }
 
-/// Feeds a row to every aggregate of its group.
-fn add_row<'a>(aggs: &'a [Agg], states: &mut [Accumulator<'a>], row: Row<'a, '_>)
+/// Feeds a row to every aggregate.
+pub fn add_row<'a>(aggs: &'a [Agg], states: &mut [Accumulator<'a>], row: Row<'a, '_>)
     ensures {
         (rows : List types.row-Row)
         → specs.AreStatesOf aggs.now rows states.old
@@ -37,97 +38,56 @@ fn add_row<'a>(aggs: &'a [Agg], states: &mut [Accumulator<'a>], row: Row<'a, '_>
 {
     match (aggs.split_first(), states.split_first_mut()) {
         (Some((agg, later_aggs)), Some((state, later_states))) => {
-            state.add(eval(&agg.argument, row));
+            state.add(value_of(&agg.argument, row));
             add_row(later_aggs, later_states, row);
         }
         _ => {}
     }
 }
 
-/// Where the group with this key is, which is a new one if there was none.
-fn place_for<'a>(
-    grouping: &'a Grouping,
-    groups: &mut Vec<Group<'a>>,
-    places: &mut HashMap<Vec<Value<'a>>, usize>,
-    key: Vec<Value<'a>>,
-) -> usize
+/// Feeds many rows to every aggregate, an aggregate at a time.
+pub fn add_all<'a>(aggs: &'a [Agg], states: &mut [Accumulator<'a>], table: &'a Table, rows: &[usize])
     ensures {
-        (rows : List types.row-Row)
-        → specs.AreGathered grouping.now rows groups.old places.old
-        → specs.HasRoomFor grouping.now rows key groups.new places.new result
+        (before : List types.row-Row)
+        → specs.AreStatesOf aggs.now before states.old
+        → specs.AreStatesOf aggs.now (before ++ specs.stored table rows.now) states.new
     }
 {
-    match places.get(&key) {
-        Some(place) => return *place,
-        None => {}
+    match (aggs.split_first(), states.split_first_mut()) {
+        (Some((agg, later_aggs)), Some((state, later_states))) => {
+            add_rows(agg, state, table, rows);
+            add_all(later_aggs, later_states, table, rows);
+        }
+        _ => {}
     }
-    let place = groups.len();
-    places.insert(key.clone(), place);
-    groups.push(new_group(key, &grouping.aggs));
-    place
 }
 
-/// Feeds a row to the group that has its key.
-fn feed<'a>(grouping: &'a Grouping, groups: &mut [Group<'a>], place: usize, row: Row<'a, '_>)
-    ensures keys { specs.keys_of groups.new ≡ specs.keys_of groups.old }
-    ensures groups {
-        (rows : List types.row-Row)
-        → specs.AreGroupsOf grouping.now rows groups.old
-        → specs.AreApart (specs.keys_of groups.old)
-        → specs.place_of (specs.eval_all grouping.now.keys row) (specs.keys_of groups.old) ≡ some place
-        → specs.AreGroupsOf grouping.now (rows ++ [ row ]) groups.new
+/// Takes in the states that some later rows give.
+pub fn absorb_all<'a>(states: &mut [Accumulator<'a>], later: &[Accumulator<'a>])
+    ensures {
+        (aggs : List types.plan-Agg) (rows more : List types.row-Row)
+        → specs.AreStatesOf aggs rows states.old
+        → specs.AreStatesOf aggs more later.now
+        → specs.AreStatesOf aggs (rows ++ more) states.new
     }
 {
-    let group = match groups.get_mut(place) {
-        Some(group) => group,
-        None => return,
-    };
-    add_row(&grouping.aggs, &mut group.states, row);
-}
-
-/// The groups, in the order in which their keys first appear.
-fn gather<'a>(grouping: &'a Grouping, rows: &[Row<'a, '_>]) -> Vec<Group<'a>>
-    ensures keys { specs.keys_of result ≡ specs.distinct specs.same_key (map (specs.eval_all grouping.now.keys) rows.now) }
-    ensures groups { specs.AreGroupsOf grouping.now rows.now result }
-{
-    let mut groups: Vec<Group<'a>> = Vec::new();
-    let mut places: HashMap<Vec<Value<'a>>, usize> = HashMap::new();
-    for row in rows {
-        let place = place_for(grouping, &mut groups, &mut places, eval_all(&grouping.keys, *row));
-        feed(grouping, &mut groups, place, *row);
+    match (states.split_first_mut(), later.split_first()) {
+        (Some((state, others)), Some((first, rest))) => {
+            state.absorb(first);
+            absorb_all(others, rest);
+        }
+        _ => {}
     }
-    groups
 }
 
 /// The key and then the aggregates.
-fn finish(group: Group<'_>) -> Vec<Value<'_>>
-    ensures {
-        (aggs : List types.plan-Agg) (rows : List types.row-Row)
-        → specs.AreStatesOf aggs rows group.states
-        → result ≡ group.key ++ specs.aggregates aggs rows
-    }
+pub fn finish(group: Group<'_>) -> Vec<Value<'_>>
+    ensures { result ≡ specs.finished group }
 {
-    let Group { key, states } = group;
+    let Group { hash: _, key, states } = group;
     let mut values = key;
     for state in &states {
         values.push(state.result());
     }
     values
-}
-
-pub fn group<'a>(grouping: &'a Grouping, rows: &[Row<'a, '_>]) -> Vec<Vec<Value<'a>>>
-    ensures { result ≡ specs.groups grouping.now rows.now }
-{
-    if grouping.keys.is_empty() {
-        let mut only = new_group(Vec::new(), &grouping.aggs);
-        for row in rows {
-            add_row(&grouping.aggs, &mut only.states, *row);
-        }
-        return vec![finish(only)];
-    }
-    let mut results = Vec::new();
-    for group in gather(grouping, rows) {
-        results.push(finish(group));
-    }
-    results
 }

@@ -20,11 +20,20 @@ pub enum Accumulator<'a> {
     Max(Option<Value<'a>>),
 }
 
-fn one_more(count: u64) -> u64
+pub fn one_more(count: u64) -> u64
     ensures { result ≡ count + 1 }
 {
     match count.checked_add(1) {
         Some(more) => more,
+        None => panic!("a count needs more than 64 bits"),
+    }
+}
+
+fn plus_count(count: u64, more: u64) -> u64
+    ensures { result ≡ count + more }
+{
+    match count.checked_add(more) {
+        Some(sum) => sum,
         None => panic!("a count needs more than 64 bits"),
     }
 }
@@ -73,6 +82,20 @@ fn remember<'a>(seen: &mut HashSet<Value<'a>>, value: Value<'a>)
     seen.insert(value);
 }
 
+/// Adds all that another set has.
+fn remember_all<'a>(seen: &mut HashSet<Value<'a>>, more: &HashSet<Value<'a>>)
+    ensures {
+        (values later : List types.value-Value)
+        → specs.IsSetOf values seen.old
+        → specs.IsSetOf later more.now
+        → specs.IsSetOf (values ++ later) seen.new
+    }
+{
+    for value in more {
+        seen.insert(*value);
+    }
+}
+
 impl<'a> Accumulator<'a> {
     pub fn new(function: AggFn) -> Accumulator<'a>
         ensures { specs.IsStateOf function [] result }
@@ -114,12 +137,34 @@ impl<'a> Accumulator<'a> {
         }
     }
 
-    pub fn result(&self) -> Value<'a>
+    /// Takes in all that another state of the same aggregate has, from later values.
+    pub fn absorb(&mut self, later: &Accumulator<'a>)
         ensures {
-            (function : types.plan-AggFn) (values : List types.value-Value)
-            → specs.IsStateOf function values self.now
-            → result ≡ specs.aggregate_known function values
+            (function : types.plan-AggFn) (values more : List types.value-Value)
+            → specs.IsStateOf function values self.old
+            → specs.IsStateOf function more later.now
+            → specs.IsStateOf function (values ++ more) self.new
         }
+    {
+        match (self, later) {
+            (Accumulator::Count(count), Accumulator::Count(more)) => *count = plus_count(*count, *more),
+            (Accumulator::Distinct(seen), Accumulator::Distinct(more)) => remember_all(seen, more),
+            (Accumulator::Sum(count, total), Accumulator::Sum(more, rest)) => {
+                *count = plus_count(*count, *more);
+                *total = plus(*total, *rest);
+            }
+            (Accumulator::Avg(count, total), Accumulator::Avg(more, rest)) => {
+                *count = plus_count(*count, *more);
+                *total = plus(*total, *rest);
+            }
+            (Accumulator::Min(best), Accumulator::Min(Some(value))) => *best = Some(lesser(*best, *value)),
+            (Accumulator::Max(best), Accumulator::Max(Some(value))) => *best = Some(greater(*best, *value)),
+            _ => {}
+        }
+    }
+
+    pub fn result(&self) -> Value<'a>
+        ensures { result ≡ specs.result_of self.now }
     {
         match self {
             Accumulator::Count(count) => Value::Int(*count as i128),

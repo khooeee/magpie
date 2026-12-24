@@ -2,9 +2,15 @@
 
 pub mod Order
 pub mod Lists
+pub mod Distinct
 pub mod Aggregates
 pub mod Groups
 pub mod Feeding
+pub mod Indexing
 pub mod Gathering
+pub mod Merging
 pub mod Finishing
+pub mod Scanning
+pub mod Columns
+pub mod Inserting
 pub mod Sorting

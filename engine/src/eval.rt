@@ -5,7 +5,7 @@ use crate::compare::compare;
 use crate::expr::{ArithOp, Expr, Func, Literal};
 use crate::fraction::{combine, minus, plus, times};
 use crate::like::matches;
-use crate::logic::{both, either, negate, test};
+use crate::logic::{both, either, negate, passes, test};
 use crate::row::Row;
 use crate::value::Value;
 use std::cmp::Ordering;
@@ -73,7 +73,7 @@ pub fn eval<'a>(expr: &'a Expr, row: Row<'a, '_>) -> Value<'a>
     match expr {
         Expr::Slot(slot) => row.slot(*slot),
         Expr::Constant(literal) => constant(literal),
-        Expr::Compare(op, a, b) => test(*op, eval(a, row), eval(b, row)),
+        Expr::Compare(op, a, b) => test(*op, value_of(a, row), value_of(b, row)),
         Expr::And(a, b) => match eval(a, row) {
             Value::Bool(false) => Value::Bool(false),
             first => both(first, eval(b, row)),
@@ -83,8 +83,8 @@ pub fn eval<'a>(expr: &'a Expr, row: Row<'a, '_>) -> Value<'a>
             first => either(first, eval(b, row)),
         },
         Expr::Not(a) => negate(eval(a, row)),
-        Expr::Arith(op, a, b) => arith(*op, eval(a, row), eval(b, row)),
-        Expr::Like(a, pattern) => match eval(a, row) {
+        Expr::Arith(op, a, b) => arith(*op, value_of(a, row), value_of(b, row)),
+        Expr::Like(a, pattern) => match value_of(a, row) {
             Value::Text(text) => Value::Bool(matches(pattern, text)),
             _ => Value::Null,
         },
@@ -92,7 +92,7 @@ pub fn eval<'a>(expr: &'a Expr, row: Row<'a, '_>) -> Value<'a>
             Value::Null => Value::Null,
             value => Value::Bool(is_among(value, options)),
         },
-        Expr::Call(function, a) => call(*function, eval(a, row)),
+        Expr::Call(function, a) => call(*function, value_of(a, row)),
         Expr::Choose(condition, yes, no) => {
             if holds(condition, row) { eval(yes, row) } else { eval(no, row) }
         }
@@ -103,9 +103,28 @@ pub fn eval<'a>(expr: &'a Expr, row: Row<'a, '_>) -> Value<'a>
 pub fn holds<'a>(condition: &'a Expr, row: Row<'a, '_>) -> bool
     ensures { result ≡ specs.holds condition.now row }
 {
-    match eval(condition, row) {
-        Value::Bool(b) => b,
-        _ => false,
+    match condition {
+        Expr::And(a, b) => holds(a, row) && holds(b, row),
+        Expr::Compare(op, a, b) => {
+            let (x, y) = (value_of(a, row), value_of(b, row));
+            !x.is_null() && !y.is_null() && passes(*op, compare(x, y))
+        }
+        _ => match eval(condition, row) {
+            Value::Bool(b) => b,
+            _ => false,
+        },
+    }
+}
+
+/// `eval`, without a call for a column or a constant.
+#[inline]
+pub fn value_of<'a>(expr: &'a Expr, row: Row<'a, '_>) -> Value<'a>
+    ensures { result ≡ specs.eval expr.now row }
+{
+    match expr {
+        Expr::Slot(slot) => row.slot(*slot),
+        Expr::Constant(literal) => constant(literal),
+        _ => eval(expr, row),
     }
 }
 
@@ -115,7 +134,7 @@ pub fn eval_all<'a>(exprs: &'a [Expr], row: Row<'a, '_>) -> Vec<Value<'a>>
 {
     let mut values = Vec::with_capacity(exprs.len());
     for expr in exprs {
-        values.push(eval(expr, row));
+        values.push(value_of(expr, row));
     }
     values
 }

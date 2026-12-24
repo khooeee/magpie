@@ -1,16 +1,17 @@
--- A row changes only the group that has its key.
+-- More rows for a key change only the group that has it.
 
-from Prim.Native.Nat use suc, zero, ℕ, ◌<◌
+from Prim.Native.Nat use suc, zero, ℕ
 from Rattle.engine.specs.Aggregates use keep
 from Rattle.engine.specs.Answer use has_key, same_key
 from Rattle.engine.specs.Expressions use eval_all
-from Rattle.engine.specs.Lemmas.Groups use key_laws, place_same
+from Rattle.engine.specs.Lemmas.Distinct use among_same
+from Rattle.engine.specs.Lemmas.Groups use key_laws
 from Rattle.engine.specs.Lemmas.Lists use keep_append
-from Rattle.engine.specs.Progress use AreApart, AreGroupsOf, AreStatesOf, among, keys_of, place_of
+from Rattle.engine.specs.Progress use AreApart, AreStatesOf, HaveTaken, among, hashes_of, keys_of, place_of
 from Rattle.engine.types use
     group-Group as Group, plan-Agg as Agg, plan-Grouping as Grouping, row-Row as Row, value-Value as Value
 from Rattle.std.specs.Lemmas.Hashed use by_option
-from native.List use get_elem?, length, set
+from native.List use get_elem?, set
 from std.Bool use false, true
 from std.List use List, [], append-nil, ◌++◌, ◌∷◌
 from std.Logic use inl, inr
@@ -25,34 +26,15 @@ keys_kept [] _ _ _ _ _ = refl
 keys_kept (first ∷ rest) zero old new at same = grind (at, same)
 keys_kept (first ∷ rest) (suc i) old new at same = ap (first.key ∷◌) (keys_kept rest i old new at same)
 
-mod _ (grouping : Grouping) (rows : List Row) (row : Row) where
-  abbrev key : List Value
-  key = eval_all grouping.keys row
+pub hashes_kept : (groups : List Group) (place : ℕ) (old new : Group)
+    → get_elem? groups place ≡ some old
+    → new.hash ≡ old.hash
+    → hashes_of (set groups place new) ≡ hashes_of groups
+hashes_kept [] _ _ _ _ _ = refl
+hashes_kept (first ∷ rest) zero old new at same = grind (at, same)
+hashes_kept (first ∷ rest) (suc i) old new at same = ap (first.hash ∷◌) (hashes_kept rest i old new at same)
 
-  abbrev of_group : List Row → Group → Type 0
-  of_group taken group = AreStatesOf grouping.aggs (keep (has_key grouping group.key) taken) group.states
-
-  passed_by : (group : Group) → same_key key group.key ≡ false → of_group rows group → of_group (rows ++ [ row ]) group
-  passed_by group differs =
-      subst (λ taken. AreStatesOf grouping.aggs taken group.states)
-        (sym (keep_append (has_key grouping group.key) rows [ row ] ∙ grind (differs, key_laws.symm key group.key, append-nil)))
-
-  all_passed_by : (groups : List Group)
-      → among same_key key (keys_of groups) ≡ false
-      → AreGroupsOf grouping rows groups
-      → AreGroupsOf grouping (rows ++ [ row ]) groups
-  all_passed_by [] _ _ = tt
-  all_passed_by (group ∷ rest) none it =
-      (passed_by group (grind none) it.0, all_passed_by rest (grind none) it.1)
-
-  among_same : (one : List Value) (keys : List (List Value))
-      → same_key key one ≡ true
-      → among same_key one keys ≡ false
-      → among same_key key keys ≡ false
-  among_same _ [] _ _ = refl
-  among_same one (first ∷ rest) same none =
-      grind (none, key_laws.congr key one first same, among_same one rest same)
-
+mod _ (key : List Value) where
   at_first : (one : List Value) (keys : List (List Value))
       → place_of key (one ∷ keys) ≡ some 0
       → same_key key one ≡ true
@@ -71,43 +53,63 @@ mod _ (grouping : Grouping) (rows : List Row) (row : Row) where
         | inr (j, found) ↦ (grind (e, found), grind (e, found))
       ]
 
-  mod _ (old new : Group)
-      (same : new.key ≡ old.key)
-      (step : (taken : List Row)
-        → AreStatesOf grouping.aggs taken old.states
-        → AreStatesOf grouping.aggs (taken ++ [ row ]) new.states) where
-    taken_in : same_key key old.key ≡ true → of_group rows old → of_group (rows ++ [ row ]) new
-    taken_in found it =
-        subst (λ taken. AreStatesOf grouping.aggs taken new.states)
-          (sym
-            (ap (λ it. keep (has_key grouping it) (rows ++ [ row ])) same
-              ∙ keep_append (has_key grouping old.key) rows [ row ]
-              ∙ grind (found, key_laws.symm key old.key)))
-          (step (keep (has_key grouping old.key) rows) it)
+  mod _ (aggs : List Agg) (rows_for later : List Value → List Row) (more : List Row)
+      (its_own : (one : List Value) → same_key key one ≡ true → later one ≡ rows_for one ++ more)
+      (others : (one : List Value) → same_key key one ≡ false → later one ≡ rows_for one) where
+    passed_by : (group : Group)
+        → same_key key group.key ≡ false
+        → AreStatesOf aggs (rows_for group.key) group.states
+        → AreStatesOf aggs (later group.key) group.states
+    passed_by group differs =
+        subst (λ taken. AreStatesOf aggs taken group.states) (sym (others group.key differs))
 
-    pub fed : (groups : List Group) (place : ℕ)
-        → get_elem? groups place ≡ some old
-        → AreApart (keys_of groups)
-        → place_of key (keys_of groups) ≡ some place
-        → AreGroupsOf grouping rows groups
-        → AreGroupsOf grouping (rows ++ [ row ]) (set groups place new)
-    fed [] _ at _ _ _ = absurd (grind at)
-    fed (first ∷ rest) zero at apart place it =
-        let is : first ≡ old = grind at in
-        let found = at_first first.key (keys_of rest) place in
-        (taken_in (subst (λ group. same_key key group.key ≡ true) is found) (subst (of_group rows) is it.0),
-          all_passed_by rest (among_same first.key (keys_of rest) found apart.0) it.1)
-    fed (first ∷ rest) (suc i) at apart place it =
-        let later = at_later first.key (keys_of rest) i place in
-        (passed_by first later.0 it.0, fed rest i at apart.1 later.1 it.1)
+    pub all_passed_by : (groups : List Group)
+        → among same_key key (keys_of groups) ≡ false
+        → HaveTaken aggs rows_for groups
+        → HaveTaken aggs later groups
+    all_passed_by [] _ _ = tt
+    all_passed_by (group ∷ rest) none it = (passed_by group (grind none) it.0, all_passed_by rest (grind none) it.1)
 
-pub place_in : (key : List Value) (groups : List Group) (place : ℕ)
-    → place_of key (keys_of groups) ≡ some place
-    → place < length groups
-place_in _ [] _ e = absurd (grind e)
-place_in key (first ∷ rest) zero _ = grind
-place_in key (first ∷ rest) (suc i) e =
-    elim (by_option (place_of key (keys_of rest))) [
-      | inl none ↦ absurd (grind (e, none))
-      | inr (j, found) ↦ grind (e, found, place_in key rest j found)
-    ]
+    mod _ (old new : Group)
+        (same : new.key ≡ old.key)
+        (step : (taken : List Row)
+          → AreStatesOf aggs taken old.states
+          → AreStatesOf aggs (taken ++ more) new.states) where
+      taken_in : same_key key old.key ≡ true
+          → AreStatesOf aggs (rows_for old.key) old.states
+          → AreStatesOf aggs (later new.key) new.states
+      taken_in found it =
+          subst (λ taken. AreStatesOf aggs taken new.states) (sym (ap later same ∙ its_own old.key found))
+            (step (rows_for old.key) it)
+
+      pub fed : (groups : List Group) (place : ℕ)
+          → get_elem? groups place ≡ some old
+          → AreApart same_key (keys_of groups)
+          → place_of key (keys_of groups) ≡ some place
+          → HaveTaken aggs rows_for groups
+          → HaveTaken aggs later (set groups place new)
+      fed [] _ at _ _ _ = absurd (grind at)
+      fed (first ∷ rest) zero at apart place it =
+          let is : first ≡ old = grind at in
+          let found = at_first first.key (keys_of rest) place in
+          (taken_in (subst (λ group. same_key key group.key ≡ true) is found)
+              (subst (λ group. AreStatesOf aggs (rows_for group.key) group.states) is it.0),
+            all_passed_by rest (among_same key_laws key first.key (keys_of rest) found ∙ apart.0) it.1)
+      fed (first ∷ rest) (suc i) at apart place it =
+          let next = at_later first.key (keys_of rest) i place in
+          (passed_by first next.0 it.0, fed rest i at apart.1 next.1 it.1)
+
+-- One more row is more rows for its key.
+mod _ (grouping : Grouping) (rows : List Row) (row : Row) where
+  pub its_group : (one : List Value)
+      → same_key (eval_all grouping.keys row) one ≡ true
+      → keep (has_key grouping one) (rows ++ [ row ]) ≡ keep (has_key grouping one) rows ++ [ row ]
+  its_group one e =
+      keep_append (has_key grouping one) rows [ row ] ∙ grind (e, key_laws.symm (eval_all grouping.keys row) one)
+
+  pub other_groups : (one : List Value)
+      → same_key (eval_all grouping.keys row) one ≡ false
+      → keep (has_key grouping one) (rows ++ [ row ]) ≡ keep (has_key grouping one) rows
+  other_groups one e =
+      keep_append (has_key grouping one) rows [ row ]
+      ∙ grind (e, key_laws.symm (eval_all grouping.keys row) one, append-nil (keep (has_key grouping one) rows))

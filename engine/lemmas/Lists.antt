@@ -1,12 +1,12 @@
--- Lists that grow at the end, as the engine takes in rows.
+-- Keeping some items of a list.
 
-from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
-from Rattle.core.specs.Traits.Cmp use IsEquivalence
-from Rattle.engine.specs.Aggregates use distinct, keep
-from Rattle.engine.specs.Progress use among
-from std.Bool use Bool, cond, false, not, true, ◌||◌
-from std.List use List, [], append-nil, ◌++◌, ◌∷◌
-from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from Prim.Native.Nat use suc, zero, ℕ
+from Rattle.engine.specs.Aggregates use keep
+from native.List use get_elem?
+from std.Bool use Bool, true, ◌&&◌
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Option use some
+from std.Path use ap, refl, ◌≡◌
 
 mod _ {A : Type 0} where
   pub keep_append : (test : A → Bool) (xs ys : List A) → keep test (xs ++ ys) ≡ keep test xs ++ keep test ys
@@ -21,31 +21,20 @@ mod _ {A : Type 0} where
   keep_all [] = refl
   keep_all (x ∷ rest) = ap (x ∷◌) (keep_all rest)
 
-mod _ {A : Type 0} {equal : A → A → Bool} (laws : IsEquivalence equal) where
-  pub among_append : (x : A) (ys zs : List A)
-      → among equal x (ys ++ zs) ≡ (among equal x ys || among equal x zs)
-  among_append _ [] _ = refl
-  among_append x (y ∷ rest) zs = grind (among_append x rest zs)
+  pub keep_keep : (one other : A → Bool) (xs : List A) → keep one (keep other xs) ≡ keep (λ x. other x && one x) xs
+  keep_keep _ _ [] = refl
+  keep_keep one other (x ∷ rest) = grind (keep_keep one other rest)
 
-  -- Taking out what equals `y` doesn't matter to what doesn't equal `y`.
-  among_keep : (x y : A) (zs : List A)
-      → equal x y ≡ false
-      → among equal x (keep (λ other. not (equal y other)) zs) ≡ among equal x zs
-  among_keep _ _ [] _ = refl
-  among_keep x y (z ∷ rest) differ =
-      grind (among_keep x y rest differ, differ, laws.congr y z x, laws.symm x y, laws.symm x z)
+mod _ {A B : Type 0} where
+  pub map_append : (f : A → B) (xs ys : List A) → map f (xs ++ ys) ≡ map f xs ++ map f ys
+  map_append _ [] _ = refl
+  map_append f (x ∷ rest) ys = ap (f x ∷◌) (map_append f rest ys)
 
-  pub among_distinct : (x : A) (ys : List A) → among equal x (distinct equal ys) ≡ among equal x ys
-  among_distinct _ [] = refl
-  among_distinct x (y ∷ rest) =
-      by_bool (equal x y) (λ e. grind e)
-        λ e. grind (e, among_keep x y (distinct equal rest) e, among_distinct x rest)
+  pub at_map : (f : A → B) (xs : List A) (i : ℕ) (x : A) → get_elem? xs i ≡ some x → get_elem? (map f xs) i ≡ some (f x)
+  at_map _ [] _ _ e = absurd (grind e)
+  at_map f (first ∷ rest) zero x e = grind e
+  at_map f (first ∷ rest) (suc i) x e = at_map f rest i x e
 
-  pub distinct_append : (xs : List A) (x : A)
-      → distinct equal (xs ++ [ x ]) ≡ cond (among equal x xs) (distinct equal xs) (distinct equal xs ++ [ x ])
-  distinct_append [] _ = refl
-  distinct_append (y ∷ rest) x =
-      grind
-        (distinct_append rest x, laws.symm x y,
-          keep_append (λ other. not (equal y other)) (distinct equal rest) [ x ],
-          append-nil (keep (λ other. not (equal y other)) (distinct equal rest)))
+  pub keep_map : (test : B → Bool) (f : A → B) (xs : List A) → keep test (map f xs) ≡ map f (keep (λ x. test (f x)) xs)
+  keep_map _ _ [] = refl
+  keep_map test f (x ∷ rest) = grind (keep_map test f rest)

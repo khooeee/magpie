@@ -1,8 +1,13 @@
 pub mod Aggregate
 pub mod Group
+pub mod Groups
+pub mod Like
 pub mod Run
 pub mod Same
+pub mod Scan
 pub mod Sort
+pub mod Split
+pub mod Sum
 
 from Rattle.core.specs.Lemmas.Auto use auto
 from native.List use get_elem?-eq-none

@@ -3,10 +3,11 @@
 use crate::column::Table;
 use crate::eval::{eval_all, holds};
 use crate::expr::Expr;
-use crate::group::group;
 use crate::plan::Query;
 use crate::row::Row;
-use crate::sort::sort;
+use crate::sort::sort_first;
+use crate::scan::scan_split;
+use crate::split::{drop_split, group_split};
 use crate::value::Value;
 
 /// The rows on which the condition is true.
@@ -45,7 +46,11 @@ fn finish<'a>(query: &'a Query, rows: Vec<Row<'a, '_>>) -> Vec<Vec<Value<'a>>>
         × (result ≡ specs.projected query.now ordered)
     }
 {
-    let sorted = sort(&query.order, keep(&query.having, rows));
+    let count = match query.limit {
+        Some(limit) => limit.checked_add(query.offset),
+        None => None,
+    };
+    let sorted = sort_first(&query.order, keep(&query.having, rows), count);
     let mut answer = Vec::new();
     for row in page(query, &sorted) {
         answer.push(eval_all(&query.project, *row));
@@ -53,23 +58,27 @@ fn finish<'a>(query: &'a Query, rows: Vec<Row<'a, '_>>) -> Vec<Vec<Value<'a>>>
     answer
 }
 
-pub fn run<'a>(query: &'a Query, table: &'a Table) -> Vec<Vec<Value<'a>>>
+pub fn run<'a>(query: &'a Query, table: &'a Table, threads: usize) -> Vec<Vec<Value<'a>>>
     ensures { specs.IsAnswer query.now table result }
 {
-    let mut rows = Vec::with_capacity(table.rows);
-    for row in 0..table.rows {
-        rows.push(Row::Stored(table, row));
-    }
-    let kept = keep(&query.filter, rows);
     match &query.grouping {
-        None => finish(query, kept),
+        None => {
+            let kept = scan_split(&query.filter, table, 0, table.rows, threads);
+            let mut rows = Vec::with_capacity(kept.len());
+            for row in kept {
+                rows.push(Row::Stored(table, row));
+            }
+            return finish(query, rows);
+        }
         Some(grouping) => {
-            let groups = group(grouping, &kept);
+            let groups = group_split(grouping, &query.filter, table, threads);
             let mut built = Vec::with_capacity(groups.len());
             for values in &groups {
                 built.push(Row::Built(values));
             }
-            finish(query, built)
+            let answer = finish(query, built);
+            drop_split(groups, threads);
+            return answer;
         }
     }
 }

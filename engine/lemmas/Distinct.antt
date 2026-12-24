@@ -1,0 +1,135 @@
+-- The distinct items of a list.
+
+from Prim.Native.Nat use suc
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
+from Rattle.core.specs.Traits.Cmp use IsEquivalence
+from Rattle.engine.specs.Aggregates use distinct, keep
+from Rattle.engine.specs.Lemmas.Lists use keep_all, keep_append, keep_keep, keep_same
+from Rattle.engine.specs.Progress use AreApart, among
+from native.List use length
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], append-nil, ◌++◌, ◌∷◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+mod _ {A : Type 0} {equal : A → A → Bool} (laws : IsEquivalence equal) where
+  abbrev unlike : A → A → Bool
+  unlike y other = not (equal y other)
+
+  -- ---- What is among them
+
+  pub among_append : (x : A) (ys zs : List A)
+      → among equal x (ys ++ zs) ≡ (among equal x ys || among equal x zs)
+  among_append _ [] _ = refl
+  among_append x (y ∷ rest) zs = grind (among_append x rest zs)
+
+  -- Taking out what equals `y` doesn't matter to what doesn't equal `y`.
+  among_keep : (x y : A) (zs : List A) → equal x y ≡ false → among equal x (keep (unlike y) zs) ≡ among equal x zs
+  among_keep _ _ [] _ = refl
+  among_keep x y (z ∷ rest) differ =
+      grind (among_keep x y rest differ, differ, laws.congr y z x, laws.symm x y, laws.symm x z)
+
+  pub among_distinct : (x : A) (ys : List A) → among equal x (distinct equal ys) ≡ among equal x ys
+  among_distinct _ [] = refl
+  among_distinct x (y ∷ rest) =
+      by_bool (equal x y) (λ e. grind e)
+        λ e. grind (e, among_keep x y (distinct equal rest) e, among_distinct x rest)
+
+  -- Items that are the same are among the same items.
+  pub among_same : (x y : A) (zs : List A) → equal x y ≡ true → among equal x zs ≡ among equal y zs
+  among_same _ _ [] _ = refl
+  among_same x y (z ∷ rest) e = grind (laws.congr x y z e, among_same x y rest e)
+
+  among_fewer : (x : A) (test : A → Bool) (ys : List A)
+      → among equal x ys ≡ false
+      → among equal x (keep test ys) ≡ false
+  among_fewer _ _ [] _ = refl
+  among_fewer x test (y ∷ rest) e = grind (e, among_fewer x test rest)
+
+  none_left : (x : A) (ys : List A) → among equal x (keep (unlike x) ys) ≡ false
+  none_left _ [] = refl
+  none_left x (y ∷ rest) = grind (none_left x rest)
+
+  -- ---- Items that are apart
+
+  apart_keep : (test : A → Bool) (xs : List A) → AreApart equal xs → AreApart equal (keep test xs)
+  apart_keep _ [] _ = tt
+  apart_keep test (x ∷ rest) it =
+      by_bool (test x)
+        (λ e. grind (e, among_fewer x test rest it.0, apart_keep test rest it.1))
+        λ e. grind (e, apart_keep test rest it.1)
+
+  pub apart : (xs : List A) → AreApart equal (distinct equal xs)
+  apart [] = tt
+  apart (x ∷ rest) =
+      (none_left x (distinct equal rest), apart_keep (unlike x) (distinct equal rest) (apart rest))
+
+  pub apart_append : (xs : List A) (x : A) → AreApart equal xs → among equal x xs ≡ false → AreApart equal (xs ++ [ x ])
+  apart_append [] _ _ _ = (refl, tt)
+  apart_append (y ∷ rest) x it lacks =
+      (grind (among_append y rest [ x ], it.0, lacks, laws.symm x y), apart_append rest x it.1 (grind lacks))
+
+  keep_unlike : (x : A) (ys : List A) → among equal x ys ≡ false → keep (unlike x) ys ≡ ys
+  keep_unlike _ [] _ = refl
+  keep_unlike x (y ∷ rest) e = grind (e, keep_unlike x rest)
+
+  distinct_apart : (xs : List A) → AreApart equal xs → distinct equal xs ≡ xs
+  distinct_apart [] _ = refl
+  distinct_apart (x ∷ rest) it =
+      ap (x ∷◌) (ap (keep (unlike x)) (distinct_apart rest it.1) ∙ keep_unlike x rest it.0)
+
+  -- ---- Distinct items of two lists
+
+  distinct_two : (xs ys : List A)
+      → distinct equal (xs ++ ys) ≡ distinct equal xs ++ keep (λ y. not (among equal y xs)) (distinct equal ys)
+  distinct_two [] ys = sym (keep_all (distinct equal ys))
+  distinct_two (x ∷ rest) ys =
+      let new = keep (λ y. not (among equal y rest)) (distinct equal ys) in
+      ap (x ∷◌)
+        (ap (keep (unlike x)) (distinct_two rest ys)
+          ∙ keep_append (unlike x) (distinct equal rest) new
+          ∙ ap (keep (unlike x) (distinct equal rest) ++◌)
+            (keep_keep (unlike x) (λ y. not (among equal y rest)) (distinct equal ys)
+              ∙ keep_same (λ y. not (among equal y rest) && unlike x y) (λ y. not (among equal y (x ∷ rest)))
+                (λ y. grind (laws.symm x y)) (distinct equal ys)))
+
+  pub distinct_join : (xs ys : List A) → distinct equal (xs ++ distinct equal ys) ≡ distinct equal (xs ++ ys)
+  distinct_join xs ys =
+      distinct_two xs (distinct equal ys)
+      ∙ ap (λ it. distinct equal xs ++ keep (λ y. not (among equal y xs)) it)
+        (distinct_apart (distinct equal ys) (apart ys))
+      ∙ sym (distinct_two xs ys)
+
+  pub distinct_append : (xs : List A) (x : A)
+      → distinct equal (xs ++ [ x ]) ≡ cond (among equal x xs) (distinct equal xs) (distinct equal xs ++ [ x ])
+  distinct_append xs x = distinct_two xs [ x ] ∙ grind (append-nil (distinct equal xs))
+
+  -- ---- Lists of the same items
+
+  without_one : (x : A) (ys : List A)
+      → AreApart equal ys
+      → among equal x ys ≡ true
+      → length ys ≡ suc (length (keep (unlike x) ys))
+  without_one _ [] _ e = absurd (grind e)
+  without_one x (y ∷ rest) it e =
+      by_bool (equal x y)
+        (λ same. grind (same, keep_unlike x rest (among_same x y rest same ∙ it.0)))
+        λ differ. grind (differ, without_one x rest it.1 (grind (e, differ)))
+
+  pub same_length : (xs ys : List A)
+      → AreApart equal xs
+      → AreApart equal ys
+      → ((x : A) → among equal x xs ≡ among equal x ys)
+      → length xs ≡ length ys
+  same_length [] [] _ _ _ = refl
+  same_length [] (y ∷ _) _ _ each = absurd (grind (each y, laws.refl y))
+  same_length (x ∷ rest) ys one other each =
+      ap suc (same_length rest (keep (unlike x) ys) one.1 (apart_keep (unlike x) ys other) others)
+      ∙ sym (without_one x ys other (grind (each x, laws.refl x)))
+    where
+      others : (z : A) → among equal z rest ≡ among equal z (keep (unlike x) ys)
+      others z =
+          by_bool (equal z x)
+            (λ same.
+              among_same z x rest same ∙ one.0
+              ∙ sym (among_same z x (keep (unlike x) ys) same ∙ none_left x ys))
+            λ differ. grind (differ, each z, among_keep z x ys differ)

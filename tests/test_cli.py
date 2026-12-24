@@ -127,6 +127,49 @@ class Queries(Database):
         self.command("query", "SELECT Page FROM visits", error="is damaged")
 
 
+class ManyRows(Database):
+    """Enough rows, groups and text that threads share the reading, the filtering and the grouping."""
+
+    def setUp(self):
+        super().setUp()
+        self.rows = [(i * 7919 % 1000003 - 500000, i * i % 45007, i % 100 - 50, f"/page/{i % 1000}/{'x' * 60}")
+                     for i in range(70000)]
+        self.load("".join("%d,%d,%d,%s\n" % row for row in self.rows).encode(),
+                  "CREATE TABLE events (Id BIGINT NOT NULL, Kind INT NOT NULL, Size SMALLINT NOT NULL, Page TEXT NOT NULL)")
+
+    def expect(self, sql, rows):
+        self.query(sql, "".join("\t".join(map(str, row)) + "\n" for row in rows))
+
+    def test_shared_work(self):
+        kept = [row for row in self.rows if row[2] > -20 and row[1] < 40000]
+        ids, kinds, sizes, pages = zip(*kept)
+        self.expect("SELECT COUNT(*), SUM(Id), SUM(Size + 3), SUM(Size - 3), SUM(Size * 2), MIN(Page), MAX(Id), "
+                    "COUNT(DISTINCT Kind) FROM events WHERE Size > -20 AND Kind < 40000",
+                    [(len(kept), sum(ids), sum(sizes) + 3 * len(kept), sum(sizes) - 3 * len(kept), sum(sizes) * 2,
+                      min(pages), max(ids), len(set(kinds)))])
+        groups = {}
+        for _, kind, size, _ in self.rows:
+            groups.setdefault(kind, []).append(size)
+        self.assertGreater(len(groups), 20000)
+        self.expect("SELECT Kind, COUNT(*), SUM(Size), MAX(Size), COUNT(DISTINCT Size) FROM events GROUP BY Kind",
+                    [(kind, len(of), sum(of), max(of), len(set(of))) for kind, of in groups.items()])
+        self.expect("SELECT Id FROM events WHERE Page LIKE '/page/77%'",
+                    [row[:1] for row in self.rows if row[3].startswith("/page/77")])
+
+    def test_ties_keep_their_order(self):
+        by_size = sorted(self.rows, key=lambda row: row[2])
+        for skip in (0, 40, 699, 69998):
+            self.expect(f"SELECT Id FROM events ORDER BY Size LIMIT 5 OFFSET {skip}",
+                        [row[:1] for row in by_size[skip:skip + 5]])
+        largest = sorted(self.rows, key=lambda row: (-row[2], row[1]))
+        self.expect("SELECT Id FROM events ORDER BY Size DESC, Kind LIMIT 100", [row[:1] for row in largest[:100]])
+
+    def test_damage(self):
+        with (self.db / "events" / "3.ends").open("r+b") as file:
+            file.write(b"\xff" * 8)
+        self.command("query", "SELECT COUNT(*) FROM events WHERE Page LIKE '%x'", error="is damaged")
+
+
 class Loads(Database):
     def test_invalid_rows(self):
         prefix = b"1,1,2024-01-01,2024-01-01 00:00:00,"

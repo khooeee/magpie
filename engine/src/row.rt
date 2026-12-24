@@ -12,6 +12,7 @@ pub enum Row<'a, 'b> {
 }
 
 impl<'a> Row<'a, '_> {
+    #[inline]
     pub fn slot(self, slot: usize) -> Value<'a>
         ensures { result ≡ specs.slot self slot }
     {

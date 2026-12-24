@@ -4,11 +4,17 @@ from RattleGenerated.Prelude use ThisTarget
 mod Aggregate ⦃this_target : ThisTarget⦄ where
 
 from Rattle.core.specs.Lemmas.Traits.Hash use default_hasher
-from Rattle.engine.crate.needs use aggregate-impl-Accumulator-a-add-returns-goal, aggregate-remember-returns-goal
+from Rattle.core.specs.Traits.Iterator.Counted use firsts
+from Rattle.engine.crate.needs use
+    aggregate-impl-Accumulator-a-absorb-returns-goal, aggregate-impl-Accumulator-a-add-returns-goal,
+    aggregate-remember-returns-goal, aggregate-remember_all-loop-value-preserved-goal,
+    aggregate-remember_all-returns-goal
 from Rattle.engine.specs.Lemmas.Aggregates use
-    greatest_append, known_none, known_one, least_append, set_append, total_append
+    greatest_join, known_none, known_one, least_join, set_append, set_join, total_join
+from Rattle.engine.specs.Progress use IsSetOf
 from native.List use length-append
-from std.List use [], append-nil, ◌∷◌
+from std.List use [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
 
 pub aggregate-remember-returns {𝓁} : aggregate-remember-returns-goal {𝓁}
 aggregate-remember-returns facts values before =
@@ -20,4 +26,30 @@ aggregate-impl-Accumulator-a-add-returns facts function values =
     let value = facts.args.value in
     grind
       (append-nil values, known_none value, known_one value, length-append values [ value ],
-        total_append values value, least_append values value, greatest_append values value)
+        total_join values [ value ], least_join values [ value ], greatest_join values [ value ])
+
+pub aggregate-impl-Accumulator-a-absorb-returns {𝓁} : aggregate-impl-Accumulator-a-absorb-returns-goal {𝓁}
+aggregate-impl-Accumulator-a-absorb-returns facts function values more =
+    grind
+      (append-nil values, length-append values more, total_join values more, least_join values more,
+        greatest_join values more)
+
+pub aggregate-remember_all-loop-value-preserved {𝓁} : aggregate-remember_all-loop-value-preserved-goal {𝓁}
+aggregate-remember_all-loop-value-preserved facts =
+    let (done, all, sets) = facts.loop-value.invariant in
+    let value = facts.in-Some.field-0.now in
+    let left : facts.loop-value.value-iterator ≡ value ∷ facts.borrow-next.new = grind in
+    (done ++ [ value ], all ∙ ap (done ++◌) left ∙ sym (append_assoc done [ value ] facts.borrow-next.new),
+      λ values before.
+        subst (λ it. IsSetOf it facts.borrow-insert.new) (append_assoc values done [ value ])
+          (set_append (values ++ done) value facts.loop-value.seen facts.borrow-insert.new (sets values before)
+            (facts.insert.ensures.value default_hasher).1))
+
+pub aggregate-remember_all-returns {𝓁} : aggregate-remember_all-returns-goal {𝓁}
+aggregate-remember_all-returns facts values later before is_later =
+    let (done, all, sets) = facts.loop-value.invariant in
+    let left : facts.loop-value.value-iterator ≡ [] = grind in
+    let whole : done ≡ firsts facts.args.more.now = sym (all ∙ ap (done ++◌) left ∙ append-nil done) in
+    set_join values later facts.args.more.now facts.args.seen.new is_later
+      (subst (IsSetOf (values ++ firsts facts.args.more.now)) (sym facts.end-seen)
+        (subst (λ it. IsSetOf (values ++ it) facts.loop-value.seen) whole (sets values before)))

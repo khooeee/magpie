@@ -18,6 +18,14 @@ pub fn prepare(db: &str, sql: &str) -> Result<Prepared, String> {
     Ok(Prepared { plan, table })
 }
 
+/// How many shares to split the work into. With two for each core, a slow core doesn't hold up the others for long.
+fn shares() -> usize {
+    match std::thread::available_parallelism() {
+        Ok(cores) => cores.get().saturating_mul(2),
+        Err(_) => 1,
+    }
+}
+
 impl Prepared {
     /// The headings of the answer's columns.
     pub fn names(&self) -> &[String] {
@@ -25,6 +33,6 @@ impl Prepared {
     }
 
     pub fn run(&self) -> Vec<Vec<Value<'_>>> {
-        run(&self.plan.query, &self.table)
+        run(&self.plan.query, &self.table, shares())
     }
 }

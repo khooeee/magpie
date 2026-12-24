@@ -1,0 +1,41 @@
+-- Sorting rows by what their keys come to.
+
+from Rattle.core.specs.Traits.Cmp use Equal, Less, Ordering, and_then
+from Rattle.engine.specs.Answer use directed
+from Rattle.engine.specs.Expressions use eval
+from Rattle.engine.specs.Values use compare
+from Rattle.engine.types use plan-OrderKey as OrderKey, row-Row as Row, value-Value as Value
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], map, ◌∷◌
+
+pub from Rattle.core.specs.Traits.Cmp use IsSorted
+
+abbrev pub first_or_null : List Value → Value
+first_or_null [] = Value.Null
+first_or_null (value ∷ _) = value
+
+abbrev pub after_first : List Value → List Value
+after_first [] = []
+after_first (_ ∷ rest) = rest
+
+-- The order of two rows by what their keys came to.
+abbrev pub by_values : List OrderKey → (a b : List Value) → Ordering
+by_values [] _ _ = Equal
+by_values (key ∷ rest) a b =
+    and_then (directed key.descending (compare (first_or_null a) (first_or_null b)))
+      (by_values rest (after_first a) (after_first b))
+
+abbrev pub values_of : List OrderKey → Row → List Value
+values_of order row = map (λ key. eval key.expr row) order
+
+abbrev pub by_pairs : List OrderKey → (a b : List Value × Row) → Ordering
+by_pairs order a b = by_values order a.0 b.0
+
+abbrev pub is_less : Ordering → Bool
+is_less Less = true
+is_less _ = false
+
+-- Puts an item after those that it doesn't sort before.
+abbrev pub insert : {A : Type 0} (cmp : A → A → Ordering) → A → List A → List A
+insert _ x [] = [ x ]
+insert cmp x (y ∷ rest) = cond (is_less (cmp x y)) (x ∷ y ∷ rest) (y ∷ insert cmp x rest)
