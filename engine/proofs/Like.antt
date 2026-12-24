@@ -1,0 +1,20 @@
+-- `LIKE` tells whether a text has a pattern.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Like ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ
+from Rattle.engine.crate.needs use like-matches-returns-in-None-goal
+from Rattle.engine.specs.Like use matches
+from Rattle.engine.types use like-Tok as Tok
+from std.Bool use true
+from std.List use List, [], ◌∷◌
+from std.Path use refl, ◌≡◌
+
+-- A final `%` lets anything follow.
+anything : (text : List ℕ) → matches [ Tok.Any ] text ≡ true
+anything [] = refl
+anything (byte ∷ rest) = grind (anything rest)
+
+pub like-matches-returns-in-None {𝓁} : like-matches-returns-in-None-goal {𝓁}
+like-matches-returns-in-None facts = grind (anything facts.args.text.now)

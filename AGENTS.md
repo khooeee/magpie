@@ -7,8 +7,10 @@ Magpie is a column-store SQL database for ClickBench. Write the database in Ratt
 - `magpie.crates` describes the command and its dependencies. `cli/src/` handles options, loading and query output.
 - `magpie/src/` prepares a query, reads its columns and formats results.
 - `sql/src/` turns SQL into a plan. Start at `parse_statement.rt` for parsing, `resolve.rt` for names and `plan.rt` for planning. `bind.rt`, `coerce.rt` and `size.rt` check types and numeric bounds.
-- `storage/src/` loads CSV records in chunks and reads and writes column files.
-- `engine/src/` runs a plan over an in-memory table. Start at `run.rt`. Expressions, aggregates, grouping and sorting each have their own module.
+- `storage/src/` loads CSV records in chunks and reads and writes column files. `bytes.rt` shares out the reading of large files among threads.
+- `engine/src/` runs a plan over an in-memory table. Start at `run.rt`. Expressions, aggregates and sorting each have their own module.
+  - Filtering: `scan.rt` shares out the rows and `select.rt` applies one condition at a time.
+  - Grouping: `split.rt` shares out the rows, `groups.rt` finds each row's group and merges the shares, and `group.rt` handles one group. `sum.rt` totals a whole column.
 - `engine/specs/Answer.antt` defines a correct answer. `engine/lemmas/` contains supporting facts. `engine/proofs/` connects them to the code.
 - `tests/src/` covers dates and exact fractions. `tests/test_cli.py` exercises the built command.
 - `bench/` downloads the ClickBench sample and compares results and timings with ClickHouse. Keep the data, queries and schema out of Git.

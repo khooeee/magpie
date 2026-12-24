@@ -1,0 +1,112 @@
+//! Shares out the work of `GROUP BY` among threads.
+
+use crate::column::Table;
+use crate::expr::Expr;
+use crate::group::{Group, absorb_all, add_all, finish, new_group};
+use crate::groups::{Groups, gather, merge};
+use crate::plan::Grouping;
+use crate::scan::{FEWEST, scan};
+use crate::value::Value;
+use std::thread::join;
+
+ghost { from std.List use map };
+
+/// All the rows as one group.
+fn group_all<'a>(
+    grouping: &'a Grouping, filter: &'a Option<Expr>, table: &'a Table, from: usize, to: usize, parts: usize,
+) -> Group<'a>
+    requires { from ≤ to }
+    ensures key { result.key ≡ [] }
+    ensures states {
+        specs.AreStatesOf grouping.now.aggs (specs.stored table (specs.scanned filter.now table from to)) result.states
+    }
+{
+    if parts < 2 || to - from < FEWEST {
+        let mut only = new_group(0, Vec::new(), &grouping.aggs);
+        add_all(&grouping.aggs, &mut only.states, table, &scan(filter, table, from, to));
+        return only;
+    }
+    let middle = from + (to - from) / 2;
+    let (mut first, second) = join(
+        move || requires { from ≤ middle }
+        ensures key { result.key ≡ [] }
+        ensures states {
+            specs.AreStatesOf grouping.now.aggs (specs.stored table (specs.scanned filter.now table from middle)) result.states
+        }
+        { group_all(grouping, filter, table, from, middle, parts / 2) },
+        move || requires { middle ≤ to }
+        ensures {
+            specs.AreStatesOf grouping.now.aggs (specs.stored table (specs.scanned filter.now table middle to)) result.states
+        }
+        { group_all(grouping, filter, table, middle, to, parts / 2) },
+    );
+    absorb_all(&mut first.states, &second.states);
+    first
+}
+
+/// A group for each distinct key.
+fn group_keys<'a>(
+    grouping: &'a Grouping, filter: &'a Option<Expr>, table: &'a Table, from: usize, to: usize, parts: usize,
+) -> Groups<'a>
+    requires { from ≤ to }
+    ensures { specs.AreGathered grouping.now (specs.stored table (specs.scanned filter.now table from to)) result }
+{
+    if parts < 2 || to - from < FEWEST {
+        return gather(grouping, table, &scan(filter, table, from, to));
+    }
+    let middle = from + (to - from) / 2;
+    let (first, second) = join(
+        move || requires { from ≤ middle }
+        ensures {
+            specs.AreGathered grouping.now (specs.stored table (specs.scanned filter.now table from middle)) result
+        }
+        { group_keys(grouping, filter, table, from, middle, parts / 2) },
+        move || requires { middle ≤ to }
+        ensures {
+            specs.AreGathered grouping.now (specs.stored table (specs.scanned filter.now table middle to)) result
+        }
+        { group_keys(grouping, filter, table, middle, to, parts / 2) },
+    );
+    merge(first, second)
+}
+
+fn finish_split<'a>(mut groups: Vec<Group<'a>>, parts: usize) -> Vec<Vec<Value<'a>>>
+    ensures { result ≡ map specs.finished groups }
+{
+    if parts < 2 || groups.len() < FEWEST {
+        let mut results = Vec::with_capacity(groups.len());
+        for group in groups {
+            results.push(finish(group));
+        }
+        return results;
+    }
+    let later = groups.split_off(groups.len() / 2);
+    let (mut first, mut second) = join(
+        move || ensures { result ≡ map specs.finished groups } { finish_split(groups, parts / 2) },
+        move || ensures { result ≡ map specs.finished later } { finish_split(later, parts / 2) },
+    );
+    first.append(&mut second);
+    first
+}
+
+/// The rows of `GROUP BY`: each group's key and then its aggregates.
+pub fn group_split<'a>(
+    grouping: &'a Grouping, filter: &'a Option<Expr>, table: &'a Table, parts: usize,
+) -> Vec<Vec<Value<'a>>>
+    ensures { result ≡ specs.groups grouping.now (specs.stored table (specs.scanned filter.now table 0 table.now.rows)) }
+{
+    if grouping.keys.is_empty() {
+        return vec![finish(group_all(grouping, filter, table, 0, table.rows, parts))];
+    }
+    let Groups { list, places: _ } = group_keys(grouping, filter, table, 0, table.rows, parts);
+    finish_split(list, parts)
+}
+
+/// Frees the rows.
+pub fn drop_split<'a>(mut rows: Vec<Vec<Value<'a>>>, parts: usize) {
+    if parts < 2 || rows.len() < FEWEST {
+        return;
+    }
+    let later = rows.split_off(rows.len() / 2);
+    join(|| drop_split(rows, parts / 2), || drop_split(later, parts / 2));
+}

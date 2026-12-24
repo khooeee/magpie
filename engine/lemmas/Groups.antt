@@ -1,33 +1,30 @@
--- Groups as they take in rows.
+-- Where keys are among those of the groups.
 
-from Prim.Native.Nat use suc, zero, ℕ, ◌+◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌
 from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool, list_equal, ties
+from Rattle.core.specs.Lemmas.Traits.Hash use of_lists
 from Rattle.core.specs.Traits.Cmp use IsEquivalence
-from Rattle.engine.specs.Aggregates use distinct, keep
-from Rattle.engine.specs.Answer use has_key, same_key
-from Rattle.engine.specs.Expressions use eval_all
-from Rattle.engine.specs.Lemmas.Lists use among_append, among_distinct, distinct_append, keep_append
+from Rattle.engine.specs.Answer use same_key
 use Rattle.engine.specs.Lemmas.Order as order
-from Rattle.engine.specs.Progress use
-    AreApart, AreGathered, AreGroupsOf, AreStatesOf, HasPlaces, HasRoomFor, among, keys_in, keys_of, place_of
-from Rattle.engine.types use
-    group-Group as Group, plan-Agg as Agg, plan-Grouping as Grouping, row-Row as Row, value-Value as Value
-from Rattle.std.specs.Collections.Hashed use Map, lookup
+from Rattle.engine.specs.Progress use AreApart, among, equal_hash, key_hash, place_of
+from Rattle.engine.specs.Values use hash_of, same
+from Rattle.engine.types use value-Value as Value
+use Rattle.core.specs.Traits.Hash as hash
 from Rattle.std.specs.Lemmas.Hashed use by_option
-from RattleGenerated.Prelude use ⊤
-from native.List use get_elem?, length, set
-from std.Bool use Bool, cond, false, not, true, ◌||◌
-from std.List use List, [], append-nil, map, ◌++◌, ◌∷◌
+from native.List use get_elem?, length
+from std.Bool use cond, false, true
+from std.List use List, [], map, ◌++◌, ◌∷◌
 from std.Logic use inl, inr
-from std.Option use Option, none, some
-from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from std.Option use none, some
+from std.Path use ap, refl, ◌≡◌
+
+abbrev Key : Type 0
+Key = List Value
 
 pub key_laws : IsEquivalence same_key
 key_laws = list_equal (ties order.total)
 
--- ---- Where keys are
-
-pub absent : (key : List Value) (keys : List (List Value)) → place_of key keys ≡ none → among same_key key keys ≡ false
+pub absent : (key : Key) (keys : List Key) → place_of key keys ≡ none → among same_key key keys ≡ false
 absent _ [] _ = refl
 absent key (first ∷ rest) e =
     elim (by_option (place_of key rest)) [
@@ -35,7 +32,7 @@ absent key (first ∷ rest) e =
       | inr (i, found) ↦ absurd (grind (e, found))
     ]
 
-pub present : (key : List Value) (keys : List (List Value)) (place : ℕ)
+pub present : (key : Key) (keys : List Key) (place : ℕ)
     → place_of key keys ≡ some place
     → among same_key key keys ≡ true
 present _ [] _ e = absurd (grind e)
@@ -45,39 +42,53 @@ present key (first ∷ rest) place e =
       | inr (i, found) ↦ grind (present key rest i found)
     ]
 
--- Keys that are the same have the same place.
-pub place_same : (one other : List Value) (keys : List (List Value))
-    → same_key one other ≡ true
-    → place_of one keys ≡ place_of other keys
-place_same _ _ [] _ = refl
-place_same one other (first ∷ rest) e = grind (key_laws.congr one other first e, place_same one other rest e)
-
-pub place_append : (key new : List Value) (keys : List (List Value))
+pub place_append : (key new : Key) (keys : List Key)
     → among same_key new keys ≡ false
     → place_of key (keys ++ [ new ]) ≡ cond (same_key new key) (some (length keys)) (place_of key keys)
 place_append key new [] _ = grind (key_laws.symm key new)
 place_append key new (first ∷ rest) e = grind (e, key_laws.congr new key first, place_append key new rest)
 
-among_fewer : (key : List Value) (test : List Value → Bool) (keys : List (List Value))
-    → among same_key key keys ≡ false
-    → among same_key key (keep test keys) ≡ false
-among_fewer _ _ [] _ = refl
-among_fewer key test (first ∷ rest) e = grind (e, among_fewer key test rest)
+-- Keys that are apart leave no doubt about the place.
+pub place_here : (key found : Key) (keys : List Key) (place : ℕ)
+    → AreApart same_key keys
+    → get_elem? keys place ≡ some found
+    → same_key key found ≡ true
+    → place_of key keys ≡ some place
+place_here _ _ [] _ _ at _ = absurd (grind at)
+place_here key found (first ∷ rest) zero _ at e = grind (at, e)
+place_here key found (first ∷ rest) (suc i) it at e =
+    let later = place_here key found rest i it.1 at e in
+    let differs : same_key key first ≡ false =
+      by_bool (same_key key first)
+        (λ is_first. absurd (grind
+            (it.0, present key rest i later, key_laws.congr key first found is_first,
+              same_among first key rest (key_laws.symm key first) is_first)))
+        λ e. e in
+    grind (differs, later)
+  where
+    same_among : (one other : Key) (keys : List Key)
+        → same_key other one ≡ same_key one other
+        → same_key other one ≡ true
+        → among same_key one keys ≡ among same_key other keys
+    same_among _ _ [] _ _ = refl
+    same_among one other (next ∷ more) f e = grind (key_laws.congr other one next e, same_among one other more f e)
 
-none_left : (key : List Value) (keys : List (List Value))
-    → among same_key key (keep (λ other. not (same_key key other)) keys) ≡ false
-none_left _ [] = refl
-none_left key (first ∷ rest) = grind (none_left key rest)
+pub place_in : (key : Key) (keys : List Key) (place : ℕ) → place_of key keys ≡ some place → place < length keys
+place_in _ [] _ e = absurd (grind e)
+place_in key (first ∷ rest) zero _ = grind
+place_in key (first ∷ rest) (suc i) e =
+    elim (by_option (place_of key rest)) [
+      | inl lacks ↦ absurd (grind (e, lacks))
+      | inr (j, found) ↦ grind (e, found, place_in key rest j found)
+    ]
 
-apart_keep : (test : List Value → Bool) (keys : List (List Value)) → AreApart keys → AreApart (keep test keys)
-apart_keep _ [] _ = tt
-apart_keep test (key ∷ rest) it =
-    by_bool (test key)
-      (λ e. grind (e, among_fewer key test rest it.0, apart_keep test rest it.1))
-      λ e. grind (e, apart_keep test rest it.1)
+-- ---- Hashes
 
-pub apart : (keys : List (List Value)) → AreApart (distinct same_key keys)
-apart [] = tt
-apart (key ∷ rest) =
-    (none_left key (distinct same_key rest),
-      apart_keep (λ other. not (same_key key other)) (distinct same_key rest) (apart rest))
+pub same_key_hash : (one other : Key) → same_key one other ≡ true → key_hash one ≡ key_hash other
+same_key_hash one other e = ap (λ state. state.word) (of_lists same hash_of order.same_hash one other e hash.seed)
+
+pub no_place : (key : Key) (keys : List Key)
+    → among equal_hash (key_hash key) (map key_hash keys) ≡ false
+    → place_of key keys ≡ none
+no_place _ [] _ = refl
+no_place key (first ∷ rest) e = grind (e, same_key_hash key first, no_place key rest)

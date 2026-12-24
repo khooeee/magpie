@@ -3,18 +3,15 @@
 from Prim.Native.Nat use suc, zero, ℕ, ◌<◌
 from Rattle.core.specs.Lemmas.Traits.Cmp use all_tied, then_total, total_on
 from Rattle.core.specs.Sequences.Slice use HasAt
-from Rattle.core.specs.Sequences.Sort use IsStable, Permutes, Sorts
-from Rattle.core.specs.Traits.Cmp use Equal, Greater, IsSorted, IsTotalOrder, Less, Ordering, reversed
+from Rattle.core.specs.Sequences.Sort use Sorts
+from Rattle.core.specs.Traits.Cmp use Equal, Greater, IsSorted, IsTotalOrder, reversed
 from Rattle.engine.specs.Answer use IsOrdered, by_keys, directed
-from Rattle.engine.specs.Expressions use eval
 use Rattle.engine.specs.Lemmas.Order as order
-from Rattle.engine.specs.Progress use after_first, by_values, first_or_null, values_of
+from Rattle.engine.specs.Sorting use after_first, by_pairs, by_values, first_or_null, values_of
 from Rattle.engine.specs.Values use compare
 from Rattle.engine.types use plan-OrderKey as OrderKey, row-Row as Row, value-Value as Value
-from RattleOwnership.References use MutValue
 from std.Bool use Bool, false, true
 from std.List use List, Perm, [], map, ◌∷◌
-from std.Option use none, some
 use std.List.Perm as perms
 from std.Logic use ◌≢◌
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
@@ -46,10 +43,7 @@ mod _ (keys : List OrderKey) where
   abbrev pub keyed : Row → List Value × Row
   keyed row = (values_of keys row, row)
 
-  abbrev pub by_pairs : (a b : List Value × Row) → Ordering
-  by_pairs a b = by_values keys a.0 b.0
-
-  pub pairs_total : IsTotalOrder by_pairs
+  pub pairs_total : IsTotalOrder (by_pairs keys)
   pairs_total = total_on (λ pair. pair.0) (by_values_total keys)
 
   pub back : (rows : List Row) → rows_of (map keyed rows) ≡ rows
@@ -72,10 +66,11 @@ mod _ (keys : List OrderKey) where
 
   pub ordered : (rows : List Row) (pairs : List (List Value × Row))
       → Perm (map keyed rows) pairs
-      → Sorts by_pairs (record { old = map keyed rows; new = pairs })
+      → Sorts (by_pairs keys) (record { old = map keyed rows; new = pairs })
       → IsOrdered keys rows (rows_of pairs)
   ordered rows pairs permutes sorts =
-      (subst (λ before. Perm before (rows_of pairs)) (back rows) (perms.map (λ pair. pair.1) permutes), (sorted, (source, comes, stays)))
+      (subst (λ before. Perm before (rows_of pairs)) (back rows) (perms.map (λ pair. pair.1) permutes),
+        (sorted, (source, comes, stays)))
     where
       source : ℕ → ℕ
       source = sorts.1.0

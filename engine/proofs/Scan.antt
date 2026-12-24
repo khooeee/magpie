@@ -1,0 +1,25 @@
+-- A scan finds just the rows that a query reads, however many threads share it.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Scan ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌-◌, ◌≤◌
+from Rattle.engine.crate.needs use
+    scan-scan-returns-goal, scan-scan_split-returns-goal, select-select-returns-in-And-goal
+from Rattle.engine.specs.Lemmas.Lists use keep_all
+from Rattle.engine.specs.Lemmas.Scanning use kept_by_both, scanned_join
+from Rattle.engine.specs.Scanning use numbers
+
+pub select-select-returns-in-And {𝓁} : select-select-returns-in-And-goal {𝓁}
+select-select-returns-in-And facts =
+    grind (kept_by_both facts.in-And.field-0 facts.in-And.field-1 facts.args.table facts.args.rows)
+
+pub scan-scan-returns {𝓁} : scan-scan-returns-goal {𝓁}
+scan-scan-returns facts = grind (keep_all (numbers facts.args.from (facts.args.to - facts.args.from)))
+
+pub scan-scan_split-returns {𝓁} : scan-scan_split-returns-goal {𝓁}
+scan-scan_split-returns facts =
+    let args = facts.args in
+    let low : args.from ≤ facts.middle.result = grind in
+    let high : facts.middle.result ≤ args.to = grind in
+    grind (scanned_join args.filter.now args.table args.from facts.middle.result args.to low high, facts.join-first.ensures.value)

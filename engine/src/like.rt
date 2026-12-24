@@ -24,6 +24,19 @@ fn skip_character(mut text: &[u8]) -> &[u8]
     text
 }
 
+/// Does the text have this byte, and then the pattern up to the end of the text?
+fn follows(wanted: u8, pattern: &[Tok], mut text: &[u8]) -> bool
+    ensures { result ≡ specs.from_anywhere (specs.matches (types.like-Tok.Byte wanted ∷ pattern.now)) text.now }
+{
+    while let Some((first, rest)) = text.split_first() {
+        if *first == wanted && matches(pattern, rest) {
+            return true;
+        }
+        text = rest;
+    }
+    false
+}
+
 /// Does the pattern match the whole text?
 pub fn matches(pattern: &[Tok], text: &[u8]) -> bool
     ensures { result ≡ specs.matches pattern.now text.now }
@@ -40,6 +53,11 @@ pub fn matches(pattern: &[Tok], text: &[u8]) -> bool
         },
         Some((Tok::Any, pattern)) => {
             let mut rest = text;
+            match pattern.split_first() {
+                None => return true,
+                Some((Tok::Byte(wanted), later)) => return follows(*wanted, later, text),
+                _ => {}
+            }
             loop {
                 if matches(pattern, rest) {
                     return true;

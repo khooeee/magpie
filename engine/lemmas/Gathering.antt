@@ -4,78 +4,69 @@ from Prim.Native.Nat use ℕ
 from Rattle.engine.specs.Aggregates use distinct, keep
 from Rattle.engine.specs.Answer use has_key, same_key
 from Rattle.engine.specs.Expressions use eval_all
-from Rattle.engine.specs.Lemmas.Groups use absent, key_laws, place_append, place_same, present
-from Rattle.engine.specs.Lemmas.Lists use among_distinct, distinct_append
+from Rattle.engine.specs.Lemmas.Distinct use among_distinct, distinct_append
+from Rattle.engine.specs.Lemmas.Groups use absent, key_laws, place_append, present
+from Rattle.engine.specs.Lemmas.Lists use map_append
 from Rattle.engine.specs.Progress use
-    AreGathered, AreGroupsOf, AreStatesOf, HasPlaces, HasRoomFor, among, keys_in, keys_of, place_of
-from Rattle.engine.types use group-Group as Group, plan-Grouping as Grouping, row-Row as Row, value-Value as Value
-from Rattle.std.specs.Collections.Hashed use Map, lookup
-from native.List use length
-from std.Bool use cond, false, true
-from std.List use List, [], map, ◌++◌, ◌∷◌
+    AreGathered, AreGroupsOf, AreStatesOf, HasRoomFor, HaveTaken, IsIndexed, among, keys_in, keys_of, place_of
+from Rattle.engine.types use
+    group-Group as Group, groups-Groups as Groups, plan-Agg as Agg, plan-Grouping as Grouping, row-Row as Row,
+    value-Value as Value
+from native.List use length, length-map
+from std.Bool use false
+from std.List use List, [], ◌++◌, ◌∷◌
 from std.Option use none, some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
-pub map_append : {A B : Type 0} (f : A → B) (xs ys : List A) → map f (xs ++ ys) ≡ map f xs ++ map f ys
-map_append _ [] _ = refl
-map_append f (x ∷ rest) ys = ap (f x ∷◌) (map_append f rest ys)
-
-count_keys : (groups : List Group) → length (keys_of groups) ≡ length groups
-count_keys [] = refl
-count_keys (_ ∷ rest) = grind (count_keys rest)
+pub joined : (aggs : List Agg) (rows_for : List Value → List Row) (groups : List Group) (group : Group)
+    → HaveTaken aggs rows_for groups
+    → AreStatesOf aggs (rows_for group.key) group.states
+    → HaveTaken aggs rows_for (groups ++ [ group ])
+joined _ _ [] _ _ it = (it, tt)
+joined aggs rows_for (first ∷ rest) group before it = (before.0, joined aggs rows_for rest group before.1 it)
 
 mod _ (grouping : Grouping) (rows : List Row) where
-  no_rows : (key : List Value) (taken : List Row)
+  pub no_rows : (key : List Value) (taken : List Row)
       → among same_key key (keys_in grouping taken) ≡ false
       → keep (has_key grouping key) taken ≡ []
   no_rows _ [] _ = refl
   no_rows key (row ∷ rest) lacks = grind (lacks, no_rows key rest)
 
-  joined : (groups : List Group) (group : Group)
-      → AreGroupsOf grouping rows groups
-      → AreStatesOf grouping.aggs (keep (has_key grouping group.key) rows) group.states
-      → AreGroupsOf grouping rows (groups ++ [ group ])
-  joined [] _ _ it = (it, tt)
-  joined (first ∷ rest) group before it = (before.0, joined rest group before.1 it)
-
-  mod _ (key : List Value) (groups : List Group) (places : Map (List Value) ℕ)
-      (before : AreGathered grouping rows groups places) where
-    among_rows : among same_key key (keys_in grouping rows) ≡ among same_key key (keys_of groups)
+  mod _ (key : List Value) (groups : Groups) (before : AreGathered grouping rows groups) where
+    pub among_rows : among same_key key (keys_in grouping rows) ≡ among same_key key (keys_of groups.list)
     among_rows = sym (ap (among same_key key) before.0 ∙ among_distinct key_laws key (keys_in grouping rows))
 
-    pub found : (place : ℕ)
-        → lookup places (same_key key) ≡ some place
-        → HasRoomFor grouping rows key groups places place
-    found place e =
-        let is_there : place_of key (keys_of groups) ≡ some place = sym (before.2 key) ∙ e in
+    pub found : (place : ℕ) → place_of key (keys_of groups.list) ≡ some place → HasRoomFor grouping rows key groups place
+    found place is_there =
         (before.0
             ∙ sym (distinct_append key_laws (keys_in grouping rows) key
-              ∙ grind (among_rows, present key (keys_of groups) place is_there)),
+              ∙ grind (among_rows, present key (keys_of groups.list) place is_there)),
           before.1, before.2, is_there)
 
-    pub made : (new : Map (List Value) ℕ) (group : Group)
-        → lookup places (same_key key) ≡ none
-        → ((other : List Value)
-          → lookup new (same_key other)
-            ≡ cond (same_key key other) (some (length groups)) (lookup places (same_key other)))
+    pub made : (new : Groups) (group : Group)
+        → place_of key (keys_of groups.list) ≡ none
+        → new.list ≡ groups.list ++ [ group ]
+        → IsIndexed new
         → group.key ≡ key
         → AreStatesOf grouping.aggs [] group.states
-        → HasRoomFor grouping rows key (groups ++ [ group ]) new (length groups)
-    made new group e assigned is_key fresh =
-        (keys, joined groups group before.1 states, placed,
+        → HasRoomFor grouping rows key new (length groups.list)
+    made new group e list indexed is_key fresh =
+        (keys_now ∙ sym (distinct_append key_laws (keys_in grouping rows) key ∙ grind (among_rows, lacking, before.0)),
+          subst (AreGroupsOf grouping rows) (sym list)
+            (joined grouping.aggs (λ key. keep (has_key grouping key) rows) groups.list group before.1 states),
+          indexed,
           ap (place_of key) keys_now
-            ∙ grind (place_append key key (keys_of groups) lacking, key_laws.refl key, count_keys groups))
+            ∙ grind
+              (place_append key key (keys_of groups.list) lacking, key_laws.refl key,
+                length-map groups.list (λ group. group.key)))
       where
-        lacking : among same_key key (keys_of groups) ≡ false
-        lacking = absent key (keys_of groups) (sym (before.2 key) ∙ e)
+        lacking : among same_key key (keys_of groups.list) ≡ false
+        lacking = absent key (keys_of groups.list) e
 
-        keys_now : keys_of (groups ++ [ group ]) ≡ keys_of groups ++ [ key ]
-        keys_now = map_append (λ it. it.key) groups [ group ] ∙ ap (λ it. keys_of groups ++ [ it ]) is_key
-
-        keys : keys_of (groups ++ [ group ]) ≡ distinct same_key (keys_in grouping rows ++ [ key ])
-        keys =
-            keys_now
-            ∙ sym (distinct_append key_laws (keys_in grouping rows) key ∙ grind (among_rows, lacking, before.0))
+        keys_now : keys_of new.list ≡ keys_of groups.list ++ [ key ]
+        keys_now =
+            ap keys_of list ∙ map_append (λ it. it.key) groups.list [ group ]
+            ∙ ap (λ it. keys_of groups.list ++ [ it ]) is_key
 
         states : AreStatesOf grouping.aggs (keep (has_key grouping group.key) rows) group.states
         states =
@@ -83,30 +74,11 @@ mod _ (grouping : Grouping) (rows : List Row) where
               (sym (ap (λ it. keep (has_key grouping it) rows) is_key ∙ no_rows key rows (among_rows ∙ lacking)))
               fresh
 
-        placed : HasPlaces new (keys_of (groups ++ [ group ]))
-        placed other =
-            assigned other
-            ∙ grind (before.2 other, count_keys groups, place_append other key (keys_of groups) lacking)
-            ∙ sym (ap (place_of other) keys_now)
-
-pub room_moved : {grouping : Grouping} {rows : List Row} {key : List Value} {groups groups' : List Group}
-    {places places' : Map (List Value) ℕ} {place place' : ℕ}
-    → groups' ≡ groups
-    → places' ≡ places
-    → place' ≡ place
-    → HasRoomFor grouping rows key groups places place
-    → HasRoomFor grouping rows key groups' places' place'
-room_moved {grouping} {rows} {key} {groups} {groups'} {places} {places'} {place} {place'} e f g it =
-    subst (λ now. HasRoomFor grouping rows key now places' place') (sym e)
-      (subst (λ now. HasRoomFor grouping rows key groups now place') (sym f)
-        (subst (HasRoomFor grouping rows key groups places) (sym g) it))
-
-pub taken : (grouping : Grouping) (rows : List Row) (row : Row) (groups new : List Group)
-    (places : Map (List Value) ℕ) (place : ℕ)
-    → HasRoomFor grouping rows (eval_all grouping.keys row) groups places place
-    → keys_of new ≡ keys_of groups
-    → AreGroupsOf grouping (rows ++ [ row ]) new
-    → AreGathered grouping (rows ++ [ row ]) new places
-taken grouping rows row groups new places place room same it =
-    (same ∙ room.0 ∙ sym (ap (distinct same_key) (map_append (eval_all grouping.keys) rows [ row ])),
-      it, subst (HasPlaces places) (sym same) room.2)
+pub taken : (grouping : Grouping) (rows : List Row) (row : Row) (groups new : Groups) (place : ℕ)
+    → HasRoomFor grouping rows (eval_all grouping.keys row) groups place
+    → keys_of new.list ≡ keys_of groups.list
+    → IsIndexed new
+    → AreGroupsOf grouping (rows ++ [ row ]) new.list
+    → AreGathered grouping (rows ++ [ row ]) new
+taken grouping rows row groups new place room same indexed it =
+    (same ∙ room.0 ∙ sym (ap (distinct same_key) (map_append (eval_all grouping.keys) rows [ row ])), it, indexed)

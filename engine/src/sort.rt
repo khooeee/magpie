@@ -1,7 +1,7 @@
 //! `ORDER BY`.
 
 use crate::compare::compare;
-use crate::eval::eval;
+use crate::eval::value_of;
 use crate::plan::OrderKey;
 use crate::row::Row;
 use crate::value::Value;
@@ -36,18 +36,81 @@ fn compare_keys(mut order: &[OrderKey], mut a: &[Value<'_>], mut b: &[Value<'_>]
     Ordering::Equal
 }
 
-fn keys_of<'a>(order: &'a [OrderKey], row: Row<'a, '_>) -> Vec<Value<'a>>
-    ensures { result ≡ specs.values_of order.now row }
+/// Puts what a row's keys come to where the last row's were.
+fn set_keys<'a>(keys: &mut Vec<Value<'a>>, order: &'a [OrderKey], row: Row<'a, '_>)
+    ensures { keys.new ≡ specs.values_of order.now row }
 {
-    let mut keys = Vec::with_capacity(order.len());
+    keys.clear();
     for key in order {
-        keys.push(eval(&key.expr, row));
+        keys.push(value_of(&key.expr, row));
     }
-    keys
+}
+
+/// Puts a row after those that it doesn't sort before, unless `count` rows come first.
+fn place_row<'a, 'b>(
+    order: &'a [OrderKey], best: &mut Vec<(Vec<Value<'a>>, Row<'a, 'b>)>, keys: &Vec<Value<'a>>, row: Row<'a, 'b>, count: usize,
+)
+    ensures {
+        specs.IsSorted (specs.by_pairs order.now) best.old
+        → length best.old ≤ count
+        → best.new ≡ take count (specs.insert (specs.by_pairs order.now) (keys.now, row) best.old)
+    }
+{
+    if best.len() == count {
+        match best.last() {
+            // Most rows stop here.
+            Some(last) => match compare_keys(order, keys, &last.0) { Ordering::Less => {}, _ => return },
+            None => return,
+        }
+    }
+    let place = best.partition_point(|other|
+        ensures { result ≡ not (specs.is_less (specs.by_values order.now keys.now other.now.0)) }
+    { match compare_keys(order, keys, &other.0) { Ordering::Less => false, _ => true } });
+    if place < count {
+        best.insert(place, (keys.clone(), row));
+        best.truncate(count);
+    }
+}
+
+/// With more rows than this, it is faster to sort them all.
+const FEW: usize = 100;
+
+/// The first `count` rows in order. Rows with equal keys keep their order.
+fn sort_few<'a, 'b>(order: &'a [OrderKey], rows: Vec<Row<'a, 'b>>, count: usize) -> Vec<Row<'a, 'b>>
+    ensures {
+        (ordered : List types.row-Row) × specs.IsOrdered order.now rows ordered × (result ≡ take count ordered)
+    }
+{
+    let mut best = Vec::with_capacity(count.saturating_add(1));
+    let mut keys = Vec::with_capacity(order.len());
+    for row in rows {
+        set_keys(&mut keys, order, row);
+        place_row(order, &mut best, &keys, row, count);
+    }
+    let mut sorted = Vec::with_capacity(best.len());
+    for (_, row) in best {
+        sorted.push(row);
+    }
+    sorted
+}
+
+/// The rows in order, or at least the first `count` of them.
+pub fn sort_first<'a, 'b>(order: &'a [OrderKey], rows: Vec<Row<'a, 'b>>, count: Option<usize>) -> Vec<Row<'a, 'b>>
+    ensures {
+        (ordered : List types.row-Row)
+        × specs.IsOrdered order.now rows ordered
+        × (specs.limited count result ≡ specs.limited count ordered)
+    }
+{
+    match count {
+        Some(count) => if count <= FEW && !order.is_empty() { return sort_few(order, rows, count); },
+        None => {}
+    }
+    sort(order, rows)
 }
 
 /// Rows with equal keys keep their order.
-pub fn sort<'a, 'b>(order: &'a [OrderKey], rows: Vec<Row<'a, 'b>>) -> Vec<Row<'a, 'b>>
+fn sort<'a, 'b>(order: &'a [OrderKey], rows: Vec<Row<'a, 'b>>) -> Vec<Row<'a, 'b>>
     ensures { specs.IsOrdered order.now rows result }
 {
     if order.is_empty() {
@@ -55,7 +118,9 @@ pub fn sort<'a, 'b>(order: &'a [OrderKey], rows: Vec<Row<'a, 'b>>) -> Vec<Row<'a
     }
     let mut keyed = Vec::with_capacity(rows.len());
     for row in rows {
-        keyed.push((keys_of(order, row), row));
+        let mut keys = Vec::with_capacity(order.len());
+        set_keys(&mut keys, order, row);
+        keyed.push((keys, row));
     }
     keyed.sort_by(|a, b| compare_keys(order, &a.0, &b.0));
     let mut sorted = Vec::with_capacity(keyed.len());

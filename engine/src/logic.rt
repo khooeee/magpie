@@ -5,7 +5,8 @@ use crate::expr::CmpOp;
 use crate::value::Value;
 use std::cmp::Ordering;
 
-fn passes(op: CmpOp, order: Ordering) -> bool
+#[inline]
+pub fn passes(op: CmpOp, order: Ordering) -> bool
     ensures { result ≡ specs.passes op order }
 {
     match op {

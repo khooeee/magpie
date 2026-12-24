@@ -9,6 +9,8 @@ pub mod Expressions
 pub mod Aggregates
 pub mod Answer
 pub mod Progress
+pub mod Scanning
+pub mod Sorting
 pub mod Lemmas
 pub from Values use *
 pub from Conditions use *
@@ -19,3 +21,5 @@ pub from Expressions use *
 pub from Aggregates use *
 pub from Answer use *
 pub from Progress use *
+pub from Scanning use *
+pub from Sorting use *

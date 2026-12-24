@@ -1,0 +1,53 @@
+-- The hash table goes on having the hash of each group.
+
+from Prim.Native.Nat use ℕ
+from Rattle.engine.specs.Answer use same_key
+from Rattle.engine.specs.Lemmas.Distinct use apart_append
+from Rattle.engine.specs.Lemmas.Groups use absent, key_laws
+from Rattle.engine.specs.Lemmas.Lists use map_append
+from Rattle.engine.specs.Progress use AreApart, IsIndexed, among, equal_hash, hashes_of, key_hash, keys_of, place_of
+from Rattle.engine.types use group-Group as Group, groups-Groups as Groups
+from Rattle.std.specs.Collections.Hashed use lookup
+from std.Bool use false, ◌||◌
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Option use none
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+
+among_more : (it : ℕ) (hashes : List ℕ) (hash : ℕ)
+    → among equal_hash it (hashes ++ [ hash ]) ≡ (among equal_hash it hashes || equal_hash it hash)
+among_more _ [] _ = grind
+among_more it (first ∷ rest) hash = grind (among_more it rest hash)
+
+pub one_more_group : (old new : Groups) (group : Group)
+    → new.list ≡ old.list ++ [ group ]
+    → ((it : ℕ)
+      → lookup new.places (equal_hash it) ≡ none
+      → (lookup old.places (equal_hash it) ≡ none) × (equal_hash it group.hash ≡ false))
+    → IsIndexed old
+    → group.hash ≡ key_hash group.key
+    → place_of group.key (keys_of old.list) ≡ none
+    → IsIndexed new
+one_more_group old new group list places before is_hash lacks =
+    (subst (AreApart same_key) (sym keys)
+        (apart_append key_laws (keys_of old.list) group.key before.0 (absent group.key (keys_of old.list) lacks)),
+      hashes ∙ ap (◌++ [ group.hash ]) before.1 ∙ ap (λ it. map key_hash (keys_of old.list) ++ [ it ]) is_hash
+        ∙ sym (ap (map key_hash) keys ∙ map_append key_hash (keys_of old.list) [ group.key ]),
+      λ it absent.
+        let was = places it absent in
+        ap (among equal_hash it) hashes ∙ among_more it (hashes_of old.list) group.hash ∙ grind (before.2 it was.0, was.1))
+  where
+    keys : keys_of new.list ≡ keys_of old.list ++ [ group.key ]
+    keys = ap keys_of list ∙ map_append (λ it. it.key) old.list [ group ]
+    hashes : hashes_of new.list ≡ hashes_of old.list ++ [ group.hash ]
+    hashes = ap hashes_of list ∙ map_append (λ it. it.hash) old.list [ group ]
+
+pub stays_indexed : (old new : Groups)
+    → keys_of new.list ≡ keys_of old.list
+    → hashes_of new.list ≡ hashes_of old.list
+    → new.places ≡ old.places
+    → IsIndexed old
+    → IsIndexed new
+stays_indexed old new keys hashes places before =
+    (subst (AreApart same_key) (sym keys) before.0, hashes ∙ before.1 ∙ sym (ap (map key_hash) keys),
+      λ it absent.
+        ap (among equal_hash it) hashes ∙ before.2 it (subst (λ map. lookup map (equal_hash it) ≡ none) places absent))

@@ -1,0 +1,59 @@
+//! `WHERE`, a condition at a time over the rows that are left.
+
+use crate::column::{Column, Table};
+use crate::eval::holds;
+use crate::expr::{CmpOp, Expr, Literal};
+use crate::logic::passes;
+use crate::row::Row;
+use crate::whole::Whole;
+
+/// The rows whose number compares like that with `n`.
+fn pick<T: Whole>(op: CmpOp, items: &[T], n: i128, rows: Vec<usize>) -> Vec<usize>
+    ensures { result ≡ specs.keep (specs.passes_at op T-Whole.whole items.now n) rows }
+{
+    let mut kept = Vec::new();
+    for row in rows {
+        if let Some(item) = items.get(row) {
+            if passes(op, item.widen().cmp(&n)) {
+                kept.push(row);
+            }
+        }
+    }
+    kept
+}
+
+/// The rows on which any condition is true.
+fn pick_each(condition: &Expr, table: &Table, rows: Vec<usize>) -> Vec<usize>
+    ensures { result ≡ specs.keep (specs.holds_at condition.now table) rows }
+{
+    let mut kept = Vec::new();
+    for row in rows {
+        if holds(condition, Row::Stored(table, row)) {
+            kept.push(row);
+        }
+    }
+    kept
+}
+
+pub fn select(condition: &Expr, table: &Table, rows: Vec<usize>) -> Vec<usize>
+    ensures { result ≡ specs.keep (specs.holds_at condition.now table) rows }
+{
+    match condition {
+        Expr::And(a, b) => return select(b, table, select(a, table, rows)),
+        Expr::Compare(op, a, b) => {
+            let (left, right): (&Expr, &Expr) = (a, b);
+            match (left, right) {
+                (Expr::Slot(slot), Expr::Constant(literal)) => match (table.columns.get(*slot), literal) {
+                    (Some(Column::Int16(items)), Literal::Int(n)) => return pick(*op, items, *n, rows),
+                    (Some(Column::Int32(items)), Literal::Int(n)) => return pick(*op, items, *n, rows),
+                    (Some(Column::Int64(items)), Literal::Int(n)) => return pick(*op, items, *n, rows),
+                    (Some(Column::Date(items)), Literal::Date(n)) => return pick(*op, items, *n as i128, rows),
+                    _ => {}
+                },
+                _ => {}
+            }
+        }
+        _ => {}
+    }
+    pick_each(condition, table, rows)
+}

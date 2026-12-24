@@ -1,0 +1,189 @@
+//! `GROUP BY`, in one pass over some of the rows.
+
+use crate::aggregate::Accumulator;
+use crate::column::Table;
+use crate::eval::value_of;
+use crate::expr::Expr;
+use crate::group::{Group, absorb_all, add_row, new_group};
+use crate::plan::Grouping;
+use crate::row::Row;
+use crate::value::Value;
+use std::collections::HashMap;
+use std::hash::hash_one;
+
+ghost { from std.Option use none, some };
+
+/// The groups in the order in which their keys first appear.
+#[derive(Drop)]
+pub struct Groups<'a> {
+    pub list: Vec<Group<'a>>,
+    /// Where the first group is whose key has this hash.
+    pub places: HashMap<u64, usize>,
+}
+
+/// Where this key's group is, looking at each group.
+fn search<'a>(list: &[Group<'a>], key: &[Value<'a>]) -> Option<usize>
+    ensures { result ≡ specs.place_of key.now (specs.keys_of list.now) }
+{
+    let mut i = 0;
+    for group in list {
+        if key == group.key.as_slice() {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
+}
+
+/// Where this key's group is. Two keys all but never have the same hash.
+fn find<'a>(groups: &Groups<'a>, hash: u64, key: &[Value<'a>]) -> Option<usize>
+    ensures {
+        specs.IsIndexed groups.now
+        → hash ≡ specs.key_hash key.now
+        → result ≡ specs.place_of key.now (specs.keys_of groups.now.list)
+    }
+{
+    let place = match groups.places.get(&hash) {
+        Some(place) => *place,
+        None => return None,
+    };
+    match groups.list.get(place) {
+        Some(group) => if key == group.key.as_slice() { return Some(place); },
+        None => {}
+    }
+    search(&groups.list, key)
+}
+
+/// Adds a group whose key is new.
+fn add_group<'a>(groups: &mut Groups<'a>, group: Group<'a>)
+    ensures list { groups.new.list ≡ groups.old.list ++ [ group ] }
+    ensures indexed {
+        specs.IsIndexed groups.old
+        → group.hash ≡ specs.key_hash group.key
+        → specs.place_of group.key (specs.keys_of groups.old.list) ≡ none
+        → specs.IsIndexed groups.new
+    }
+{
+    let place = groups.list.len();
+    if !groups.places.contains_key(&group.hash) {
+        groups.places.insert(group.hash, place);
+    }
+    groups.list.push(group);
+}
+
+/// A copy of the key, with room for the aggregates.
+fn copy_key<'a>(key: &[Value<'a>], room: usize) -> Vec<Value<'a>>
+    ensures { result ≡ key.now }
+{
+    let mut copy = Vec::with_capacity(key.len().saturating_add(room));
+    for value in key {
+        copy.push(*value);
+    }
+    copy
+}
+
+/// Where the group with this key is, which is a new one if there was none.
+fn place_for<'a>(grouping: &'a Grouping, groups: &mut Groups<'a>, key: &Vec<Value<'a>>) -> usize
+    ensures {
+        (rows : List types.row-Row)
+        → specs.AreGathered grouping.now rows groups.old
+        → specs.HasRoomFor grouping.now rows key.now groups.new result
+    }
+{
+    let hash = hash_one(key);
+    match find(groups, hash, key) {
+        Some(place) => return place,
+        None => {}
+    }
+    let place = groups.list.len();
+    add_group(groups, new_group(hash, copy_key(key, grouping.aggs.len()), &grouping.aggs));
+    place
+}
+
+/// Feeds a row to the group that has its key.
+fn feed<'a>(grouping: &'a Grouping, groups: &mut [Group<'a>], place: usize, row: Row<'a, '_>)
+    ensures keys { specs.keys_of groups.new ≡ specs.keys_of groups.old }
+    ensures hashes { specs.hashes_of groups.new ≡ specs.hashes_of groups.old }
+    ensures groups {
+        (rows : List types.row-Row)
+        → specs.AreGroupsOf grouping.now rows groups.old
+        → specs.AreApart specs.same_key (specs.keys_of groups.old)
+        → specs.place_of (specs.eval_all grouping.now.keys row) (specs.keys_of groups.old) ≡ some place
+        → specs.AreGroupsOf grouping.now (rows ++ [ row ]) groups.new
+    }
+{
+    let group = match groups.get_mut(place) {
+        Some(group) => group,
+        None => return,
+    };
+    add_row(&grouping.aggs, &mut group.states, row);
+}
+
+/// Puts a row's key where the last one was.
+fn set_key<'a>(key: &mut Vec<Value<'a>>, exprs: &'a [Expr], row: Row<'a, '_>)
+    ensures { key.new ≡ specs.eval_all exprs.now row }
+{
+    key.clear();
+    for expr in exprs {
+        key.push(value_of(expr, row));
+    }
+}
+
+pub fn gather<'a>(grouping: &'a Grouping, table: &'a Table, rows: &[usize]) -> Groups<'a>
+    ensures { specs.AreGathered grouping.now (specs.stored table rows.now) result }
+{
+    let mut groups = Groups { list: Vec::new(), places: HashMap::new() };
+    let mut key = Vec::with_capacity(grouping.keys.len());
+    for row in rows {
+        let row = Row::Stored(table, *row);
+        set_key(&mut key, &grouping.keys, row);
+        let place = place_for(grouping, &mut groups, &key);
+        feed(grouping, &mut groups.list, place, row);
+    }
+    groups
+}
+
+/// Adds the states of later rows to the group that has their key.
+fn absorb_at<'a>(groups: &mut [Group<'a>], place: usize, later: &[Accumulator<'a>])
+    ensures keys { specs.keys_of groups.new ≡ specs.keys_of groups.old }
+    ensures hashes { specs.hashes_of groups.new ≡ specs.hashes_of groups.old }
+    ensures groups {
+        (key : List types.value-Value)
+        → specs.AreApart specs.same_key (specs.keys_of groups.old)
+        → specs.place_of key (specs.keys_of groups.old) ≡ some place
+        → specs.GivesTo key later.now groups.old groups.new
+    }
+{
+    let group = match groups.get_mut(place) {
+        Some(group) => group,
+        None => return,
+    };
+    absorb_all(&mut group.states, later);
+}
+
+/// Adds a group of later rows, whose key may have a group already.
+fn add_later<'a>(groups: &mut Groups<'a>, group: Group<'a>)
+    ensures { specs.TakesIn groups.old group groups.new }
+{
+    match find(groups, group.hash, &group.key) {
+        Some(place) => return absorb_at(&mut groups.list, place, &group.states),
+        None => {}
+    }
+    add_group(groups, group);
+}
+
+/// The groups of some rows, once those of the rows after them are added.
+pub fn merge<'a>(mut groups: Groups<'a>, later: Groups<'a>) -> Groups<'a>
+    ensures {
+        (grouping : types.plan-Grouping) (rows more : List types.row-Row)
+        → specs.AreGathered grouping rows groups
+        → specs.AreGathered grouping more later
+        → specs.AreGathered grouping (rows ++ more) result
+    }
+{
+    let Groups { list, places: _ } = later;
+    for group in list {
+        add_later(&mut groups, group);
+    }
+    groups
+}

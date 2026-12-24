@@ -1,0 +1,104 @@
+-- What a column's numbers say of a comparison and of a total.
+
+from Prim.Native.Nat use ℕ, ◌+◌
+from Rattle.engine.specs.Aggregates use keep, total
+from Rattle.engine.specs.Expressions use arith, eval, of_op
+from Rattle.engine.specs.Lemmas.Aggregates use known_join, total_join
+from Rattle.engine.specs.Lemmas.Lists use keep_same, map_append
+from Rattle.engine.specs.Progress use known
+from Rattle.engine.specs.Scanning use HasTotal, all_whole, holds_at, is_whole, passes_at, stored
+from Rattle.engine.specs.Tables use at
+from Rattle.engine.specs.Tables use slot as row_slot
+from Rattle.engine.types use
+    column-Column as Column, column-Table as Table, expr-ArithOp as ArithOp, expr-CmpOp as CmpOp, expr-Expr as Expr,
+    expr-Literal as Literal, row-Row as Row, value-Value as Value
+from Rattle.std.specs.Lemmas.Hashed use by_option
+from RattleIntegers.Integer use pos, ℤ, ◌*ℤ◌, ◌+ℤ◌
+from RattleIntegers.Proofs.Integer use integers
+from RattleOwnership.References use RefValue
+from native.List use get_elem?, length, length-append
+from std.Bool use ◌&&◌
+from std.List use List, [], map, map-map, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- Comparing
+
+mod _ (op : CmpOp) (table : RefValue Table) (slot : ℕ) (items : List ℤ) (n : ℤ) where
+  abbrev against : Literal → Expr
+  against literal = Expr.Compare op (Expr.Slot slot) (Expr.Constant literal)
+
+  abbrev Picks : Literal → Column → Type 0
+  Picks literal column =
+      get_elem? table.now.columns slot ≡ some column
+      → (rows : List ℕ) → keep (passes_at op (λ x. x) items n) rows ≡ keep (holds_at (against literal) table) rows
+
+  pub picks_16 : Picks (Literal.Int n) (Column.Int16 items)
+  picks_16 e = keep_same _ (holds_at (against (Literal.Int n)) table)
+      λ row. elim (by_option (get_elem? items row)) [ | inl none' ↦ grind (e, none') | inr (x, at) ↦ grind (e, at) ]
+
+  pub picks_32 : Picks (Literal.Int n) (Column.Int32 items)
+  picks_32 e = keep_same _ (holds_at (against (Literal.Int n)) table)
+      λ row. elim (by_option (get_elem? items row)) [ | inl none' ↦ grind (e, none') | inr (x, at) ↦ grind (e, at) ]
+
+  pub picks_64 : Picks (Literal.Int n) (Column.Int64 items)
+  picks_64 e = keep_same _ (holds_at (against (Literal.Int n)) table)
+      λ row. elim (by_option (get_elem? items row)) [ | inl none' ↦ grind (e, none') | inr (x, at) ↦ grind (e, at) ]
+
+  pub picks_date : Picks (Literal.Date n) (Column.Date items)
+  picks_date e = keep_same _ (holds_at (against (Literal.Date n)) table)
+      λ row. elim (by_option (get_elem? items row)) [ | inl none' ↦ grind (e, none') | inr (x, at) ↦ grind (e, at) ]
+
+-- ---- Adding up
+
+-- A column of whole numbers has these values on these rows.
+pub values_there : (table : RefValue Table) (slot : ℕ) (items : List ℤ)
+    → ((row : ℕ) → row_slot (Row.Stored table row) slot ≡ at Value.Int items row)
+    → (rows : List ℕ)
+    → map (at Value.Int items) rows ≡ map (eval (Expr.Slot slot)) (stored table rows)
+values_there _ _ _ _ [] = refl
+values_there table slot items each (row ∷ rest) = grind (each row, values_there table slot items each rest)
+
+whole_append : (values : List Value) (value : Value) → all_whole (values ++ [ value ]) ≡ (all_whole values && is_whole value)
+whole_append [] value = grind
+whole_append (first ∷ rest) value = grind (whole_append rest value)
+
+pub one_more_whole : {A : Type 0} (f : A → Value) (rows : List A) (row : A) (count more : ℕ) (sum plus : ℤ)
+    → HasTotal (map f rows) count sum
+    → HasTotal [ f row ] more plus
+    → HasTotal (map f (rows ++ [ row ])) (count + more) (sum +ℤ plus)
+one_more_whole f rows row count more sum plus it next =
+    (ap all_whole (map_append f rows [ row ]) ∙ grind (whole_append (map f rows) (f row), it.0, next.0),
+      grind (known_join f rows [ row ], length-append (known (map f rows)) (known [ f row ]), it.1, next.1),
+      grind (known_join f rows [ row ], total_join (known (map f rows)) (known [ f row ]), it.2, next.2))
+
+-- Adding `more` to each value adds it to the total as many times as there are values.
+pub shifted : (op : ArithOp) (n more : ℤ)
+    → ((x : ℤ) → of_op op x n ≡ x +ℤ more)
+    → (values : List Value) (count : ℕ) (sum : ℤ)
+    → HasTotal values count sum
+    → HasTotal (map (λ value. arith op value (Value.Int n)) values) count (sum +ℤ pos count *ℤ more)
+shifted _ _ more _ [] count sum it = (refl, it.1, grind (integers, it))
+shifted op n more each (Value.Null ∷ rest) count sum it =
+    let later = shifted op n more each rest count sum (grind it, grind it, grind it) in
+    (grind later, grind later, grind later)
+shifted op n more each (Value.Int x ∷ rest) count sum it =
+    let later = shifted op n more each rest (length (known rest)) (total (known rest)) (grind it, refl, refl) in
+    (grind later, grind (later, it), grind (integers, later, it, each x))
+shifted _ _ _ _ (Value.Bool _ ∷ _) _ _ it = absurd (grind it)
+shifted _ _ _ _ (Value.Ratio _ _ ∷ _) _ _ it = absurd (grind it)
+shifted _ _ _ _ (Value.Date _ ∷ _) _ _ it = absurd (grind it)
+shifted _ _ _ _ (Value.Timestamp _ ∷ _) _ _ it = absurd (grind it)
+shifted _ _ _ _ (Value.Text _ ∷ _) _ _ it = absurd (grind it)
+
+-- So the total of a column plus a number is easy to come by.
+pub shifted_there : (expr a : Expr) (op : ArithOp) (n more : ℤ) (rows : List Row) (count : ℕ) (sum : ℤ)
+    → expr ≡ Expr.Arith op a (Expr.Constant (Literal.Int n))
+    → ((x : ℤ) → of_op op x n ≡ x +ℤ more)
+    → HasTotal (map (eval a) rows) count sum
+    → HasTotal (map (eval expr) rows) count (sum +ℤ pos count *ℤ more)
+shifted_there expr a op n more rows count sum is each it =
+    subst (λ values. HasTotal values count (sum +ℤ pos count *ℤ more))
+      (map-map (λ value. arith op value (Value.Int n)) (eval a) rows ∙ ap (λ expr. map (eval expr) rows) (sym is))
+      (shifted op n more each (map (eval a) rows) count sum it)

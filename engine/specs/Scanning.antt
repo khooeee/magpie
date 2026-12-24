@@ -1,0 +1,57 @@
+-- Rows by their numbers, and what a column says of them.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌
+from Rattle.core.specs.Traits.Cmp use int_cmp
+from Rattle.engine.specs.Aggregates use keep, total
+from Rattle.engine.specs.Answer use meets
+from Rattle.engine.specs.Conditions use passes
+from Rattle.engine.specs.Expressions use holds
+from Rattle.engine.specs.Progress use known
+from Rattle.engine.types use
+    column-Table as Table, expr-CmpOp as CmpOp, expr-Expr as Expr, row-Row as Row, value-Value as Value
+from RattleGenerated.Prelude use ⊤
+from RattleIntegers.Integer use ℤ
+from RattleOwnership.References use RefValue
+from native.List use get_elem?, length
+from std.Bool use Bool, false, true, ◌&&◌
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- `count` numbers from `start` on.
+abbrev pub numbers : (start count : ℕ) → List ℕ
+numbers _ zero = []
+numbers start (suc count) = numbers start count ++ [ start + count ]
+
+abbrev pub stored : RefValue Table → List ℕ → List Row
+stored table = map (Row.Stored table)
+
+abbrev pub holds_at : Expr → RefValue Table → ℕ → Bool
+holds_at condition table row = holds condition (Row.Stored table row)
+
+-- The rows from `from` up to `to` on which the condition is true.
+abbrev pub scanned : Option Expr → RefValue Table → (from to : ℕ) → List ℕ
+scanned filter table from to = keep (λ row. meets filter (Row.Stored table row)) (numbers from (to - from))
+
+-- How a column's number compares with another. There is none past the end.
+abbrev pub passes_at : {A : Type 0} → CmpOp → (whole : A → ℤ) → List A → (other : ℤ) → ℕ → Bool
+passes_at op whole items other row =
+    elim (get_elem? items row) [ none ↦ false | some item ↦ passes op (int_cmp (whole item) other) ]
+
+-- Every value is a whole number or null.
+abbrev pub is_whole : Value → Bool
+is_whole (Value.Int _) = true
+is_whole Value.Null = true
+is_whole _ = false
+
+abbrev pub all_whole : List Value → Bool
+all_whole [] = true
+all_whole (value ∷ rest) = is_whole value && all_whole rest
+
+abbrev pub HasTotal : List Value → (count : ℕ) (sum : ℤ) → Type 0
+HasTotal values count sum =
+    (all_whole values ≡ true) × (count ≡ length (known values)) × (sum ≡ total (known values))
+
+abbrev pub HasTotalIfAny : List Value → Option (ℕ × ℤ) → Type 0
+HasTotalIfAny _ none = ⊤
+HasTotalIfAny values (some it) = HasTotal values it.0 it.1

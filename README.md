@@ -46,9 +46,9 @@ Joins, subqueries, decimal literals, regular expressions and appending to existi
 
 ## What is proved
 
-The build runs `rattle-mac --prove` on all five crates. The engine's [contract](engine/src/run.rt) says that for a given plan and in-memory table, any returned rows satisfy [IsAnswer](engine/specs/Answer.antt). The specification defines a group by selecting all rows with the same key. The implementation uses a hash table and updates each group's aggregates in one pass.
+The build runs `rattle-mac --prove` on all five crates. The engine's [contract](engine/src/run.rt) says that for a given plan and in-memory table, any returned rows satisfy [IsAnswer](engine/specs/Answer.antt). The specification defines a group by selecting all rows with the same key. The implementation uses a hash table and updates each group's aggregates in one pass. Several threads each filter and group a share of the rows, and their results are then merged. The contract holds for any number of shares.
 
-The proof covers reading values from columns in memory, evaluating expressions and `LIKE`, filtering, grouping, all six aggregates, stable ordering, paging and projection. It also checks that equal values hash alike. Calendar calculations are checked against the formulas in the specification.
+The proof covers reading values from columns in memory, evaluating expressions and `LIKE`, filtering, grouping, all six aggregates, sharing and merging that work, stable ordering, paging and projection. It includes the shortcuts for comparing a column with a number, totaling a column and keeping just the first rows of an order. It also checks that equal values hash alike. Calendar calculations are checked against the formulas in the specification.
 
 The proof starts after parsing, planning and reading the required columns. Rattle checks the surrounding crates for safety. Tests check SQL translation, CSV loading, files and output formatting. The proofs allow a computation to stop without returning an answer. They rely on the specification, Rattle's toolchain, the runtime and the native compiler. They do not establish SQL standard compliance or verify the final machine code.
 
@@ -76,4 +76,4 @@ python3 bench/check.py
 python3 bench/time.py
 ```
 
-On an Apple M5, the 42 supported queries took **7.75 seconds** in optimized Rattle and **0.37 seconds** in ClickHouse. These are local sample measurements. Each total adds the faster of the second and third runs of each query. Magpie uses one core and times planning, column reads and execution before formatting. ClickHouse uses its default parallelism.
+On an Apple M5, the 42 supported queries took **0.7 seconds** in optimized Rattle and **0.2 seconds** in ClickHouse. These are local sample measurements. Each total adds the faster of the second and third runs of each query. Magpie times planning, column reads and execution before formatting. Both use all the cores.
