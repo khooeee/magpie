@@ -70,3 +70,30 @@ pub fn matches(pattern: &[Tok], text: &[u8]) -> bool
         }
     }
 }
+
+/// Are these four bytes anywhere in the text, one after the other? It looks at all of it without stopping, since many
+/// bytes at once go faster.
+fn has_run(a: u8, b: u8, c: u8, d: u8, text: &[u8]) -> bool {
+    let mut found = false;
+    let mut i = 3;
+    while i < text.len() {
+        found = found | ((text[i - 3] == a) & (text[i - 2] == b) & (text[i - 1] == c) & (text[i] == d));
+        i += 1;
+    }
+    found
+}
+
+/// `matches`, but a pattern like `%text%` first looks for the start of its text.
+pub fn is_like(pattern: &[Tok], text: &[u8]) -> bool
+    ensures { result ≡ specs.matches pattern.now text.now }
+{
+    match pattern {
+        [Tok::Any, Tok::Byte(a), Tok::Byte(b), Tok::Byte(c), Tok::Byte(d), ..] => {
+            if !has_run(*a, *b, *c, *d, text) {
+                return false;
+            }
+        }
+        _ => {}
+    }
+    matches(pattern, text)
+}

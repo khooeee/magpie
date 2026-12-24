@@ -28,26 +28,44 @@ fn add_up<T: Whole>(items: &[T], rows: &[usize]) -> (u64, i128)
     (count, total)
 }
 
+/// A column whose total was found, with how many numbers it has on these rows.
+#[derive(Clone, Copy)]
+pub enum Known {
+    Nothing,
+    Total(usize, u64, i128),
+}
+
+/// The count and the total of a column of whole numbers.
+fn total_of_column(slot: usize, table: &Table, rows: &[usize], known: &mut Known) -> Option<(u64, i128)> {
+    match *known {
+        Known::Total(other, count, total) => if other == slot { return Some((count, total)); },
+        Known::Nothing => {}
+    }
+    let (count, total) = match table.columns.get(slot) {
+        Some(Column::Int16(items)) => add_up(items, rows),
+        Some(Column::Int32(items)) => add_up(items, rows),
+        Some(Column::Int64(items)) => add_up(items, rows),
+        _ => return None,
+    };
+    *known = Known::Total(slot, count, total);
+    Some((count, total))
+}
+
 /// How many whole numbers an expression has on some rows, and their total. It is `None` for an expression that this
 /// doesn't handle.
-fn total_of(expr: &Expr, table: &Table, rows: &[usize]) -> Option<(u64, i128)>
+fn total_of(expr: &Expr, table: &Table, rows: &[usize], known: &mut Known) -> Option<(u64, i128)>
     ensures { specs.HasTotalIfAny (map (specs.eval expr.now) (specs.stored table rows.now)) result }
 {
     match expr {
-        Expr::Slot(slot) => match table.columns.get(*slot) {
-            Some(Column::Int16(items)) => return Some(add_up(items, rows)),
-            Some(Column::Int32(items)) => return Some(add_up(items, rows)),
-            Some(Column::Int64(items)) => return Some(add_up(items, rows)),
-            _ => {}
-        },
+        Expr::Slot(slot) => return total_of_column(*slot, table, rows, known),
         Expr::Arith(op, a, b) => {
             let right: &Expr = b;
             match (op, right) {
-                (ArithOp::Add, Expr::Constant(Literal::Int(n))) => match total_of(a, table, rows) {
+                (ArithOp::Add, Expr::Constant(Literal::Int(n))) => match total_of(a, table, rows, known) {
                     Some((count, total)) => return Some((count, plus(total, times(count as i128, *n)))),
                     None => {}
                 },
-                (ArithOp::Sub, Expr::Constant(Literal::Int(n))) => match total_of(a, table, rows) {
+                (ArithOp::Sub, Expr::Constant(Literal::Int(n))) => match total_of(a, table, rows, known) {
                     Some((count, total)) => return Some((count, minus(total, times(count as i128, *n)))),
                     None => {}
                 },
@@ -60,7 +78,7 @@ fn total_of(expr: &Expr, table: &Table, rows: &[usize]) -> Option<(u64, i128)>
 }
 
 /// The state of a `SUM` or an `AVG` of some rows, if their total is easy to come by.
-fn summed<'a>(agg: &Agg, table: &Table, rows: &[usize]) -> Option<Accumulator<'a>>
+fn summed<'a>(agg: &Agg, table: &Table, rows: &[usize], known: &mut Known) -> Option<Accumulator<'a>>
     ensures {
         (state : types.aggregate-Accumulator)
         → result ≡ some state
@@ -68,11 +86,11 @@ fn summed<'a>(agg: &Agg, table: &Table, rows: &[usize]) -> Option<Accumulator<'a
     }
 {
     match agg.function {
-        AggFn::Sum => match total_of(&agg.argument, table, rows) {
+        AggFn::Sum => match total_of(&agg.argument, table, rows, known) {
             Some((count, total)) => Some(Accumulator::Sum(count, total)),
             None => None,
         },
-        AggFn::Avg => match total_of(&agg.argument, table, rows) {
+        AggFn::Avg => match total_of(&agg.argument, table, rows, known) {
             Some((count, total)) => Some(Accumulator::Avg(count, total)),
             None => None,
         },
@@ -80,7 +98,7 @@ fn summed<'a>(agg: &Agg, table: &Table, rows: &[usize]) -> Option<Accumulator<'a
     }
 }
 
-pub fn add_rows<'a>(agg: &'a Agg, state: &mut Accumulator<'a>, table: &'a Table, rows: &[usize])
+pub fn add_rows<'a>(agg: &'a Agg, state: &mut Accumulator<'a>, table: &'a Table, rows: &[usize], known: &mut Known)
     ensures {
         (before : List types.row-Row)
         → specs.IsStateOf agg.now.function (specs.known (map (specs.eval agg.now.argument) before)) state.old
@@ -88,7 +106,7 @@ pub fn add_rows<'a>(agg: &'a Agg, state: &mut Accumulator<'a>, table: &'a Table,
             (specs.known (map (specs.eval agg.now.argument) (before ++ specs.stored table rows.now))) state.new
     }
 {
-    match summed(agg, table, rows) {
+    match summed(agg, table, rows, known) {
         Some(more) => return state.absorb(&more),
         None => {}
     }

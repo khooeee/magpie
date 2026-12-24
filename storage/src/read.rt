@@ -1,6 +1,7 @@
 //! Reads a table's columns.
 
-use crate::bytes::{read_bytes, read_items};
+use crate::bytes::{Stored, read_bytes, read_items};
+use crate::cells::{read_items_at, read_texts_at};
 use crate::files::{check_name, data_file, ends_file, exists, read_text, table_dir};
 use engine::{Column, Table};
 use sql::{ColType, Schema, parse_create_table};
@@ -38,49 +39,75 @@ fn are_ends(ends: &[u64], rows: usize, bytes: usize) -> bool {
 }
 
 impl StoredTable {
-    fn read_column(&self, i: usize) -> Result<Column, String> {
+    /// All of a column's items, or just those in some rows.
+    fn read_numbers<T: Stored>(&self, path: &str, rows: Option<&[usize]>) -> Result<Option<Vec<T>>, String> {
+        match rows {
+            Some(rows) => read_items_at(path, self.rows, rows),
+            None => read_items(path, self.rows),
+        }
+    }
+
+    fn read_texts(&self, i: usize, rows: Option<&[usize]>) -> Result<Option<(Vec<u8>, Vec<u64>)>, String> {
+        let (path, ends_path) = (data_file(&self.dir, i), ends_file(&self.dir, i));
+        if let Some(rows) = rows {
+            return read_texts_at(&path, &ends_path, self.rows, rows);
+        }
+        let ends = match read_items(&ends_path, self.rows)? {
+            Some(ends) => ends,
+            None => return Ok(None),
+        };
+        let data = read_bytes(&path)?;
+        Ok(if are_ends(&ends, self.rows, data.len()) { Some((data, ends)) } else { None })
+    }
+
+    fn read_column(&self, i: usize, rows: Option<&[usize]>) -> Result<Column, String> {
         let column = &self.schema.columns[i];
         let damaged = || format!("column '{}' in {} is damaged", column.name, self.dir);
         let path = data_file(&self.dir, i);
         Ok(match column.kind {
-            ColType::Int16 => Column::Int16(read_items(&path, self.rows)?.ok_or_else(damaged)?),
-            ColType::Int32 => Column::Int32(read_items(&path, self.rows)?.ok_or_else(damaged)?),
-            ColType::Int64 => Column::Int64(read_items(&path, self.rows)?.ok_or_else(damaged)?),
-            ColType::Date => Column::Date(read_items(&path, self.rows)?.ok_or_else(damaged)?),
-            ColType::Timestamp => Column::Timestamp(read_items(&path, self.rows)?.ok_or_else(damaged)?),
+            ColType::Int16 => Column::Int16(self.read_numbers(&path, rows)?.ok_or_else(damaged)?),
+            ColType::Int32 => Column::Int32(self.read_numbers(&path, rows)?.ok_or_else(damaged)?),
+            ColType::Int64 => Column::Int64(self.read_numbers(&path, rows)?.ok_or_else(damaged)?),
+            ColType::Date => Column::Date(self.read_numbers(&path, rows)?.ok_or_else(damaged)?),
+            ColType::Timestamp => Column::Timestamp(self.read_numbers(&path, rows)?.ok_or_else(damaged)?),
             ColType::Text => {
-                let ends = read_items(&ends_file(&self.dir, i), self.rows)?.ok_or_else(damaged)?;
-                let data = read_bytes(&path)?;
-                if !are_ends(&ends, self.rows, data.len()) {
-                    return Err(damaged());
-                }
+                let (data, ends) = self.read_texts(i, rows)?.ok_or_else(damaged)?;
                 Column::Text(data, ends)
             }
         })
     }
 
     /// The columns with these numbers, read at the same time.
-    fn read_columns(&self, wanted: &[usize]) -> Result<Vec<Column>, String> {
+    fn read_columns(&self, wanted: &[usize], rows: Option<&[usize]>) -> Result<Vec<Column>, String> {
         if wanted.len() < 2 {
-            return wanted.iter().map(|i| self.read_column(*i)).collect();
+            return wanted.iter().map(|i| self.read_column(*i, rows)).collect();
         }
         let (first, second) = wanted.split_at(wanted.len() / 2);
-        let (first, second) = join(|| self.read_columns(first), || self.read_columns(second));
+        let (first, second) = join(|| self.read_columns(first, rows), || self.read_columns(second, rows));
         let mut columns = first?;
         columns.extend(second?);
         Ok(columns)
     }
 
-    /// Reads just the columns in these slots.
-    pub fn read_table(&self, slots: &[usize]) -> Result<Table, String> {
+    fn read_slots(&self, slots: &[usize], rows: Option<&[usize]>) -> Result<Vec<Column>, String> {
         let count = self.schema.columns.len();
         let wanted: Vec<usize> = (0..count).filter(|i| slots.contains(i)).collect();
-        let mut found = self.read_columns(&wanted)?.into_iter();
+        let mut found = self.read_columns(&wanted, rows)?.into_iter();
         let mut columns = Vec::with_capacity(count);
         for i in 0..count {
             let column = if slots.contains(&i) { found.next() } else { None };
             columns.push(column.unwrap_or(Column::Unread));
         }
-        Ok(Table { columns, rows: self.rows })
+        Ok(columns)
+    }
+
+    /// Reads just the columns in these slots.
+    pub fn read_table(&self, slots: &[usize]) -> Result<Table, String> {
+        Ok(Table { columns: self.read_slots(slots, None)?, rows: self.rows })
+    }
+
+    /// Reads just these rows of those columns. The table has only these, in this order.
+    pub fn read_rows(&self, slots: &[usize], rows: &[usize]) -> Result<Table, String> {
+        Ok(Table { columns: self.read_slots(slots, Some(rows))?, rows: rows.len() })
     }
 }

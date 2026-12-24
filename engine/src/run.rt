@@ -1,36 +1,24 @@
 //! A whole query.
 
+use crate::best::{Candidate, settle};
+use crate::choose::best_rows;
 use crate::column::Table;
-use crate::eval::{eval_all, holds};
-use crate::expr::Expr;
+use crate::eval::eval_all;
 use crate::plan::Query;
 use crate::row::Row;
-use crate::sort::sort_first;
-use crate::scan::scan_split;
-use crate::split::{drop_split, group_split};
+use crate::split::best_groups;
 use crate::value::Value;
 
-/// The rows on which the condition is true.
-fn keep<'a, 'b>(condition: &'a Option<Expr>, rows: Vec<Row<'a, 'b>>) -> Vec<Row<'a, 'b>>
-    ensures { result ≡ specs.keep (specs.meets condition.now) rows }
-{
-    let condition = match condition {
-        None => return rows,
-        Some(condition) => condition,
-    };
-    let mut kept = Vec::new();
-    for row in rows {
-        if holds(condition, row) {
-            kept.push(row);
-        }
+/// How many rows from the first are enough to answer.
+fn count_of(query: &Query) -> Option<usize> {
+    match query.limit {
+        Some(limit) => limit.checked_add(query.offset),
+        None => None,
     }
-    kept
 }
 
 /// The rows after `OFFSET`, up to `LIMIT`.
-fn page<'r, 'a, 'b>(query: &Query, rows: &'r [Row<'a, 'b>]) -> &'r [Row<'a, 'b>]
-    ensures { result.now ≡ specs.limited query.now.limit (drop query.now.offset rows.now) }
-{
+fn page<'r, 'a>(query: &Query, rows: &'r [Candidate<'a>]) -> &'r [Candidate<'a>] {
     let rest = if query.offset <= rows.len() { &rows[query.offset..] } else { &rows[rows.len()..] };
     match query.limit {
         Some(limit) => if limit <= rest.len() { &rest[..limit] } else { rest },
@@ -38,47 +26,38 @@ fn page<'r, 'a, 'b>(query: &Query, rows: &'r [Row<'a, 'b>]) -> &'r [Row<'a, 'b>]
     }
 }
 
-/// Everything after grouping. Only the rows that are returned get built.
-fn finish<'a>(query: &'a Query, rows: Vec<Row<'a, '_>>) -> Vec<Vec<Value<'a>>>
-    ensures {
-        (ordered : List types.row-Row)
-        × specs.IsOrdered query.now.order (specs.keep (specs.meets query.now.having) rows) ordered
-        × (result ≡ specs.projected query.now ordered)
+/// The numbers of the rows that answer a query without `GROUP BY`, in order.
+pub fn choose(query: &Query, table: &Table, threads: usize) -> Vec<usize> {
+    let count = count_of(query);
+    let mut best = best_rows(query, table, 0, table.rows, count, threads);
+    settle(&query.order, &mut best, count);
+    let mut chosen = Vec::new();
+    for candidate in page(query, &best.rows) {
+        chosen.push(candidate.first);
     }
-{
-    let count = match query.limit {
-        Some(limit) => limit.checked_add(query.offset),
-        None => None,
-    };
-    let sorted = sort_first(&query.order, keep(&query.having, rows), count);
-    let mut answer = Vec::new();
-    for row in page(query, &sorted) {
-        answer.push(eval_all(&query.project, *row));
+    chosen
+}
+
+/// What the query selects of these rows.
+pub fn show<'a>(query: &'a Query, table: &'a Table, rows: &[usize]) -> Vec<Vec<Value<'a>>> {
+    let mut answer = Vec::with_capacity(rows.len());
+    for row in rows {
+        answer.push(eval_all(&query.project, Row::Stored(table, *row)));
     }
     answer
 }
 
-pub fn run<'a>(query: &'a Query, table: &'a Table, threads: usize) -> Vec<Vec<Value<'a>>>
-    ensures { specs.IsAnswer query.now table result }
-{
-    match &query.grouping {
-        None => {
-            let kept = scan_split(&query.filter, table, 0, table.rows, threads);
-            let mut rows = Vec::with_capacity(kept.len());
-            for row in kept {
-                rows.push(Row::Stored(table, row));
-            }
-            return finish(query, rows);
-        }
-        Some(grouping) => {
-            let groups = group_split(grouping, &query.filter, table, threads);
-            let mut built = Vec::with_capacity(groups.len());
-            for values in &groups {
-                built.push(Row::Built(values));
-            }
-            let answer = finish(query, built);
-            drop_split(groups, threads);
-            return answer;
-        }
+pub fn run<'a>(query: &'a Query, table: &'a Table, threads: usize) -> Vec<Vec<Value<'a>>> {
+    let grouping = match &query.grouping {
+        None => return show(query, table, &choose(query, table, threads)),
+        Some(grouping) => grouping,
+    };
+    let count = count_of(query);
+    let mut best = best_groups(query, grouping, table, count, threads);
+    settle(&query.order, &mut best, count);
+    let mut answer = Vec::new();
+    for candidate in page(query, &best.rows) {
+        answer.push(eval_all(&query.project, Row::Built(&candidate.values)));
     }
+    answer
 }

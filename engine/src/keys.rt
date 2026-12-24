@@ -1,0 +1,66 @@
+//! When two rows have the same key, for `GROUP BY`.
+
+use crate::column::Table;
+use crate::eval::value_of;
+use crate::expr::Expr;
+use crate::row::Row;
+use std::hash::{FoldHasher, Hash, Hasher};
+
+/// Is this column itself one of the keys?
+fn has_slot(keys: &[Expr], slot: usize) -> bool {
+    for key in keys {
+        match key {
+            Expr::Slot(other) => if *other == slot { return true; },
+            _ => {}
+        }
+    }
+    false
+}
+
+/// Does the expression read only columns that are keys themselves? Then those decide what it comes to.
+fn is_decided(expr: &Expr, keys: &[Expr]) -> bool {
+    match expr {
+        Expr::Slot(slot) => has_slot(keys, *slot),
+        Expr::Constant(_) => true,
+        Expr::Compare(_, a, b) => is_decided(a, keys) && is_decided(b, keys),
+        Expr::And(a, b) => is_decided(a, keys) && is_decided(b, keys),
+        Expr::Or(a, b) => is_decided(a, keys) && is_decided(b, keys),
+        Expr::Arith(_, a, b) => is_decided(a, keys) && is_decided(b, keys),
+        Expr::Not(a) => is_decided(a, keys),
+        Expr::Like(a, _) => is_decided(a, keys),
+        Expr::IsIn(a, _) => is_decided(a, keys),
+        Expr::Call(_, a) => is_decided(a, keys),
+        Expr::Choose(condition, yes, no) => {
+            is_decided(condition, keys) && is_decided(yes, keys) && is_decided(no, keys)
+        }
+    }
+}
+
+/// The keys that decide the others. Rows on which these are the same have the same key.
+pub fn deciding<'a>(keys: &'a [Expr]) -> Vec<&'a Expr> {
+    let mut found = Vec::new();
+    for key in keys {
+        match key {
+            Expr::Slot(_) => found.push(key),
+            _ => if !is_decided(key, keys) { found.push(key); },
+        }
+    }
+    found
+}
+
+pub fn hash_row(keys: &[&Expr], table: &Table, row: usize) -> u64 {
+    let mut hasher = FoldHasher::default();
+    for key in keys {
+        value_of(*key, Row::Stored(table, row)).hash(&mut hasher);
+    }
+    hasher.finish()
+}
+
+pub fn have_same_key(keys: &[&Expr], table: &Table, one: usize, other: usize) -> bool {
+    for key in keys {
+        if value_of(*key, Row::Stored(table, one)) != value_of(*key, Row::Stored(table, other)) {
+            return false;
+        }
+    }
+    true
+}

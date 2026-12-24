@@ -1,21 +1,44 @@
 //! Gets a query ready to run.
 
-use engine::{Table, Value, run, slots_of};
+use engine::{Table, Value, choose, run, show, shown_slots, slots_of};
 use sql::{Plan, parse_select, plan};
-use storage::open_table;
+use storage::{StoredTable, open_table};
 
 /// A planned query with the columns that it reads.
 pub struct Prepared {
     plan: Plan,
     table: Table,
+    /// Without `GROUP BY`, which rows of that table to show.
+    chosen: Option<Vec<usize>>,
+}
+
+/// With more rows than this, it is faster to read whole columns.
+const FEW: usize = 1000;
+
+/// Finds which rows a query without `GROUP BY` shows before it reads the columns that are only shown.
+fn prepare_rows(stored: &StoredTable, plan: Plan) -> Result<Prepared, String> {
+    let (read, shown) = (slots_of(&plan.query), shown_slots(&plan.query));
+    let table = stored.read_table(&read)?;
+    let rows = choose(&plan.query, &table, shares());
+    if shown.iter().all(|slot| read.contains(slot)) {
+        return Ok(Prepared { plan, table, chosen: Some(rows) });
+    }
+    if rows.len() > FEW {
+        return Ok(Prepared { plan, table: stored.read_table(&shown)?, chosen: Some(rows) });
+    }
+    let table = stored.read_rows(&shown, &rows)?;
+    Ok(Prepared { plan, table, chosen: Some((0..rows.len()).collect()) })
 }
 
 pub fn prepare(db: &str, sql: &str) -> Result<Prepared, String> {
     let select = parse_select(sql)?;
     let stored = open_table(db, &select.table)?;
     let plan = plan(&stored.schema, stored.rows, &select)?;
+    if plan.query.grouping.is_none() {
+        return prepare_rows(&stored, plan);
+    }
     let table = stored.read_table(&slots_of(&plan.query))?;
-    Ok(Prepared { plan, table })
+    Ok(Prepared { plan, table, chosen: None })
 }
 
 /// How many shares to split the work into. With two for each core, a slow core doesn't hold up the others for long.
@@ -33,6 +56,9 @@ impl Prepared {
     }
 
     pub fn run(&self) -> Vec<Vec<Value<'_>>> {
-        run(&self.plan.query, &self.table, shares())
+        match &self.chosen {
+            Some(rows) => show(&self.plan.query, &self.table, rows),
+            None => run(&self.plan.query, &self.table, shares()),
+        }
     }
 }

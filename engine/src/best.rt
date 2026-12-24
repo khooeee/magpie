@@ -1,0 +1,103 @@
+//! The first rows of an answer, or as many of them as `LIMIT` asks for.
+
+use crate::order::{compare_keys, set_keys};
+use crate::plan::OrderKey;
+use crate::row::Row;
+use crate::value::Value;
+use std::cmp::Ordering;
+
+/// A row that may be in the answer.
+#[derive(Drop)]
+pub struct Candidate<'a> {
+    /// What the keys of `ORDER BY` come to.
+    pub keys: Vec<Value<'a>>,
+    /// The number of the row, or of the first row of its group. Where the keys tie, the lowest goes first.
+    pub first: usize,
+    /// For a group, its key and its aggregates.
+    pub values: Vec<Value<'a>>,
+}
+
+#[derive(Drop)]
+pub struct Best<'a> {
+    pub rows: Vec<Candidate<'a>>,
+    /// Whether the first `LIMIT` of them are there and in order.
+    pub is_cut: bool,
+}
+
+/// There are at least this many rows between two sorts.
+const SPARE: usize = 32;
+
+pub fn none_yet<'a>() -> Best<'a> {
+    Best { rows: Vec::new(), is_cut: false }
+}
+
+/// Compares a row with a candidate.
+fn compare_row(order: &[OrderKey], keys: &[Value<'_>], first: usize, other: &Candidate<'_>) -> Ordering {
+    match compare_keys(order, keys, &other.keys) {
+        Ordering::Equal => first.cmp(&other.first),
+        found => found,
+    }
+}
+
+/// Are there enough rows that go before this one?
+pub fn is_late(order: &[OrderKey], best: &Best<'_>, count: Option<usize>, keys: &[Value<'_>], first: usize) -> bool {
+    let count = match count {
+        Some(count) => count,
+        None => return false,
+    };
+    if !best.is_cut || count == 0 {
+        return false;
+    }
+    match best.rows.get(count - 1) {
+        Some(last) => match compare_row(order, keys, first, last) {
+            Ordering::Less => false,
+            _ => true,
+        },
+        None => false,
+    }
+}
+
+/// Puts the rows in order, and drops those that come too late.
+pub fn settle<'a>(order: &[OrderKey], best: &mut Best<'a>, count: Option<usize>) {
+    best.rows.sort_by(|a, b| compare_row(order, &a.keys, a.first, b));
+    match count {
+        Some(count) => if count <= best.rows.len() {
+            best.rows.truncate(count);
+            best.is_cut = true;
+        },
+        None => {}
+    }
+}
+
+/// Offers a row. `keys` is only for reuse from row to row.
+pub fn offer<'a>(
+    order: &'a [OrderKey], best: &mut Best<'a>, count: Option<usize>, keys: &mut Vec<Value<'a>>, first: usize,
+    row: Row<'a, '_>, values: &Vec<Value<'a>>,
+) {
+    set_keys(keys, order, row);
+    if is_late(order, best, count, keys, first) {
+        return;
+    }
+    match count {
+        Some(most) => if best.rows.len() / 2 >= most && best.rows.len() >= SPARE { settle(order, best, count); },
+        None => {}
+    }
+    best.rows.push(Candidate { keys: keys.clone(), first, values: values.clone() });
+}
+
+/// The best of both.
+pub fn join_best<'a>(order: &[OrderKey], mut best: Best<'a>, mut others: Best<'a>, count: Option<usize>) -> Best<'a> {
+    if others.rows.is_empty() {
+        return best;
+    }
+    if best.rows.is_empty() {
+        return others;
+    }
+    best.rows.append(&mut others.rows);
+    best.is_cut = false;
+    match count {
+        Some(most) => if best.rows.len() > most { settle(order, &mut best, count); },
+        None => {}
+    }
+    best
+}

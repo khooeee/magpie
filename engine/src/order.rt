@@ -1,0 +1,47 @@
+//! `ORDER BY`: what a row's keys come to, and which of two rows goes first.
+
+use crate::compare::compare;
+use crate::eval::value_of;
+use crate::plan::OrderKey;
+use crate::row::Row;
+use crate::value::Value;
+use std::cmp::Ordering;
+
+/// The first value and the rest. Every row has a value for each key, so the null is never used.
+fn split<'a, 'k>(values: &'k [Value<'a>]) -> (Value<'a>, &'k [Value<'a>])
+    ensures { (result.0 ≡ specs.first_or_null values.now) × (result.1.now ≡ specs.after_first values.now) }
+{
+    match values.split_first() {
+        Some((first, rest)) => (*first, rest),
+        None => (Value::Null, values),
+    }
+}
+
+/// Compares two rows by what their keys came to, from the first key to the last.
+pub fn compare_keys(mut order: &[OrderKey], mut a: &[Value<'_>], mut b: &[Value<'_>]) -> Ordering
+    ensures { result ≡ specs.by_values order.now a.now b.now }
+{
+    while let Some((key, later)) = order.split_first() {
+        let (x, rest_of_a) = split(a);
+        let (y, rest_of_b) = split(b);
+        let first = if key.descending { compare(x, y).reverse() } else { compare(x, y) };
+        match first {
+            Ordering::Equal => {}
+            _ => return first,
+        }
+        order = later;
+        a = rest_of_a;
+        b = rest_of_b;
+    }
+    Ordering::Equal
+}
+
+/// Puts what a row's keys come to where the last row's were.
+pub fn set_keys<'a>(keys: &mut Vec<Value<'a>>, order: &'a [OrderKey], row: Row<'a, '_>)
+    ensures { keys.new ≡ specs.values_of order.now row }
+{
+    keys.clear();
+    for key in order {
+        keys.push(value_of(&key.expr, row));
+    }
+}
