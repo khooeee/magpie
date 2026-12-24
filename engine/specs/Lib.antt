@@ -11,6 +11,7 @@ pub mod Answer
 pub mod Progress
 pub mod Keys
 pub mod Grouping
+pub mod Sharing
 pub mod Scanning
 pub mod Sorting
 pub mod Lemmas
@@ -25,5 +26,6 @@ pub from Answer use *
 pub from Progress use *
 pub from Keys use *
 pub from Grouping use *
+pub from Sharing use *
 pub from Scanning use *
 pub from Sorting use *

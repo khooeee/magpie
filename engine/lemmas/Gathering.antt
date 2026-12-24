@@ -27,6 +27,14 @@ pub no_rows : (alike : ℕ → ℕ → Bool) (row : ℕ) (rows : List ℕ) → a
 no_rows _ _ [] _ = refl
 no_rows alike row (first ∷ rest) lacks = grind (lacks, no_rows alike row rest)
 
+pub none_gathered : (like : Likeness) (aggs : List Agg) (table : RefValue Table) (groups : Groups)
+    → groups.list ≡ []
+    → AreLinked groups.heads []
+    → AreGathered like aggs table [] groups
+none_gathered like aggs table groups is_empty linked =
+    subst (λ list. AreGathered like aggs table [] (record { list = list; heads = groups.heads })) (sym is_empty)
+      (refl, tt, (tt, refl, linked))
+
 mod _ {like : Likeness} (is_like : IsLikeness like) (aggs : List Agg) (table : RefValue Table) (rows : List ℕ) (row : ℕ) where
   among_rows : (groups : Groups)
       → AreGathered like aggs table rows groups

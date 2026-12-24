@@ -104,6 +104,22 @@ mod _ {A : Type 0} {equal : A → A → Bool} (laws : IsEquivalence equal) where
       → distinct equal (xs ++ [ x ]) ≡ cond (among equal x xs) (distinct equal xs) (distinct equal xs ++ [ x ])
   distinct_append xs x = distinct_two xs [ x ] ∙ grind (append-nil (distinct equal xs))
 
+  -- Taking out all that are the same as some items leaves the others as they are.
+  pub distinct_keep : (test : A → Bool)
+      → ((x y : A) → equal x y ≡ true → test x ≡ test y)
+      → (xs : List A) → distinct equal (keep test xs) ≡ keep test (distinct equal xs)
+  distinct_keep _ _ [] = refl
+  distinct_keep test same (x ∷ rest) =
+      let later = distinct_keep test same rest in
+      let others = distinct equal rest in
+      by_bool (test x)
+        (λ e.
+          let swapped = keep_same (λ y. test y && unlike x y) (λ y. unlike x y && test y) (λ y. grind) others in
+          grind (e, later, keep_keep (unlike x) test others, keep_keep test (unlike x) others, swapped))
+        λ e.
+          let none = keep_same test (λ y. unlike x y && test y) (λ y. grind (same x y, e)) others in
+          grind (e, later, keep_keep test (unlike x) others, none)
+
   -- ---- Lists of the same items
 
   without_one : (x : A) (ys : List A)

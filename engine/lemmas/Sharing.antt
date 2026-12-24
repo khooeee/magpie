@@ -1,0 +1,216 @@
+-- What is shared out in buckets is still right in each of them.
+
+from Prim.Native.Nat use ℕ
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool, equals_itself, nat_total
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set_other, at_set_same, same_or_not
+from Rattle.core.specs.Traits.Cmp use is_eq, nat_cmp
+from Rattle.engine.specs.Aggregates use keep
+from Rattle.engine.specs.Grouping use AreGathered, AreGroupsOf, HaveTaken, firsts_of, hashes_of, rows_like
+from Rattle.engine.specs.Keys use Likeness
+from Rattle.engine.specs.Lemmas.Distinct use distinct_keep
+from Rattle.engine.specs.Lemmas.Keys use IsLikeness
+from Rattle.engine.specs.Lemmas.Lists use keep_append, keep_keep, keep_same, map_append
+from Rattle.engine.specs.Lemmas.Merging use same_taken
+from Rattle.engine.specs.Progress use AreStatesOf
+from Rattle.engine.specs.Scanning use stored
+from Rattle.engine.specs.Sharing use
+    ArePiecesOf, IsPieceOf, HaveGroups, HaveRows, bucket_of, goes_in, groups_in, hashed, rows_in
+from Rattle.engine.types use column-Table as Table, group-Group as Group, groups-Groups as Groups, pieces-Piece as Piece, plan-Agg as Agg
+from RattleOwnership.References use RefValue
+from native.List use get_elem?, length, length-set, set
+from std.Bool use Bool, false, true, ◌&&◌
+from std.List use List, [], append-nil, append_assoc, map, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌≢◌
+from std.Option use none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub gathered_groups : (like : Likeness) (aggs : List Agg) (table : RefValue Table) (rows : List ℕ) (groups : Groups)
+    → AreGathered like aggs table rows groups
+    → AreGroupsOf like aggs table rows groups.list
+gathered_groups _ _ _ _ _ it = (it.0, it.2.1, it.1)
+
+mod _ {like : Likeness} (is_like : IsLikeness like) (aggs : List Agg) (table : RefValue Table) (bucket : ℕ) where
+  rows_still : (rows : List ℕ) (first : ℕ)
+      → goes_in bucket (like.hash first) ≡ true
+      → rows_like like table rows first ≡ rows_like like table (rows_in like bucket rows) first
+  rows_still rows first e =
+      let goes = λ (row : ℕ). goes_in bucket (like.hash row) in
+      ap (stored table)
+        (keep_same (like.alike first) (λ row. goes row && like.alike first row)
+            (λ row.
+              by_bool (like.alike first row)
+                (λ same. grind (same, e, is_like.same_hash first row same))
+                λ differ. grind differ) rows
+          ∙ sym (keep_keep (like.alike first) goes rows))
+
+  -- The groups of a bucket, given that each has the hash of its first row.
+  abbrev HasPart : List ℕ → List Group → List Group → Type 0
+  HasPart rows groups part =
+      (firsts_of part ≡ rows_in like bucket (firsts_of groups))
+      × (hashes_of part ≡ map like.hash (firsts_of part))
+      × HaveTaken aggs (rows_like like table (rows_in like bucket rows)) part
+
+  its_part : (rows : List ℕ) (groups : List Group)
+      → hashes_of groups ≡ map like.hash (firsts_of groups)
+      → HaveTaken aggs (rows_like like table rows) groups
+      → HasPart rows groups (groups_in bucket groups)
+  its_part _ [] _ _ = (refl, refl, tt)
+  its_part rows (group ∷ rest) hashes it =
+      let is_hash : group.hash ≡ like.hash group.first = grind hashes in
+      let later : HasPart rows rest (groups_in bucket rest) = its_part rows rest (grind hashes) it.1 in
+      by_bool (goes_in bucket group.hash)
+        (λ e.
+          let taken = subst (λ rows. AreStatesOf aggs rows group.states)
+            (rows_still rows group.first (ap (goes_in bucket) (sym is_hash) ∙ e)) it.0 in
+          subst (HasPart rows (group ∷ rest)) (sym (kept e))
+            (grind (later.0, is_hash, e), grind (later.1, is_hash), (taken, later.2)))
+        λ e.
+          subst (HasPart rows (group ∷ rest)) (sym (left_out e)) (grind (later.0, is_hash, e), later.1, later.2)
+    where
+      kept : goes_in bucket group.hash ≡ true → groups_in bucket (group ∷ rest) ≡ group ∷ groups_in bucket rest
+      kept e = grind e
+      left_out : goes_in bucket group.hash ≡ false → groups_in bucket (group ∷ rest) ≡ groups_in bucket rest
+      left_out e = grind e
+
+  pub bucket_part : (rows : List ℕ) (groups : List Group)
+      → AreGroupsOf like aggs table rows groups
+      → AreGroupsOf like aggs table (rows_in like bucket rows) (groups_in bucket groups)
+  bucket_part rows groups it =
+      let part = its_part rows groups it.1 it.2 in
+      let goes = λ (row : ℕ). goes_in bucket (like.hash row) in
+      let same = λ (one other : ℕ) (e : like.alike one other ≡ true). ap (goes_in bucket) (is_like.same_hash one other e) in
+      (part.0 ∙ ap (rows_in like bucket) it.0 ∙ sym (distinct_keep is_like.laws goes same rows), part.1, part.2)
+
+  -- What was gathered of the first rows makes a piece with the others.
+  pub one_piece : (rows early late : List ℕ) (groups : Groups) (piece : Piece)
+      → rows ≡ early ++ late
+      → AreGathered like aggs table early groups
+      → piece ≡ record { groups = groups_in bucket groups.list; rows = hashed like (rows_in like bucket late) }
+      → IsPieceOf like aggs table (rows_in like bucket rows) piece
+  one_piece rows early late groups piece split it is =
+      let goes = λ (row : ℕ). goes_in bucket (like.hash row) in
+      let of_early = bucket_part early groups.list (gathered_groups like aggs table early groups it) in
+      (rows_in like bucket early, rows_in like bucket late,
+        ap (rows_in like bucket) split ∙ keep_append goes early late,
+        subst (AreGroupsOf like aggs table (rows_in like bucket early)) (sym (ap (λ piece. piece.groups) is)) of_early,
+        ap (λ piece. piece.rows) is)
+
+mod _ (like : Likeness) (aggs : List Agg) (table : RefValue Table) where
+  pub more_pieces : (rows more : List ℕ) (pieces later : List Piece)
+      → ArePiecesOf like aggs table rows pieces
+      → ArePiecesOf like aggs table more later
+      → ArePiecesOf like aggs table (rows ++ more) (pieces ++ later)
+  more_pieces rows more [] later is_empty it =
+      subst (λ rows. ArePiecesOf like aggs table rows later) (sym (ap (◌++ more) is_empty)) it
+  more_pieces rows more (piece ∷ rest) later (here, left, split, is_piece, others) it =
+      (here, left ++ more, ap (◌++ more) split ∙ append_assoc here left more, is_piece,
+        more_pieces left more rest later others it)
+
+-- ---- Putting rows and groups in their pieces, one at a time
+
+-- What each piece is once it changed.
+abbrev pub AreChanged : (change : (bucket : ℕ) → Piece → Piece) → (old new : List Piece) → Type 0
+AreChanged change old new =
+    (length new ≡ length old)
+    × ((bucket : ℕ) (piece : Piece)
+      → get_elem? old bucket ≡ some piece
+      → get_elem? new bucket ≡ some (change bucket piece))
+
+mod _ (before after : ℕ → Piece → Piece) (target : ℕ)
+    (others : (bucket : ℕ) (piece : Piece) → bucket ≢ target → after bucket piece ≡ before bucket piece)
+    (old now : List Piece) (it : AreChanged before old now) where
+  one_change : (piece new : Piece)
+      → get_elem? now target ≡ some piece
+      → ((first : Piece) → before target first ≡ piece → after target first ≡ new)
+      → AreChanged after old (set now target new)
+  one_change piece new at step =
+      (length-set now target new ∙ it.0,
+        λ bucket first here.
+          elim (same_or_not bucket target) [
+            | inl same ↦
+                let there : get_elem? old target ≡ some first = ap (get_elem? old) (sym same) ∙ here in
+                let is : before target first ≡ piece = grind (it.1 target first there, at) in
+                ap (get_elem? (set now target new)) same ∙ at_set_same now target new (at_bound now target at)
+                ∙ ap some (sym (step first is)) ∙ ap (λ bucket. some (after bucket first)) (sym same)
+            | inr differs ↦
+                at_set_other now target bucket new differs ∙ it.1 bucket first here
+                ∙ ap some (sym (others bucket first differs))
+          ])
+
+  no_change : get_elem? now target ≡ none → AreChanged after old now
+  no_change lacks =
+      (it.0,
+        λ bucket first here.
+          elim (same_or_not bucket target) [
+            | inl same ↦ absurd (grind (it.1 bucket first here, same, lacks))
+            | inr differs ↦ it.1 bucket first here ∙ ap some (sym (others bucket first differs))
+          ])
+
+its_bucket : (hash : ℕ) → goes_in (bucket_of hash) hash ≡ true
+its_bucket hash = ap is_eq (equals_itself nat_total (bucket_of hash))
+
+other_bucket : (bucket hash : ℕ) → bucket ≢ bucket_of hash → goes_in bucket hash ≡ false
+other_bucket bucket hash differs =
+    by_bool (goes_in bucket hash)
+      (λ e. absurd (differs (grind e)))
+      λ e. e
+
+mod _ (done : List Group) (group : Group) (old now : List Piece) (it : HaveGroups done old now) where
+  abbrev one_group : List Group → (bucket : ℕ) → Piece → Piece
+  one_group groups bucket piece = record { groups = piece.groups ++ groups_in bucket groups; rows = piece.rows }
+
+  passes : (bucket : ℕ) (piece : Piece)
+      → bucket ≢ bucket_of group.hash
+      → one_group (done ++ [ group ]) bucket piece ≡ one_group done bucket piece
+  passes bucket piece differs =
+      grind (keep_append (λ (group : Group). goes_in bucket group.hash) done [ group ],
+        other_bucket bucket group.hash differs, append-nil (groups_in bucket done))
+
+  pub one_more_group : (piece : Piece)
+      → get_elem? now (bucket_of group.hash) ≡ some piece
+      → HaveGroups (done ++ [ group ]) old
+          (set now (bucket_of group.hash) (record { groups = piece.groups ++ [ group ]; rows = piece.rows }))
+  one_more_group piece at =
+      one_change (one_group done) (one_group (done ++ [ group ])) (bucket_of group.hash) passes old now it piece _ at
+        λ first is.
+          let bucket = bucket_of group.hash in
+          grind (is, keep_append (λ (group : Group). goes_in bucket group.hash) done [ group ], its_bucket group.hash,
+            append_assoc first.groups (groups_in bucket done) [ group ])
+
+  pub no_more_groups : get_elem? now (bucket_of group.hash) ≡ none → HaveGroups (done ++ [ group ]) old now
+  no_more_groups =
+      no_change (one_group done) (one_group (done ++ [ group ])) (bucket_of group.hash) passes old now it
+
+mod _ (like : Likeness) (done : List ℕ) (row : ℕ) (old now : List Piece) (it : HaveRows like done old now) where
+  abbrev one_row : List ℕ → (bucket : ℕ) → Piece → Piece
+  one_row rows bucket piece =
+      record { groups = piece.groups; rows = piece.rows ++ hashed like (rows_in like bucket rows) }
+
+  both : (bucket : ℕ)
+      → hashed like (rows_in like bucket (done ++ [ row ]))
+        ≡ hashed like (rows_in like bucket done) ++ hashed like (rows_in like bucket [ row ])
+  both bucket =
+      ap (hashed like) (keep_append (λ (row : ℕ). goes_in bucket (like.hash row)) done [ row ])
+      ∙ map_append (λ (row : ℕ). (like.hash row, row)) (rows_in like bucket done) (rows_in like bucket [ row ])
+
+  row_passes : (bucket : ℕ) (piece : Piece)
+      → bucket ≢ bucket_of (like.hash row)
+      → one_row (done ++ [ row ]) bucket piece ≡ one_row done bucket piece
+  row_passes bucket piece differs =
+      grind (both bucket, other_bucket bucket (like.hash row) differs, append-nil (hashed like (rows_in like bucket done)))
+
+  pub one_more_row : (piece : Piece)
+      → get_elem? now (bucket_of (like.hash row)) ≡ some piece
+      → HaveRows like (done ++ [ row ]) old
+          (set now (bucket_of (like.hash row))
+            (record { groups = piece.groups; rows = piece.rows ++ [ (like.hash row, row) ] }))
+  one_more_row piece at =
+      one_change (one_row done) (one_row (done ++ [ row ])) (bucket_of (like.hash row)) row_passes old now it piece _ at
+        λ first is.
+          let bucket = bucket_of (like.hash row) in
+          grind (is, both bucket, its_bucket (like.hash row),
+            append_assoc first.rows (hashed like (rows_in like bucket done)) [ (like.hash row, row) ])
+
+  pub no_more_rows : get_elem? now (bucket_of (like.hash row)) ≡ none → HaveRows like (done ++ [ row ]) old now
+  no_more_rows =
+      no_change (one_row done) (one_row (done ++ [ row ])) (bucket_of (like.hash row)) row_passes old now it

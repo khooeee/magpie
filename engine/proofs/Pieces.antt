@@ -1,0 +1,150 @@
+-- Rows and groups in the buckets of their hashes.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Pieces ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌<◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, has_some
+from Rattle.core.specs.Sequences.Slice use LendsAt
+from Rattle.engine.crate.needs use
+    pieces-no_pieces-loop-pieces-init-goal, pieces-no_pieces-loop-pieces-preserved-goal,
+    pieces-put_together-loop-piece-init-goal, pieces-put_together-loop-piece-preserved-goal,
+    pieces-put_together-returns-goal, pieces-share_out-returns-clause-pieces-goal,
+    pieces-spread_groups-loop-group-init-goal, pieces-spread_groups-loop-group-preserved-goal,
+    pieces-spread_groups-returns-goal, pieces-spread_rows-loop-row-init-goal,
+    pieces-spread_rows-loop-row-preserved-goal, pieces-spread_rows-returns-goal
+from Rattle.engine.specs.Keys use likeness
+from Rattle.engine.specs.Lemmas.Gathering use none_gathered
+from Rattle.engine.specs.Lemmas.Keys use is_likeness
+from Rattle.engine.specs.Lemmas.Linking use or_last
+from Rattle.engine.specs.Lemmas.Sharing use
+    gathered_groups, no_more_groups, no_more_rows, one_more_group, one_more_row, one_piece
+from Rattle.engine.specs.Sharing use ArePiecesOf, bucket_of, no_piece
+from native.List use get_elem?-eq-none, length, length-append, take-append-drop
+from std.List use [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Path use refl, sym, ◌≡◌
+
+pub pieces-no_pieces-loop-pieces-init {𝓁} : pieces-no_pieces-loop-pieces-init-goal {𝓁}
+pieces-no_pieces-loop-pieces-init facts = (grind, λ _ _ at. absurd (grind at))
+
+pub pieces-no_pieces-loop-pieces-preserved {𝓁} : pieces-no_pieces-loop-pieces-preserved-goal {𝓁}
+pieces-no_pieces-loop-pieces-preserved facts =
+    let pieces = facts.loop-pieces.pieces in
+    let (count, each) = facts.loop-pieces.invariant in
+    (grind (length-append pieces [ no_piece ], count),
+      λ bucket piece at.
+        elim (or_last pieces no_piece bucket piece (grind at)) [
+          | inl before ↦ each bucket piece before.1
+          | inr last ↦ last.1
+        ])
+
+pub pieces-spread_groups-loop-group-init {𝓁} : pieces-spread_groups-loop-group-init-goal {𝓁}
+pieces-spread_groups-loop-group-init facts =
+    ([], grind, (refl, λ bucket piece at. grind (at, append-nil piece.groups)))
+
+pub pieces-spread_groups-loop-group-preserved {𝓁} : pieces-spread_groups-loop-group-preserved-goal {𝓁}
+pieces-spread_groups-loop-group-preserved facts =
+    let (done, split, have) = facts.loop-group.invariant in
+    let group = facts.in-Some.field-0 in
+    (done ++ [ group ], grind (split, append_assoc done [ group ] facts.borrow-next.new),
+      elim facts.match-get_mut.branch [
+        | inl way ↦
+            let piece = way.in-Some-get_mut.field-0 in
+            let lent : LendsAt facts.deref_mut.result (bucket_of group.hash) piece = grind in
+            grind (one_more_group done group facts.args.pieces.old facts.loop-group.pieces have piece.old (grind lent), lent)
+        | inr way ↦
+            grind (no_more_groups done group facts.args.pieces.old facts.loop-group.pieces have
+              (get_elem?-eq-none facts.loop-group.pieces grind))
+      ])
+
+pub pieces-spread_groups-returns {𝓁} : pieces-spread_groups-returns-goal {𝓁}
+pieces-spread_groups-returns facts =
+    let (done, split, have) = facts.loop-group.invariant in
+    let all : done ≡ facts.args.groups = grind (split, append-nil done) in
+    grind (have, all)
+
+pub pieces-spread_rows-loop-row-init {𝓁} : pieces-spread_rows-loop-row-init-goal {𝓁}
+pieces-spread_rows-loop-row-init facts =
+    ([], grind, (refl, λ bucket piece at. grind (at, append-nil piece.rows)))
+
+pub pieces-spread_rows-loop-row-preserved {𝓁} : pieces-spread_rows-loop-row-preserved-goal {𝓁}
+pieces-spread_rows-loop-row-preserved facts =
+    let like = likeness facts.args.keys.now facts.args.table in
+    let (done, split, have) = facts.loop-row.invariant in
+    let row = facts.in-Some.field-0.now in
+    (done ++ [ row ], grind (split, append_assoc done [ row ] facts.borrow-next.new),
+      elim facts.match-get_mut.branch [
+        | inl way ↦
+            let piece = way.in-Some-get_mut.field-0 in
+            let lent : LendsAt facts.deref_mut.result (bucket_of (like.hash row)) piece = grind in
+            grind (one_more_row like done row facts.args.pieces.old facts.loop-row.pieces have piece.old (grind lent), lent)
+        | inr way ↦
+            grind (no_more_rows like done row facts.args.pieces.old facts.loop-row.pieces have
+              (get_elem?-eq-none facts.loop-row.pieces grind))
+      ])
+
+pub pieces-spread_rows-returns {𝓁} : pieces-spread_rows-returns-goal {𝓁}
+pieces-spread_rows-returns facts =
+    let (done, split, have) = facts.loop-row.invariant in
+    let all : done ≡ facts.args.rows.now = grind (split, append-nil done) in
+    grind (have, all)
+
+pub pieces-share_out-returns-clause-pieces {𝓁} : pieces-share_out-returns-clause-pieces-goal {𝓁}
+pieces-share_out-returns-clause-pieces facts bucket piece at =
+    let keys = facts.args.keys.now in
+    let table = facts.args.table in
+    let aggs = facts.args.grouping.now.aggs in
+    let rows = facts.args.rows.now in
+    let empty = facts.no_pieces-pieces.result in
+    let tried = facts.split_at-tried.result.0.now in
+    let rest = facts.split_at-tried.result.1.now in
+    let split : rows ≡ tried ++ rest = grind (take-append-drop facts.if-len-lt4096.value rows) in
+    let start = none_gathered (likeness keys table) aggs table facts.no_groups-groups.result
+      facts.no_groups-groups.ensures.list facts.no_groups-groups.ensures.linked in
+    let gathered = facts.gather.ensures.value [] start in
+    let within : bucket < length empty =
+      grind (at_bound facts.borrow-spread_groups.new bucket at, facts.spread_groups.ensures.value.0) in
+    let (first, there) = has_some empty bucket within in
+    let is_empty = facts.no_pieces-pieces.ensures.empty bucket first there in
+    elim facts.if-len.branch [
+      | inl way ↦
+          let listed = way.spread_rows.ensures.value.1 bucket first there in
+          one_piece (is_likeness keys table) aggs table bucket rows tried rest facts.borrow-gather.new piece split gathered
+            (grind (facts.spread_groups.ensures.value.1 bucket, listed, is_empty, at))
+      | inr way ↦
+          let gathered_all = way.gather-else-len.ensures.value tried gathered in
+          one_piece (is_likeness keys table) aggs table bucket rows rows [] way.borrow-gather-else-len.new piece
+            (sym (append-nil rows)) (grind (gathered_all, split))
+            (grind (facts.spread_groups.ensures.value.1 bucket first, is_empty, at))
+    ]
+
+pub pieces-put_together-loop-piece-init {𝓁} : pieces-put_together-loop-piece-init-goal {𝓁}
+pieces-put_together-loop-piece-init facts rows it =
+    let like = likeness facts.args.keys.now facts.args.table in
+    ([], rows, refl,
+      none_gathered like facts.args.grouping.now.aggs facts.args.table facts.no_groups-groups.result
+        facts.no_groups-groups.ensures.list facts.no_groups-groups.ensures.linked, grind it)
+
+pub pieces-put_together-loop-piece-preserved {𝓁} : pieces-put_together-loop-piece-preserved-goal {𝓁}
+pieces-put_together-loop-piece-preserved facts rows it =
+    let like = likeness facts.args.keys.now facts.args.table in
+    let aggs = facts.args.grouping.now.aggs in
+    let table = facts.args.table in
+    let (done, left, split, gathered, pieces) = facts.loop-piece.invariant rows it in
+    let next : ArePiecesOf like aggs table left (facts.in-Some.field-0 ∷ facts.borrow-next.new) = grind pieces in
+    let (here, later, from_left, (early, late, from_here, groups, listed), others) = next in
+    let merged = facts.merge.ensures.value aggs done early gathered groups in
+    let all = facts.gather_hashed.ensures.value (done ++ early) late listed merged in
+    (done ++ here, later, grind (split, from_left, append_assoc done here later),
+      grind (all, from_here, append_assoc done early late), others)
+
+pub pieces-put_together-returns {𝓁} : pieces-put_together-returns-goal {𝓁}
+pieces-put_together-returns facts rows it =
+    let like = likeness facts.args.keys.now facts.args.table in
+    let aggs = facts.args.grouping.now.aggs in
+    let table = facts.args.table in
+    let (done, left, split, gathered, pieces) = facts.loop-piece.invariant rows it in
+    let is_empty : ArePiecesOf like aggs table left [] = grind pieces in
+    let all : done ≡ rows = grind (split, is_empty, append-nil done) in
+    grind (gathered_groups like aggs table done facts.loop-piece.groups gathered, all)

@@ -6,16 +6,18 @@ from Rattle.core.specs.Sequences.Sorting use Reorders, Rises
 from Rattle.core.specs.Traits.Iterator.Counted use firsts
 use Rattle.engine.crate.given {𝓁} as given
 from Rattle.engine.specs use
-    AgreeOn, AreGathered, AreLinked, AreStatesOf, HasTotal, IsIndexed, IsLeft, IsSetOf, IsStateOf, alike_by, at, bare, built, by_values, eval, eval_all,
+    AgreeOn, AreGathered, AreGroupsOf, ArePiecesOf, HaveGroups, HaveRows, firsts_of, hashed, no_piece, AreLinked, AreStatesOf, HasTotal, IsIndexed, IsLeft, IsSetOf, IsStateOf, alike_by, at, bare, built, by_values, eval, eval_all,
     from_anywhere, has_run, hash_of, holds_at, is_among, keep, key_at, known, likeness, links_of, matches, meets, numbers, passes_at,
     result_of, skip_character, stored, values_in, values_of
 from Rattle.engine.types use
-    aggregate-Accumulator as Accumulator, expr-Expr as Expr, group-Group as Group, like-Tok as Tok, plan-Agg as Agg,
+    aggregate-Accumulator as Accumulator, expr-Expr as Expr, group-Group as Group, like-Tok as Tok, pieces-Piece as Piece, plan-Agg as Agg,
     plan-Grouping as Grouping, row-Row as Row, value-Value as Value
 from Rattle.core.specs.Traits.Hash use each, folding, seed
 from Rattle.engine.specs.Lemmas.Deciding use IsDecided
+from Rattle.engine.specs.Lemmas.Keys use is_likeness
+from Rattle.engine.specs.Lemmas.Merging use IsMerging
 from RattleOwnership.References use RefValue
-from native.List use drop, length, take
+from native.List use get_elem?, drop, length, take
 from std.Bool use ◌||◌
 from std.List use List, [], map, ◌++◌, ◌∷◌
 from std.Option use none, some
@@ -141,6 +143,78 @@ groups-grow = record {
       (map bare now.groups.old.list ≡ map bare now.args.groups.old.list)
       × (now.place ≤ length now.groups.old.list)
       × (0 < length now.args.groups.old.heads → AreLinked now.heads (links_of (take now.place now.groups.old.list)));
+}
+
+abbrev pub gather-gather : given.gather-gather-given
+gather-gather = record {
+  loop-row = λ now.
+      let gathered = AreGathered (likeness now.args.keys.now now.args.table) now.args.grouping.now.aggs now.args.table in
+      (done : List ℕ)
+      × (now.args.rows.now ≡ done ++ now.row-iterator)
+      × ((before : List ℕ) → gathered before now.args.groups.old → gathered (before ++ done) now.groups.old);
+}
+
+abbrev pub gather-gather_hashed : given.gather-gather_hashed-given
+gather-gather_hashed = record {
+  loop-hash = λ now.
+      let like = likeness now.args.keys.now now.args.table in
+      let gathered = AreGathered like now.args.grouping.now.aggs now.args.table in
+      (before more : List ℕ)
+      → now.args.rows ≡ hashed like more
+      → gathered before now.args.groups.old
+      → (done left : List ℕ)
+        × (more ≡ done ++ left)
+        × (now.hash-iterator ≡ hashed like left)
+        × gathered (before ++ done) now.groups.old;
+}
+
+abbrev pub gather-merge : given.gather-merge-given
+gather-merge = record {
+  loop-group = λ now.
+      let keys = now.args.keys.now in
+      let table = now.args.table in
+      (done : List Group)
+      × (now.args.later ≡ done ++ now.group-iterator)
+      × ((aggs : List Agg) (rows more : List ℕ)
+        → AreGathered (likeness keys table) aggs table rows now.args.groups.old
+        → AreGroupsOf (likeness keys table) aggs table more now.args.later
+        → IsMerging (is_likeness keys table) aggs table rows more (firsts_of done) now.groups.old);
+}
+
+abbrev pub pieces-no_pieces : given.pieces-no_pieces-given
+pieces-no_pieces = record {
+  loop-pieces = λ now.
+      (length now.pieces ≡ now.for-counter)
+      × ((bucket : ℕ) (piece : Piece) → get_elem? now.pieces bucket ≡ some piece → piece ≡ no_piece);
+}
+
+abbrev pub pieces-spread_groups : given.pieces-spread_groups-given
+pieces-spread_groups = record {
+  loop-group = λ now.
+      (done : List Group)
+      × (now.args.groups ≡ done ++ now.group-iterator)
+      × HaveGroups done now.args.pieces.old now.pieces.old;
+}
+
+abbrev pub pieces-spread_rows : given.pieces-spread_rows-given
+pieces-spread_rows = record {
+  loop-row = λ now.
+      (done : List ℕ)
+      × (now.args.rows.now ≡ done ++ now.row-iterator)
+      × HaveRows (likeness now.args.keys.now now.args.table) done now.args.pieces.old now.pieces.old;
+}
+
+abbrev pub pieces-put_together : given.pieces-put_together-given
+pieces-put_together = record {
+  loop-piece = λ now.
+      let like = likeness now.args.keys.now now.args.table in
+      let aggs = now.args.grouping.now.aggs in
+      (rows : List ℕ)
+      → ArePiecesOf like aggs now.args.table rows now.args.pieces
+      → (done left : List ℕ)
+        × (rows ≡ done ++ left)
+        × AreGathered like aggs now.args.table done now.groups
+        × ArePiecesOf like aggs now.args.table left now.piece-iterator;
 }
 
 abbrev pub select-pick : (g : _) → given.select-pick-given g

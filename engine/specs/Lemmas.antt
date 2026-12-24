@@ -12,6 +12,7 @@ pub mod Linking
 pub mod Indexing
 pub mod Gathering
 pub mod Merging
+pub mod Sharing
 pub mod Scanning
 pub mod Columns
 pub mod Inserting
