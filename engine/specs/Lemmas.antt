@@ -17,3 +17,4 @@ pub mod Scanning
 pub mod Columns
 pub mod Inserting
 pub mod Sorting
+pub mod Best

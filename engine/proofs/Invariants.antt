@@ -217,6 +217,14 @@ pieces-put_together = record {
         × ArePiecesOf like aggs now.args.table left now.piece-iterator;
 }
 
+abbrev pub split-add_pieces : given.split-add_pieces-given
+split-add_pieces = record {
+  loop-pieces = λ now.
+      (done : List (List Piece))
+      × (now.args.later ≡ done ++ now.pieces-iterator)
+      × (now.i ≡ length done);
+}
+
 abbrev pub select-pick : (g : _) → given.select-pick-given g
 select-pick g = record {
   loop-row = λ now.

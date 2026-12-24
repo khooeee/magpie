@@ -1,0 +1,87 @@
+-- What sorting the candidates does.
+
+from Prim.Native.Nat use ℕ, ◌<◌
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool, nat_total, then_total, total_on
+from Rattle.core.specs.Sequences.Slice use HasAt
+from Rattle.core.specs.Sequences.Sort use Sorts
+from Rattle.core.specs.Sequences.Sorting use Reorders, Rises
+from Rattle.core.specs.Traits.Cmp use Equal, Greater, IsAtMost, IsSorted, IsTotalOrder, Less, Ordering
+from Rattle.engine.specs.Best use DistinctFirsts, best_of, by_candidate, insert_all, sorted_by
+from Rattle.engine.specs.Lemmas.Inserting use before_more, first_of_first, is_sorted, put_in, sorts, stays_sorted
+from Rattle.engine.specs.Lemmas.Sorting use by_values_total
+from Rattle.engine.specs.Sorting use insert, is_less
+from Rattle.engine.types use best-Candidate as Candidate, plan-OrderKey as OrderKey
+from native.List use length, take
+from std.Bool use Bool, false, true
+from std.List use List, Perm, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+use std.List.Perm as perms
+from std.Logic use ◌≢◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- Candidates are ordered by their keys, and then by the row they came from.
+pub candidate_total : (order : List OrderKey) → IsTotalOrder (by_candidate order)
+candidate_total order =
+    then_total (total_on (λ candidate. candidate.keys) (by_values_total order))
+      (total_on (λ candidate. candidate.first) nat_total)
+
+mod _ (order : List OrderKey) where
+  abbrev cmp : Candidate → Candidate → Ordering
+  cmp = by_candidate order
+
+  laws : IsTotalOrder cmp
+  laws = candidate_total order
+
+  -- Putting a candidate in a sorted list keeps it a permutation.
+  insert_perm : (x : Candidate) (list : List Candidate) → Perm (x ∷ list) (insert cmp x list)
+  insert_perm x [] = perms.refl [ x ]
+  insert_perm x (y ∷ rest) =
+      by_bool (is_less (cmp x y))
+        (λ e. subst (Perm (x ∷ y ∷ rest)) (sym (ap (λ test. std.Bool.cond test (x ∷ y ∷ rest) (y ∷ insert cmp x rest)) e)) (perms.refl (x ∷ y ∷ rest)))
+        (λ e. subst (Perm (x ∷ y ∷ rest)) (sym (ap (λ test. std.Bool.cond test (x ∷ y ∷ rest) (y ∷ insert cmp x rest)) e))
+          (perms.trans (perms.swap y x rest) (perms.cons y (insert_perm x rest))))
+
+  insert_all_perm : (sorted candidates : List Candidate)
+      → Rises cmp sorted
+      → Perm (sorted ++ candidates) (insert_all order sorted candidates)
+  insert_all_perm sorted [] _ = subst (λ it. Perm it sorted) (sym (append-nil sorted)) (perms.refl sorted)
+  insert_all_perm sorted (candidate ∷ rest) rises =
+      let put : Perm (sorted ++ [ candidate ]) (insert cmp candidate sorted) =
+        (sorts laws (sorted ++ [ candidate ]) (insert cmp candidate sorted)
+          (put_in laws candidate sorted rises) (stays_sorted laws candidate sorted rises)).0 in
+      perms.trans
+        (subst (λ it. Perm it (insert cmp candidate sorted ++ rest)) (append_assoc sorted [ candidate ] rest)
+          (perms.append_right rest put))
+        (insert_all_perm (insert cmp candidate sorted) rest (stays_sorted laws candidate sorted rises))
+
+  pub sorted_perm : (candidates : List Candidate) → Perm candidates (sorted_by order candidates)
+  sorted_perm candidates = insert_all_perm [] candidates tt
+
+  insert_all_rises : (sorted candidates : List Candidate)
+      → Rises cmp sorted
+      → Rises cmp (insert_all order sorted candidates)
+  insert_all_rises sorted [] rises = rises
+  insert_all_rises sorted (candidate ∷ rest) rises =
+      insert_all_rises (insert cmp candidate sorted) rest (stays_sorted laws candidate sorted rises)
+
+  pub sorted_rises : (candidates : List Candidate) → Rises cmp (sorted_by order candidates)
+  sorted_rises candidates = insert_all_rises [] candidates tt
+
+  insert_all_reorders : (source sorted candidates : List Candidate)
+      → Reorders cmp source sorted
+      → Rises cmp sorted
+      → Reorders cmp (source ++ candidates) (insert_all order sorted candidates)
+  insert_all_reorders source sorted [] reorders _ = subst (λ it. Reorders cmp it sorted) (sym (append-nil source)) reorders
+  insert_all_reorders source sorted (candidate ∷ rest) reorders rises =
+      let put : Reorders cmp ((source ++ [ candidate ]) ++ rest) (insert_all order (insert cmp candidate sorted) rest) =
+        insert_all_reorders (source ++ [ candidate ]) (insert cmp candidate sorted) rest
+          (Reorders.in_turn (source ++ [ candidate ]) (sorted ++ [ candidate ]) (insert cmp candidate sorted)
+            (before_more laws source sorted [ candidate ] reorders) (put_in laws candidate sorted rises))
+          (stays_sorted laws candidate sorted rises) in
+      subst (λ it. Reorders cmp it (insert_all order (insert cmp candidate sorted) rest)) (append_assoc source [ candidate ] rest) put
+
+  pub sorted_sorts : (candidates : List Candidate)
+      → Sorts cmp (record { old = candidates; new = sorted_by order candidates })
+  sorted_sorts candidates =
+      (sorts laws candidates (sorted_by order candidates)
+        (insert_all_reorders [] [] candidates (Reorders.stays []) tt) (sorted_rises candidates)).1

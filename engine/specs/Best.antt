@@ -1,0 +1,46 @@
+-- The first rows of an answer, kept as candidates.
+
+from Prim.Native.Nat use ℕ
+from Rattle.core.specs.Traits.Cmp use Ordering, and_then, nat_cmp
+from Rattle.engine.specs.Sorting use by_values, insert, values_of
+from Rattle.engine.types use
+    best-Best as Best, best-Candidate as Candidate, plan-OrderKey as OrderKey, row-Row as Row, value-Value as Value
+from std.Bool use Bool, true
+from std.List use List, [], ◌∷◌
+from native.List use take
+from std.Option use Option, none, some
+from Rattle.core.specs.Sequences.Slice use HasAt
+from std.Path use ◌≡◌
+
+-- Candidates go by their keys, then by the row they came from.
+abbrev pub by_candidate : List OrderKey → Candidate → Candidate → Ordering
+by_candidate order a b = and_then (by_values order a.keys b.keys) (nat_cmp a.first b.first)
+
+-- What a row offered to the best comes to as a candidate.
+abbrev pub candidate_of : List OrderKey → Row → ℕ → List Value → Candidate
+candidate_of order row first values = record { keys = values_of order row; first = first; values = values }
+
+-- The candidates in order, each put in its place as it comes.
+abbrev pub insert_all : List OrderKey → List Candidate → List Candidate → List Candidate
+insert_all _ sorted [] = sorted
+insert_all order sorted (candidate ∷ rest) = insert_all order (insert (by_candidate order) candidate sorted) rest
+
+abbrev pub sorted_by : List OrderKey → List Candidate → List Candidate
+sorted_by order candidates = insert_all order [] candidates
+
+-- The first that are asked for, in order.
+abbrev pub best_of : List OrderKey → Option ℕ → List Candidate → List Candidate
+best_of order none candidates = sorted_by order candidates
+best_of order (some count) candidates = take count (sorted_by order candidates)
+
+-- The best so far is right for the rows offered so far: settling it gives the first of them, and once it is cut
+-- down to the number asked for, it already holds just those.
+abbrev pub IsBest : List OrderKey → Option ℕ → List Candidate → Best → Type 0
+IsBest order count offered best =
+    (best_of order count best.rows ≡ best_of order count offered)
+    × (best.is_cut ≡ true → best.rows ≡ best_of order count offered)
+
+-- No two of these candidates came from the same row.
+abbrev pub DistinctFirsts : List Candidate → Type 0
+DistinctFirsts candidates =
+    (i j : ℕ) (a b : Candidate) → HasAt candidates i a → HasAt candidates j b → a.first ≡ b.first → a ≡ b

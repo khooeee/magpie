@@ -26,7 +26,7 @@ directed_total true =
       congr = λ x y z e. ap reversed (laws.congr x y z (grind e));
     }
 
-by_values_total : (keys : List OrderKey) → IsTotalOrder (by_values keys)
+pub by_values_total : (keys : List OrderKey) → IsTotalOrder (by_values keys)
 by_values_total [] = all_tied
 by_values_total (key ∷ rest) =
     then_total (total_on first_or_null (directed_total key.descending)) (total_on after_first (by_values_total rest))

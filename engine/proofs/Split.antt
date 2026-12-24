@@ -1,0 +1,23 @@
+-- Sharing a query's groups among threads.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Split ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌≤◌
+from Rattle.engine.crate.needs use split-add_pieces-loop-pieces-preserved-goal, split-group_all-returns-goal
+from Rattle.engine.specs.Lemmas.Scanning use stored_scanned_join
+from native.List use lengths
+from std.List use append_assoc, [], ◌++◌, ◌∷◌
+
+pub split-group_all-returns {𝓁} : split-group_all-returns-goal {𝓁}
+split-group_all-returns facts =
+    let args = facts.args in
+    let low : args.from ≤ facts.middle.result = grind in
+    let high : facts.middle.result ≤ args.to = grind in
+    grind (stored_scanned_join args.filter.now args.table args.from facts.middle.result args.to low high,
+      facts.join-first.ensures.value, facts.absorb_all.ensures.value)
+
+pub split-add_pieces-loop-pieces-preserved {𝓁} : split-add_pieces-loop-pieces-preserved-goal {𝓁}
+split-add_pieces-loop-pieces-preserved facts =
+    let (done, split, is_i) = facts.loop-pieces.invariant in
+    (done ++ [ facts.in-Some.field-0 ], grind (split, append_assoc done [ facts.in-Some.field-0 ] facts.borrow-next.new), grind (is_i, lengths))

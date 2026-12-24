@@ -39,6 +39,14 @@ scanned_join filter table from middle to low high =
         ∙ keep_append test (numbers from (middle - from)) (numbers (from + (middle - from)) (to - middle))
         ∙ ap (λ start. scanned filter table from middle ++ keep test (numbers start (to - middle))) omega)
 
+pub stored_scanned_join : (filter : Option Expr) (table : RefValue Table) (from middle to : ℕ)
+    → from ≤ middle
+    → middle ≤ to
+    → stored table (scanned filter table from to) ≡ stored table (scanned filter table from middle) ++ stored table (scanned filter table middle to)
+stored_scanned_join filter table from middle to low high =
+    ap (stored table) (sym (scanned_join filter table from middle to low high))
+    ∙ map_append (Row.Stored table) (scanned filter table from middle) (scanned filter table middle to)
+
 rows_stored : (table : RefValue Table) (count : ℕ) → rows_up_to table count ≡ stored table (numbers 0 count)
 rows_stored _ zero = refl
 rows_stored table (suc count) =
