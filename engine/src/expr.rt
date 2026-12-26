@@ -1,6 +1,7 @@
 //! An expression whose names and types have been resolved.
 
 use crate::like::Tok;
+use crate::regex::Piece;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum CmpOp {
@@ -64,6 +65,8 @@ pub enum Expr {
     Not(Box<Expr>),
     Arith(ArithOp, Box<Expr>, Box<Expr>),
     Like(Box<Expr>, Vec<Tok>),
+    /// The part of a text that a pattern says to keep.
+    KeepPart(Box<Expr>, Vec<Piece>),
     IsIn(Box<Expr>, Vec<Literal>),
     Call(Func, Box<Expr>),
     /// The second if the first is true, or else the third.

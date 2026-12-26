@@ -25,6 +25,7 @@ fn add_slots(expr: &Expr, slots: &mut Vec<usize>) {
         }
         Expr::Not(a) => add_slots(a, slots),
         Expr::Like(a, _) => add_slots(a, slots),
+        Expr::KeepPart(a, _) => add_slots(a, slots),
         Expr::IsIn(a, _) => add_slots(a, slots),
         Expr::Call(_, a) => add_slots(a, slots),
         Expr::Choose(condition, yes, no) => {

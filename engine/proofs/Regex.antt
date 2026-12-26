@@ -1,0 +1,70 @@
+-- The part that the engine finds is the one from the first way in which the pattern fits.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Regex ⦃this_target : ThisTarget⦄ where
+
+from Rattle.engine.crate.needs use
+    regex-find-returns-goal, regex-find_most-loop-end-init-goal, regex-find_most-loop-end-preserved-goal,
+    regex-find_most-returns-in-Some-goal
+from Rattle.engine.specs.Lemmas.Reaching use
+    between_at_end, between_inside, most_from_reach, one_back, past_dropped, reach_within
+from Rattle.engine.specs.Regex use find
+from native.List use drop_of_length-le
+from std.Logic use inl, inr
+
+pub regex-find_most-loop-end-init {𝓁} : regex-find_most-loop-end-init-goal {𝓁}
+regex-find_most-loop-end-init facts =
+    let set = facts.args.set.now in
+    let text = facts.args.text.now in
+    let rest = find facts.args.pattern.now facts.args.from.now facts.args.part.now in
+    (grind (reach_within set text), grind (most_from_reach rest set text))
+
+pub regex-find_most-returns-in-Some {𝓁} : regex-find_most-returns-in-Some-goal {𝓁}
+regex-find_most-returns-in-Some facts =
+    let text = facts.args.text.now in
+    let end = facts.loop-end.end in
+    let rest = find facts.args.pattern.now facts.args.from.now facts.args.part.now in
+    let step = one_back rest (rest text) text end facts.loop-end-test.is in
+    elim facts.after-if-end-len-2.branch [
+      | inl way ↦ grind (step, between_at_end text)
+      | inr way ↦ grind (step, between_inside text end way.element-text.is)
+    ]
+
+pub regex-find_most-loop-end-preserved {𝓁} : regex-find_most-loop-end-preserved-goal {𝓁}
+regex-find_most-loop-end-preserved facts =
+    let text = facts.args.text.now in
+    let end = facts.loop-end.end in
+    let rest = find facts.args.pattern.now facts.args.from.now facts.args.part.now in
+    let step = one_back rest (rest text) text end facts.loop-end-test.is in
+    let (within, before) = facts.loop-end.invariant in
+    (grind within, elim facts.after-if-end-len.branch [
+      | inl way ↦ elim way.after-if-end-len-2.branch [
+        | inl here ↦ grind (step, before, between_at_end text)
+        | inr here ↦ grind (step, before, between_inside text end here.element-text.is)
+      ]
+      | inr way ↦ grind (step, before, between_inside text end way.element-text.is)
+    ])
+
+pub regex-find-returns {𝓁} : regex-find-returns-goal {𝓁}
+regex-find-returns facts =
+    let from = facts.args.from.now in
+    let part = facts.args.part.now in
+    let text = facts.args.text.now in
+    let later = facts.in-Some.field-0.1.now in
+    elim facts.match-piece.branch [
+      | inl way ↦ grind
+      | inr (inl way) ↦ grind
+      | inr (inr (inl way)) ↦ grind
+      | inr (inr (inr (inl way))) ↦
+          let count = way.in-Maybe.field-0 in
+          let past = past_dropped count later from part text in
+          elim way.match-find.branch [
+            | inl fits ↦ grind
+            | inr not ↦ elim not.if-count-len.branch [
+              | inl few ↦ grind past
+              | inr many ↦ grind (past, drop_of_length-le later {i = count})
+            ]
+          ]
+      | inr (inr (inr (inr (inl way)))) ↦ grind
+      | inr (inr (inr (inr (inr way)))) ↦ grind
+    ]

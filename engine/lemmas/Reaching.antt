@@ -1,0 +1,94 @@
+-- Going back from as far as a set reaches finds the most that it can take.
+
+from Prim.Native.Nat use ℕ, suc, zero, ◌-◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_at
+from Rattle.engine.specs.Like use starts_character
+from Rattle.engine.specs.Reaching use going_back, is_between, reach, reach_after
+from Rattle.engine.specs.Regex use find, find_past, most, most_after, or_else, takes
+from Rattle.engine.types use regex-Piece as Piece, regex-Set as Set
+from native.List use drop, drop-length, get_elem?, length
+from std.Bool use cond, not, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, ◌≡◌
+
+nothing_else : (one : Option (List ℕ)) → or_else one none ≡ one
+nothing_else none = refl
+nothing_else (some _) = refl
+
+in_turn : (one two three : Option (List ℕ)) → or_else (or_else one two) three ≡ or_else one (or_else two three)
+in_turn none _ _ = refl
+in_turn (some _) _ _ = refl
+
+mod _ (rest : List ℕ → Option (List ℕ)) where
+  abbrev at_first : List ℕ → Option (List ℕ)
+  at_first text = cond (is_between text) (rest text) none
+
+  one_shorter : (last : Option (List ℕ)) (byte : ℕ) (text : List ℕ) (place : ℕ)
+      → going_back rest last (byte ∷ text) (suc place) ≡ or_else (going_back rest (at_first text) text place) last
+  one_shorter last byte text zero = by_bool (is_between text) (λ e. grind e) λ e. grind e
+  one_shorter last byte text (suc place) =
+      let left = drop (suc place) text in
+      let shorter = one_shorter last byte text place in
+      by_bool (is_between left)
+        (λ e. grind (e, shorter, in_turn (rest left) (going_back rest (at_first text) text place) last))
+        λ e. grind (e, shorter)
+
+  mod _ (set : Set) where
+    after : (text : List ℕ)
+        → most_after set rest text ≡ going_back rest (at_first text) text (reach_after set text)
+    after [] = refl
+    after (byte ∷ text) =
+        let shorter = one_shorter (at_first (byte ∷ text)) byte text (reach_after set text) in
+        let more = after text in
+        by_bool (starts_character byte)
+          (λ starts. by_bool (takes set byte)
+            (λ e. grind (starts, e, shorter, more))
+            λ e. grind (starts, e))
+          λ goes_on. grind (goes_on, shorter, more, nothing_else (most_after set rest text))
+
+    pub most_from_reach : (text : List ℕ) → most set rest text ≡ going_back rest (rest text) text (reach set text)
+    most_from_reach [] = refl
+    most_from_reach (byte ∷ text) =
+        by_bool (takes set byte)
+          (λ e. grind (e, one_shorter (rest (byte ∷ text)) byte text (reach_after set text), after text))
+          λ e. grind e
+
+after_within : (set : Set) (text : List ℕ) → reach_after set text ≤ length text
+after_within _ [] = omega
+after_within set (byte ∷ text) =
+    let more = after_within set text in
+    by_bool (starts_character byte && not (takes set byte)) (λ e. grind (e, more)) λ e. grind (e, more)
+
+pub reach_within : (set : Set) (text : List ℕ) → reach set text ≤ length text
+reach_within _ [] = omega
+reach_within set (byte ∷ text) =
+    let more = after_within set text in
+    by_bool (takes set byte) (λ e. grind (e, more)) λ e. grind (e, more)
+
+-- ---- One step back
+
+pub one_back : (rest : List ℕ → Option (List ℕ)) (last : Option (List ℕ)) (text : List ℕ) (place : ℕ)
+    → 1 ≤ place
+    → going_back rest last text place
+      ≡ cond (is_between (drop place text))
+          (or_else (rest (drop place text)) (going_back rest last text (place - 1)))
+          (going_back rest last text (place - 1))
+one_back _ _ _ zero some_left = absurd (omega only some_left)
+one_back _ _ _ (suc before) _ = let same : suc before - 1 ≡ before = omega in grind same
+
+pub between_at_end : (text : List ℕ) → is_between (drop (length text) text) ≡ true
+between_at_end text = ap is_between (drop-length text)
+
+pub between_inside : (text : List ℕ) (place : ℕ) {byte : ℕ}
+    → get_elem? text place ≡ some byte
+    → is_between (drop place text) ≡ starts_character byte
+between_inside text place at = ap is_between (drop_at text place at)
+
+pub past_dropped : (skipped : ℕ) (pattern : List Piece) (from part text : List ℕ)
+    → find_past skipped pattern from part text ≡ find (drop skipped pattern) from part text
+past_dropped zero _ _ _ _ = refl
+past_dropped (suc _) [] _ _ [] = refl
+past_dropped (suc _) [] _ _ (_ ∷ _) = refl
+past_dropped (suc skipped) (_ ∷ pattern) from part text = past_dropped skipped pattern from part text

@@ -11,6 +11,7 @@ pub mod Gathering
 pub mod Merging
 pub mod Finishing
 pub mod Scanning
+pub mod Reaching
 pub mod Columns
 pub mod Inserting
 pub mod Sorting

@@ -1,0 +1,115 @@
+//! The part of a text that `REGEXP_REPLACE` keeps.
+
+use crate::like::{skip_character, starts_character};
+
+/// Some of the characters. The ranges hold the first bytes of the characters, so ASCII ones are the whole character.
+#[derive(Clone, Drop)]
+pub struct Set {
+    pub ranges: Vec<(u8, u8)>,
+    /// Is it the characters outside the ranges instead?
+    pub negated: bool,
+}
+
+/// A piece of a pattern, which has to fit the whole text.
+#[derive(Clone, Drop)]
+pub enum Piece {
+    /// A byte that has to match itself.
+    Byte(u8),
+    /// A character of the set.
+    One(Set),
+    /// As many characters of the set as the rest of the pattern allows, or none.
+    Many(Set),
+    /// This many of the next pieces may be left out, if the pattern doesn't fit with them.
+    Maybe(usize),
+    /// The part to keep starts here.
+    Start,
+    /// The part to keep ends here.
+    End,
+}
+
+fn takes(set: &Set, byte: u8) -> bool
+    ensures { result ≡ specs.takes set.now byte }
+{
+    for range in &set.ranges {
+        if range.0 <= byte && byte <= range.1 {
+            return !set.negated;
+        }
+    }
+    set.negated
+}
+
+/// The length of the characters at the start of the text that are all in the set.
+fn reach(set: &Set, text: &[u8]) -> usize
+    ensures { result ≡ specs.reach set.now text.now }
+{
+    let (first, mut rest) = match text.split_first() {
+        None => return 0,
+        Some((first, rest)) => (*first, rest),
+    };
+    if !takes(set, first) {
+        return 0;
+    }
+    let mut taken = 1;
+    while let Some((byte, later)) = rest.split_first() {
+        if starts_character(*byte) && !takes(set, *byte) {
+            return taken;
+        }
+        taken += 1;
+        rest = later;
+    }
+    taken
+}
+
+/// Goes back from the most that the set can take, a character at a time, until the rest of the pattern fits.
+fn find_most<'a>(set: &Set, pattern: &[Piece], from: &'a [u8], part: &'a [u8], text: &'a [u8]) -> Option<&'a [u8]>
+    ensures { specs.found result ≡ specs.most set.now (specs.find pattern.now from.now part.now) text.now }
+{
+    let mut end = reach(set, text);
+    while 0 < end {
+        if end == text.len() || starts_character(text[end]) {
+            match find(pattern, from, part, &text[end..]) {
+                Some(part) => return Some(part),
+                None => {}
+            }
+        }
+        end -= 1;
+    }
+    find(pattern, from, part, text)
+}
+
+/// `from` is what was left of the text where the part to keep starts, and `part` is that part once it has ended.
+fn find<'a>(pattern: &[Piece], from: &'a [u8], part: &'a [u8], text: &'a [u8]) -> Option<&'a [u8]>
+    ensures { specs.found result ≡ specs.find pattern.now from.now part.now text.now }
+{
+    let (piece, pattern) = match pattern.split_first() {
+        None => return if text.is_empty() { Some(part) } else { None },
+        Some((piece, rest)) => (piece, rest),
+    };
+    match piece {
+        Piece::Byte(wanted) => match text.split_first() {
+            Some((byte, text)) if *byte == *wanted => find(pattern, from, part, text),
+            _ => None,
+        },
+        Piece::One(set) => match text.split_first() {
+            Some((byte, text)) if takes(set, *byte) => find(pattern, from, part, skip_character(text)),
+            _ => None,
+        },
+        Piece::Many(set) => find_most(set, pattern, from, part, text),
+        Piece::Maybe(count) => match find(pattern, from, part, text) {
+            Some(part) => Some(part),
+            None => find(if *count <= pattern.len() { &pattern[*count..] } else { &[] }, from, part, text),
+        },
+        Piece::Start => find(pattern, text, part, text),
+        Piece::End => find(pattern, from, &from[..from.len().saturating_sub(text.len())], text),
+    }
+}
+
+/// The part to keep, or the whole text if the pattern doesn't fit it.
+pub fn keep_part<'a>(pattern: &[Piece], text: &'a [u8]) -> &'a [u8]
+    ensures { result.now ≡ specs.keep_part pattern.now text.now }
+{
+    match find(pattern, text, &text[..0], text) {
+        Some(part) => part,
+        None => text,
+    }
+}

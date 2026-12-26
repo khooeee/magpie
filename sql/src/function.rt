@@ -2,6 +2,7 @@
 
 use crate::coerce::expect;
 use crate::parse_expr::time_unit;
+use crate::regex::parse_regex;
 use crate::size::{NONE, whole};
 use crate::ty::Ty;
 use crate::typed::Typed;
@@ -35,10 +36,31 @@ fn length(mut arguments: Vec<Typed>) -> Result<Typed, String> {
     }
 }
 
+fn regexp_replace(mut arguments: Vec<Typed>) -> Result<Typed, String> {
+    let (text, pattern, replacement) = match (arguments.pop(), arguments.pop(), arguments.pop()) {
+        (Some(replacement), Some(pattern), Some(text)) if arguments.is_empty() => (text, pattern, replacement),
+        _ => return Err(String::from("regexp_replace needs a text, a pattern and a replacement")),
+    };
+    let text = expect(Ty::Text, "regexp_replace's first argument", text)?;
+    let kept = match &replacement.expr {
+        Expr::Constant(Literal::Text(written)) => match written.as_slice() {
+            [b'\\', digit @ b'1'..=b'9'] => (*digit - b'0') as usize,
+            _ => return Err(String::from("regexp_replace only supports one group, such as '\\1', as its replacement")),
+        },
+        _ => return Err(String::from("regexp_replace needs a replacement in quotes")),
+    };
+    let pieces = match &pattern.expr {
+        Expr::Constant(Literal::Text(pattern)) => parse_regex(pattern, kept)?,
+        _ => return Err(String::from("regexp_replace needs a pattern in quotes")),
+    };
+    Ok(Typed::new(Expr::KeepPart(Box::new(text.expr), pieces), Ty::Text, NONE))
+}
+
 pub fn bind_call(function: &str, arguments: Vec<Typed>) -> Result<Typed, String> {
     match function {
         "length" => length(arguments),
         "date_trunc" => date_trunc(arguments),
+        "regexp_replace" => regexp_replace(arguments),
         _ => Err(format!("function '{}' is not supported yet", function)),
     }
 }
