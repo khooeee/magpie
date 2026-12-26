@@ -4,11 +4,12 @@ from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌
 from Rattle.engine.specs.Calendar use extract, truncate
 from Rattle.engine.specs.Conditions use both, either, is_true, negate, test
 from Rattle.engine.specs.Like use matches
+from Rattle.engine.specs.Regex use keep_part
 from Rattle.engine.specs.Tables use slot
 from Rattle.engine.specs.Values use divisor, is_null, same
 from Rattle.engine.types use
     expr-ArithOp as ArithOp, expr-Expr as Expr, expr-Func as Func, expr-Literal as Literal, like-Tok as Tok,
-    row-Row as Row, value-Value as Value
+    regex-Piece as Piece, row-Row as Row, value-Value as Value
 from RattleIntegers.Integer use pos, ℤ, ◌*ℤ◌, ◌+ℤ◌, ◌-ℤ◌
 from native.List use length
 from std.Bool use Bool, cond, false, true, ◌||◌
@@ -56,6 +57,10 @@ abbrev pub like : List Tok → Value → Value
 like pattern (Value.Text text) = Value.Bool (matches pattern text.now)
 like _ _ = Value.Null
 
+abbrev pub part_of : List Piece → Value → Value
+part_of pattern (Value.Text text) = Value.Text (record { now = keep_part pattern text.now })
+part_of _ _ = Value.Null
+
 abbrev pub is_among : Value → List Literal → Bool
 is_among _ [] = false
 is_among value (option ∷ rest) = same (constant option) value || is_among value rest
@@ -72,6 +77,7 @@ eval (Expr.Or a b) row = either (eval a row) (eval b row)
 eval (Expr.Not a) row = negate (eval a row)
 eval (Expr.Arith op a b) row = arith op (eval a row) (eval b row)
 eval (Expr.Like a pattern) row = like pattern (eval a row)
+eval (Expr.KeepPart a pattern) row = part_of pattern (eval a row)
 eval (Expr.IsIn a options) row = is_in (eval a row) options
 eval (Expr.Call function a) row = call function (eval a row)
 eval (Expr.Choose condition first second) row =

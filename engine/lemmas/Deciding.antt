@@ -84,6 +84,7 @@ mod _ (table : RefValue Table) (one other : ℕ) where
   one_more_agrees (Expr.Not _ ∷ rest) key before it = one_more_agrees rest key before it
   one_more_agrees (Expr.Arith _ _ _ ∷ rest) key before it = one_more_agrees rest key before it
   one_more_agrees (Expr.Like _ _ ∷ rest) key before it = one_more_agrees rest key before it
+  one_more_agrees (Expr.KeepPart _ _ ∷ rest) key before it = one_more_agrees rest key before it
   one_more_agrees (Expr.IsIn _ _ ∷ rest) key before it = one_more_agrees rest key before it
   one_more_agrees (Expr.Call _ _ ∷ rest) key before it = one_more_agrees rest key before it
   one_more_agrees (Expr.Choose _ _ _ ∷ rest) key before it = one_more_agrees rest key before it
@@ -98,6 +99,7 @@ mod _ (table : RefValue Table) (one other : ℕ) where
   its_column (Expr.Not _) _ = tt
   its_column (Expr.Arith _ _ _) _ = tt
   its_column (Expr.Like _ _) _ = tt
+  its_column (Expr.KeepPart _ _) _ = tt
   its_column (Expr.IsIn _ _) _ = tt
   its_column (Expr.Call _ _) _ = tt
   its_column (Expr.Choose _ _ _) _ = tt

@@ -6,6 +6,7 @@ use crate::expr::{ArithOp, Expr, Func, Literal};
 use crate::fraction::{combine, minus, plus, times};
 use crate::like::is_like;
 use crate::logic::{both, either, negate, passes, test};
+use crate::regex::keep_part;
 use crate::row::Row;
 use crate::value::Value;
 use std::cmp::Ordering;
@@ -86,6 +87,10 @@ pub fn eval<'a>(expr: &'a Expr, row: Row<'a, '_>) -> Value<'a>
         Expr::Arith(op, a, b) => arith(*op, value_of(a, row), value_of(b, row)),
         Expr::Like(a, pattern) => match value_of(a, row) {
             Value::Text(text) => Value::Bool(is_like(pattern, text)),
+            _ => Value::Null,
+        },
+        Expr::KeepPart(a, pattern) => match value_of(a, row) {
+            Value::Text(text) => Value::Text(keep_part(pattern, text)),
             _ => Value::Null,
         },
         Expr::IsIn(a, options) => match eval(a, row) {

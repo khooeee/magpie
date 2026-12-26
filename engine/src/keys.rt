@@ -32,6 +32,7 @@ fn is_decided(expr: &Expr, keys: &[Expr]) -> bool
         Expr::Arith(_, a, b) => is_decided(a, keys) && is_decided(b, keys),
         Expr::Not(a) => is_decided(a, keys),
         Expr::Like(a, _) => is_decided(a, keys),
+        Expr::KeepPart(a, _) => is_decided(a, keys),
         Expr::IsIn(a, _) => is_decided(a, keys),
         Expr::Call(_, a) => is_decided(a, keys),
         Expr::Choose(condition, yes, no) => {

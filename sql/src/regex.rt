@@ -1,0 +1,196 @@
+//! Reads the pattern of a `REGEXP_REPLACE` that keeps one part of a text.
+
+use engine::{Piece, Set};
+
+struct Reader<'a> {
+    pattern: &'a [u8],
+    place: usize,
+    /// How many groups in brackets have started so far.
+    groups: usize,
+    /// The number of the group to keep.
+    kept: usize,
+}
+
+fn unsupported(what: &str) -> String {
+    format!("{} is not supported in a regexp_replace pattern", what)
+}
+
+/// The sets that have a name, such as `\d`.
+fn named_set(letter: u8) -> Option<Vec<(u8, u8)>> {
+    match letter {
+        b'd' => Some(vec![(b'0', b'9')]),
+        b'w' => Some(vec![(b'0', b'9'), (b'A', b'Z'), (b'_', b'_'), (b'a', b'z')]),
+        b's' => Some(vec![(b'\t', b'\n'), (b'\x0c', b'\r'), (b' ', b' ')]),
+        _ => None,
+    }
+}
+
+/// The set that a piece takes one character of, if it does.
+fn as_set(pieces: &[Piece]) -> Option<Set> {
+    match pieces {
+        [Piece::One(set)] => Some(set.clone()),
+        [Piece::Byte(byte)] if byte.is_ascii() => Some(Set { ranges: vec![(*byte, *byte)], negated: false }),
+        _ => None,
+    }
+}
+
+impl<'a> Reader<'a> {
+    fn peek(&self) -> Option<u8> {
+        self.pattern.get(self.place).copied()
+    }
+
+    fn takes(&mut self, text: &[u8]) -> bool {
+        let found = self.pattern[self.place..].starts_with(text);
+        if found {
+            self.place += text.len();
+        }
+        found
+    }
+
+    /// What follows a backslash: a named set or a character that stands for itself.
+    fn escaped(&mut self) -> Result<Vec<(u8, u8)>, String> {
+        let letter = match self.peek() {
+            Some(letter) => letter,
+            None => return Err(String::from("a regexp_replace pattern cannot end with a backslash")),
+        };
+        self.place += 1;
+        match named_set(letter) {
+            Some(ranges) => Ok(ranges),
+            None if letter.is_ascii_punctuation() => Ok(vec![(letter, letter)]),
+            None if letter.is_ascii() => Err(unsupported(&format!("'\\{}'", letter as char))),
+            None => Err(unsupported("a backslash before that character")),
+        }
+    }
+
+    /// One end of a range, or a whole set such as `\d`, inside square brackets.
+    fn member(&mut self) -> Result<Vec<(u8, u8)>, String> {
+        let byte = match self.peek() {
+            Some(byte) => byte,
+            None => return Err(String::from("missing closing ] in a regexp_replace pattern")),
+        };
+        self.place += 1;
+        match byte {
+            b'\\' => self.escaped(),
+            b'[' | b']' => Err(unsupported(&format!("'{}' without a backslash inside []", byte as char))),
+            _ if !byte.is_ascii() => Err(unsupported("a character outside ASCII inside []")),
+            _ => Ok(vec![(byte, byte)]),
+        }
+    }
+
+    /// After `[`.
+    fn set(&mut self) -> Result<Set, String> {
+        let negated = self.takes(b"^");
+        let mut ranges = Vec::new();
+        loop {
+            let first = self.member()?;
+            let is_range = self.peek() == Some(b'-') && self.pattern.get(self.place + 1) != Some(&b']');
+            if is_range {
+                self.place += 1;
+                let last = self.member()?;
+                match (first.as_slice(), last.as_slice()) {
+                    ([(low, same_low)], [(high, same_high)]) if low == same_low && high == same_high && low <= high => {
+                        ranges.push((*low, *high));
+                    }
+                    _ => return Err(String::from("a range such as a-z needs a first and a last character, in order")),
+                }
+            } else {
+                ranges.extend(first);
+            }
+            if self.takes(b"]") {
+                return Ok(Set { ranges, negated });
+            }
+        }
+    }
+
+    /// After `(`.
+    fn group(&mut self) -> Result<Vec<Piece>, String> {
+        let mut is_kept = false;
+        if !self.takes(b"?:") {
+            self.groups += 1;
+            is_kept = self.groups == self.kept;
+        }
+        let mut pieces = self.sequence()?;
+        if !self.takes(b")") {
+            return Err(String::from("missing closing ) in a regexp_replace pattern"));
+        }
+        if is_kept {
+            pieces.insert(0, Piece::Start);
+            pieces.push(Piece::End);
+        }
+        Ok(pieces)
+    }
+
+    /// What a `?`, `*` or `+` would go with.
+    fn unit(&mut self, byte: u8) -> Result<Vec<Piece>, String> {
+        self.place += 1;
+        Ok(match byte {
+            b'(' => self.group()?,
+            b'[' => vec![Piece::One(self.set()?)],
+            b'.' => vec![Piece::One(Set { ranges: Vec::new(), negated: true })],
+            b'\\' => {
+                let ranges = self.escaped()?;
+                match ranges.as_slice() {
+                    [(low, high)] if low == high => vec![Piece::Byte(*low)],
+                    _ => vec![Piece::One(Set { ranges, negated: false })],
+                }
+            }
+            b'?' | b'*' | b'+' | b'{' | b'|' | b'^' => return Err(unsupported(&format!("'{}' there", byte as char))),
+            _ => {
+                let mut pieces = vec![Piece::Byte(byte)];
+                while let Some(more @ 0x80..=0xbf) = self.peek() {
+                    pieces.push(Piece::Byte(more));
+                    self.place += 1;
+                }
+                pieces
+            }
+        })
+    }
+
+    /// Up to a closing bracket, a `$` or the end.
+    fn sequence(&mut self) -> Result<Vec<Piece>, String> {
+        let mut pieces = Vec::new();
+        while let Some(byte) = self.peek() {
+            if byte == b')' || byte == b'$' {
+                break;
+            }
+            let unit = self.unit(byte)?;
+            if self.takes(b"?") {
+                pieces.push(Piece::Maybe(unit.len()));
+                pieces.extend(unit);
+            } else if self.peek() == Some(b'*') || self.peek() == Some(b'+') {
+                let set = match as_set(&unit) {
+                    Some(set) => set,
+                    None => return Err(unsupported("'*' or '+' after anything but a set or an ASCII character")),
+                };
+                if self.takes(b"+") {
+                    pieces.extend(unit);
+                } else {
+                    self.place += 1;
+                }
+                pieces.push(Piece::Many(set));
+            } else {
+                pieces.extend(unit);
+            }
+        }
+        Ok(pieces)
+    }
+}
+
+/// The pieces of a pattern that goes from `^` to `$`, where the group with this number is the part to keep.
+pub fn parse_regex(pattern: &[u8], kept: usize) -> Result<Vec<Piece>, String> {
+    let mut reader = Reader { pattern, place: 0, groups: 0, kept };
+    if !reader.takes(b"^") {
+        return Err(String::from("regexp_replace needs a pattern that starts with ^ and ends with $"));
+    }
+    let pieces = reader.sequence()?;
+    if reader.peek() == Some(b')') {
+        return Err(String::from("unexpected ) in a regexp_replace pattern"));
+    }
+    if !reader.takes(b"$") || reader.peek().is_some() {
+        return Err(String::from("regexp_replace needs a pattern that starts with ^ and ends with $"));
+    }
+    if reader.groups < kept {
+        return Err(format!("the regexp_replace pattern has no group {}", kept));
+    }
+    Ok(pieces)
+}

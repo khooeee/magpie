@@ -11,12 +11,20 @@ pub enum Tok {
     Byte(u8),
 }
 
-/// The bytes after the first character of a UTF-8 text are of the form `10xxxxxx` while they belong to it.
-fn skip_character(mut text: &[u8]) -> &[u8]
+/// In UTF-8, the bytes of the form `10xxxxxx` go on with a character, and any other starts one.
+#[inline]
+pub fn starts_character(byte: u8) -> bool
+    ensures { result ≡ specs.starts_character byte }
+{
+    byte < 128 || 192 <= byte
+}
+
+/// Leaves out the bytes that belong to a character whose first byte came just before the text.
+pub fn skip_character(mut text: &[u8]) -> &[u8]
     ensures { result.now ≡ specs.skip_character text.now }
 {
     while let Some((first, rest)) = text.split_first() {
-        if *first < 128 || 192 <= *first {
+        if starts_character(*first) {
             return text;
         }
         text = rest;

@@ -6,9 +6,10 @@ Magpie is a column-store SQL database for ClickBench. Write the database in Ratt
 
 - `magpie.crates` describes the command and its dependencies. `cli/src/` handles options, loading and query output.
 - `magpie/src/` prepares a query, reads its columns and formats results.
-- `sql/src/` turns SQL into a plan. Start at `parse_statement.rt` for parsing, `resolve.rt` for names and `plan.rt` for planning. `bind.rt`, `coerce.rt` and `size.rt` check types and numeric bounds.
+- `sql/src/` turns SQL into a plan. Start at `parse_statement.rt` for parsing, `resolve.rt` for names and `plan.rt` for planning. `bind.rt`, `coerce.rt` and `size.rt` check types and numeric bounds. `regex.rt` reads `REGEXP_REPLACE` patterns.
 - `storage/src/` loads CSV records in chunks and reads and writes column files. `bytes.rt` shares out the reading of large files among threads.
 - `engine/src/` runs a plan over an in-memory table. Start at `run.rt`. Expressions, aggregates and sorting each have their own module.
+  - Text: `like.rt` matches `LIKE` patterns and `regex.rt` finds the part that `REGEXP_REPLACE` keeps.
   - Filtering: `scan.rt` shares out the rows and `select.rt` applies one condition at a time.
   - Grouping: `split.rt` shares out the rows, `groups.rt` finds each row's group and merges the shares, and `group.rt` handles one group. `sum.rt` totals a whole column.
 - `engine/specs/Answer.antt` defines a correct answer. `engine/lemmas/` contains supporting facts. `engine/proofs/` connects them to the code.
@@ -23,4 +24,4 @@ Magpie is a column-store SQL database for ClickBench. Write the database in Ratt
 
 ## Checks
 
-Run `make check` for the proof build, unit tests and command-line tests. For SQL, engine or storage changes also run `python3 bench/check.py DATA_DIR`. Prepare the data once with `bench/fetch.sh DATA_DIR` in the main checkout's ignored `data/` folder. The full comparison exits nonzero while query 29 needs regular expressions. Every other query must match.
+Run `make check` for the proof build, unit tests and command-line tests. For SQL, engine or storage changes also run `python3 bench/check.py DATA_DIR`. Prepare the data once with `bench/fetch.sh DATA_DIR` in the main checkout's ignored `data/` folder. Every query must match.

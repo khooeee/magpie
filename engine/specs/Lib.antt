@@ -3,6 +3,7 @@
 pub mod Values
 pub mod Conditions
 pub mod Like
+pub mod Regex
 pub mod Calendar
 pub mod Tables
 pub mod Expressions
@@ -13,12 +14,14 @@ pub mod Keys
 pub mod Grouping
 pub mod Sharing
 pub mod Scanning
+pub mod Reaching
 pub mod Sorting
 pub mod Best
 pub mod Lemmas
 pub from Values use *
 pub from Conditions use *
 pub from Like use *
+pub from Regex use *
 pub from Calendar use *
 pub from Tables use *
 pub from Expressions use *
@@ -29,5 +32,6 @@ pub from Keys use *
 pub from Grouping use *
 pub from Sharing use *
 pub from Scanning use *
+pub from Reaching use *
 pub from Sorting use *
 pub from Best use *
