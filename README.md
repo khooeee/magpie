@@ -79,4 +79,4 @@ python3 bench/check.py
 python3 bench/time.py
 ```
 
-On an Apple M5, the 43 queries took **0.8 seconds** in optimized Rattle and **0.2 seconds** in ClickHouse. These are local sample measurements. Each total adds the faster of the second and third runs of each query. Magpie times planning, column reads and execution before formatting. Both use all the cores.
+On an Apple M5 that was busy with other work, the 43 queries took **0.8 seconds** in optimized Rattle and **0.5 seconds** in ClickHouse. The slowest is query 29, at 0.1 seconds. It groups by `REGEXP_REPLACE`, and Magpie works that key out again for each comparison. These are local sample measurements. Each total adds the faster of the second and third runs of each query. Magpie times planning, column reads and execution before formatting. Both use all the cores.
