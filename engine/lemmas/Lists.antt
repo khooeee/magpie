@@ -1,6 +1,6 @@
 -- Keeping some items of a list.
 
-from Prim.Native.Nat use suc, zero, ℕ, ◌-◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌
 from Rattle.engine.specs.Aggregates use keep
 from native.List use get_elem?, length
 from std.Bool use Bool, false, true, ◌&&◌
@@ -51,6 +51,10 @@ mod _ {A : Type 0} where
   in_front [] _ _ _ at = absurd (grind at)
   in_front (_ ∷ _) _ zero _ at = at
   in_front (_ ∷ rest) ys (suc i) x at = in_front rest ys i x at
+
+  pub in_back : (xs ys : List A) (i : ℕ) (y : A) → get_elem? ys i ≡ some y → get_elem? (xs ++ ys) (length xs + i) ≡ some y
+  in_back [] ys i _ at = ap (get_elem? ys) omega ∙ at
+  in_back (x ∷ rest) ys i y at = ap (get_elem? (x ∷ rest ++ ys)) {y = suc (length rest + i)} omega ∙ in_back rest ys i y at
 
   pub at_last : (xs : List A) (x : A) → get_elem? (xs ++ [ x ]) (length xs) ≡ some x
   at_last [] _ = refl

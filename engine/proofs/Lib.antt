@@ -1,5 +1,6 @@
 pub mod Aggregate
 pub mod Best
+pub mod BestGroups
 pub mod Choose
 pub mod Gather
 pub mod Group
