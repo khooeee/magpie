@@ -12,7 +12,7 @@ make check
 alias magpie="$PWD/build/magpie"
 ```
 
-Use `make` to rebuild just the database and its proofs. The tested Homebrew version is `2026.12.22.1`.
+Use `make` to rebuild just the database and its proofs. The tested Homebrew version is `2026.12.23.3`.
 
 ## Load a table and query it
 
