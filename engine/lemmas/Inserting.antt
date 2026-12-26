@@ -34,7 +34,7 @@ mod _ {A : Type 0} {cmp : A → A → Ordering} (laws : IsTotalOrder cmp) where
   each_after _ _ [] _ _ = tt
   each_after x y (z ∷ rest) p it = (through x y z p it.0, each_after x y rest p it.1)
 
-  each_with : (P : A → Type 0) (x : A) (list : List A) → P x → Each P list → Each P (insert cmp x list)
+  pub each_with : (P : A → Type 0) (x : A) (list : List A) → P x → Each P list → Each P (insert cmp x list)
   each_with _ _ [] p _ = (p, tt)
   each_with P x (y ∷ rest) p it =
       by_bool (is_less (cmp x y))

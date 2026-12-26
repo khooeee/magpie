@@ -15,6 +15,7 @@ use crate::sum::Known;
 use std::thread::join;
 
 ghost { from std.List use map };
+ghost { from std.Option use some };
 
 /// All the rows as one group.
 fn group_all<'a>(
@@ -118,7 +119,9 @@ fn best_in<'a>(
 /// The best of all the groups.
 pub fn best_groups<'a>(
     query: &'a Query, grouping: &'a Grouping, table: &'a Table, count: Option<usize>, parts: usize,
-) -> Best<'a> {
+) -> Best<'a>
+    ensures { query.now.grouping ≡ some grouping.now → specs.AreBestGroups query.now table count result }
+{
     if grouping.keys.is_empty() {
         let states = group_all(grouping, &query.filter, table, 0, table.rows, parts);
         let mut best = none_yet();

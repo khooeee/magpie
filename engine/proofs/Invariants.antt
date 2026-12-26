@@ -12,8 +12,8 @@ from Rattle.engine.specs use
     meets, most, no_piece, numbers, passes_at, reach, reach_after, result_of, scanned, skip_character, stored,
     stored_candidate, values_in, values_of
 from Rattle.engine.types use
-    aggregate-Accumulator as Accumulator, expr-Expr as Expr, group-Group as Group, like-Tok as Tok, pieces-Piece as Piece, plan-Agg as Agg,
-    plan-Grouping as Grouping, row-Row as Row, value-Value as Value
+    aggregate-Accumulator as Accumulator, best-Candidate as Candidate, expr-Expr as Expr, group-Group as Group,
+    like-Tok as Tok, pieces-Piece as Piece, plan-Agg as Agg, plan-Grouping as Grouping, row-Row as Row, value-Value as Value
 from Rattle.core.specs.Traits.Hash use each, folding, seed
 from Rattle.engine.specs.Lemmas.Deciding use IsDecided
 from Rattle.engine.specs.Lemmas.Keys use is_likeness
@@ -307,4 +307,25 @@ choose-best_rows = record {
       × (scanned query.filter table now.args.from now.args.to ≡ done ++ now.number-iterator)
       × IsBestOf query.order (stored_candidate query.order table) now.args.count
         (keep (λ row. meets query.having (Row.Stored table row)) done) now.best;
+}
+
+abbrev pub run-choose : given.run-choose-given
+run-choose = record {
+  loop-candidate = λ now.
+      let numbers_of = map λ (it : Candidate). it.first in
+      numbers_of now.candidate-iterator-initial ≡ now.chosen ++ numbers_of now.candidate-iterator;
+}
+
+abbrev pub run-show : given.run-show-given
+run-show = record {
+  loop-row = λ now.
+      let shown = λ (rows : List ℕ). map (eval_all now.args.query.now.project) (stored now.args.table rows) in
+      shown now.args.rows.now ≡ now.answer ++ shown now.row-iterator;
+}
+
+abbrev pub run-run : given.run-run-given
+run-run = record {
+  loop-candidate = λ now.
+      let shown = map λ (it : Candidate). eval_all now.args.query.now.project (built it.values) in
+      shown now.candidate-iterator-initial ≡ now.answer ++ shown now.candidate-iterator;
 }

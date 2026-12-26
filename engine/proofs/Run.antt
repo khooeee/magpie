@@ -1,0 +1,87 @@
+-- A whole query.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Run ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ
+from Rattle.engine.crate.needs use
+    run-choose-returns-goal, run-page-returns-goal, run-run-returns-goal
+from Rattle.engine.specs.Answer use IsOrdered, built
+from Rattle.engine.specs.Best use
+    IsBestOf, IsSettled, by_row, candidate_of, chosen, in_order, page_of, stored_candidate
+from Rattle.engine.specs.Expressions use eval_all
+from Rattle.engine.specs.Lemmas.Answering use is_limited, map_page, ordered, page_of_best
+from Rattle.engine.specs.Lemmas.Rising use all_chosen, chosen_rise
+from Rattle.engine.specs.Scanning use stored
+from Rattle.engine.types use
+    best-Candidate as Candidate, expr-Expr as Expr, plan-OrderKey as OrderKey, row-Row as Row, value-Value as Value
+from native.List use drop_of_length-le, take_of_length-le
+from std.List use List, [], append-nil, map, ◌∷◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub run-page-returns {𝓁} : run-page-returns-goal {𝓁}
+run-page-returns facts = grind (drop_of_length-le, take_of_length-le)
+
+first_back : (order : List OrderKey) (row_for : ℕ → Row) (values_for : ℕ → List Value) (numbers : List ℕ)
+    → map (λ (it : Candidate). it.first) (map (candidate_of order row_for values_for) numbers) ≡ numbers
+first_back _ _ _ [] = refl
+first_back order row_for values_for (number ∷ rest) = ap (number ∷◌) (first_back order row_for values_for rest)
+
+-- What a query shows of its groups is what it shows of the rows that they make.
+same_shown : (project : List Expr) (order : List OrderKey) (values_for : ℕ → List Value) (numbers : List ℕ)
+    → map (eval_all project) (map (λ number. built (values_for number)) numbers)
+      ≡ map (λ (it : Candidate). eval_all project (built it.values))
+        (map (candidate_of order (λ number. built (values_for number)) values_for) numbers)
+same_shown _ _ _ [] = refl
+same_shown project order values_for (number ∷ rest) =
+    ap (eval_all project (built (values_for number)) ∷◌) (same_shown project order values_for rest)
+
+pub run-choose-returns {𝓁} : run-choose-returns-goal {𝓁}
+run-choose-returns facts is_none =
+    let query = facts.args.query.now in
+    let table = facts.args.table in
+    let order = query.order in
+    let candidate = stored_candidate order table in
+    let numbers = chosen query table 0 table.now.rows in
+    let count = facts.count_of-count.result in
+    let in_turn = in_order (by_row order candidate) numbers in
+    let is_order : facts.deref.result.now ≡ order = grind in
+    let settled : IsSettled order candidate count numbers facts.borrow-settle.new =
+      (subst (λ order. IsBestOf order candidate count numbers facts.best_rows-best.result → IsBestOf order candidate count numbers facts.borrow-settle.new × IsSettled order candidate count numbers facts.borrow-settle.new)
+        is_order (facts.settle.ensures.value candidate numbers (λ _. refl)) facts.best_rows-best.ensures.value).1 in
+    let page = page_of_best query.limit query.offset count facts.count_of-count.ensures.value candidate
+      facts.borrow-settle.new.rows in_turn settled in
+    let result : facts.loop-candidate.chosen ≡ page_of query.limit query.offset in_turn =
+      grind (facts.loop-candidate.invariant, append-nil facts.loop-candidate.chosen, facts.page.ensures.value, page,
+          first_back order (Row.Stored table) (λ _. []) (page_of query.limit query.offset in_turn)) in
+    (stored table in_turn,
+      subst (λ rows. IsOrdered order rows (stored table in_turn)) (all_chosen query table is_none)
+        (ordered order (Row.Stored table) (λ _. []) numbers (chosen_rise query table 0 table.now.rows)),
+      ap (stored table) result ∙ map_page query.limit query.offset (Row.Stored table) in_turn
+        ∙ sym (is_limited query.limit _))
+
+pub run-run-returns {𝓁} : run-run-returns-goal {𝓁}
+run-run-returns facts =
+    let query = facts.args.query.now in
+    let order = query.order in
+    let count = facts.count_of-count.result in
+    let (values_for, numbers, rising, are_groups, best) = facts.best_groups-best.ensures.value grind in
+    let row_for : ℕ → Row = λ number. built (values_for number) in
+    let candidate = candidate_of order row_for values_for in
+    let in_turn = in_order (by_row order candidate) numbers in
+    let is_order : facts.deref-2.result.now ≡ order = grind in
+    let settled : IsSettled order candidate count numbers facts.borrow-settle.new =
+      (subst (λ order. IsBestOf order candidate count numbers facts.best_groups-best.result → IsBestOf order candidate count numbers facts.borrow-settle.new × IsSettled order candidate count numbers facts.borrow-settle.new)
+        is_order (facts.settle.ensures.value candidate numbers (λ _. refl)) best).1 in
+    let page = page_of_best query.limit query.offset count facts.count_of-count.ensures.value candidate
+      facts.borrow-settle.new.rows in_turn settled in
+    let shown = map λ (it : Candidate). eval_all query.project (built it.values) in
+    let result : facts.loop-candidate.answer ≡ shown (map candidate (page_of query.limit query.offset in_turn)) =
+      grind (facts.loop-candidate.invariant, append-nil facts.loop-candidate.answer, facts.page.ensures.value, page) in
+    (map row_for in_turn,
+      subst (λ rows. IsOrdered order rows (map row_for in_turn)) are_groups (ordered order row_for values_for numbers rising),
+      result
+        ∙ sym
+          (ap (map (eval_all query.project))
+              (is_limited query.limit _ ∙ sym (map_page query.limit query.offset row_for in_turn))
+            ∙ same_shown query.project order values_for (page_of query.limit query.offset in_turn)))

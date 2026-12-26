@@ -1,0 +1,123 @@
+-- Rows that are put in order by their numbers, where they tie, are in the order that `ORDER BY` asks for.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool, by_ordering
+from Rattle.core.specs.Sequences.Sorting use Each, Reorders, Rises, behind, in_turn, passes, stays
+from Rattle.core.specs.Traits.Cmp use Equal, Greater, IsAtMost, IsTotalOrder, Less, Ordering, nat_cmp
+from Rattle.engine.specs.Answer use IsOrdered, by_keys, limited
+from Rattle.engine.specs.Best use IsEnough, IsRising, by_row, candidate_of, first_of, in_order, page_of
+from Rattle.engine.specs.Lemmas.Best use row_total, same_row
+from Rattle.engine.specs.Lemmas.Inserting use each_with, sorts
+from Rattle.engine.specs.Lemmas.Ranking use rises
+from Rattle.engine.specs.Lemmas.Settling use first_of_map
+from Rattle.engine.specs.Lemmas.Sorting use by_values_total, same_order
+from Rattle.engine.specs.Sorting use by_values, insert, is_less, values_of
+from Rattle.engine.types use best-Candidate as Candidate, plan-OrderKey as OrderKey, row-Row as Row, value-Value as Value
+from native.List use drop, drop-take, map-drop, take
+from std.Bool use false, true
+from std.List use List, [], map, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+keys_total : (order : List OrderKey) → IsTotalOrder (by_keys order)
+keys_total order =
+    let laws = by_values_total order in
+    let of = values_of order in
+    record {
+      antisymm = λ x y. grind (same_order order x y, same_order order y x, laws.antisymm (of x) (of y));
+      trans = λ x y z p q. grind (p, q, same_order order x y, same_order order y z, same_order order x z, laws.trans (of x) (of y) (of z));
+      congr = λ x y z e. grind (e, same_order order x y, same_order order x z, same_order order y z, laws.congr (of x) (of y) (of z));
+    }
+
+mod _ (order : List OrderKey) (row_for : ℕ → Row) (values_for : ℕ → List Value) where
+  abbrev candidate : ℕ → Candidate
+  candidate = candidate_of order row_for values_for
+
+  abbrev cmp : ℕ → ℕ → Ordering
+  cmp = by_row order candidate
+
+  abbrev pub rows : List ℕ → List Row
+  rows = map row_for
+
+  numbered : (number : ℕ) → (candidate number).first ≡ number
+  numbered _ = refl
+
+  -- A row goes past the later ones only if it sorts after them.
+  goes_past : (x y : ℕ) → x < y → is_less (cmp x y) ≡ false → by_keys order (row_for y) (row_for x) ≡ Less
+  goes_past x y earlier e =
+      grind (e, same_order order (row_for x) (row_for y), (keys_total order).antisymm (row_for x) (row_for y))
+
+  put_in : (x : ℕ) (list : List ℕ)
+      → Each (λ y. x < y) list
+      → Reorders (by_keys order) (rows (x ∷ list)) (rows (insert cmp x list))
+  put_in x [] _ = stays [ row_for x ]
+  put_in x (y ∷ rest) it =
+      by_bool (is_less (cmp x y))
+        (λ e. subst (λ list. Reorders (by_keys order) (rows (x ∷ y ∷ rest)) (rows list)) {x = x ∷ y ∷ rest} (grind e) (stays (rows (x ∷ y ∷ rest))))
+        λ e. subst (λ list. Reorders (by_keys order) (rows (x ∷ y ∷ rest)) (rows list)) {x = y ∷ insert cmp x rest} (grind e)
+          (in_turn _ (rows (y ∷ x ∷ rest)) _ (passes (row_for x) (row_for y) (rows rest) (goes_past x y it.0 e))
+            (behind (row_for y) _ _ (put_in x rest it.1)))
+
+  each_in_order : (P : ℕ → Type 0) (list : List ℕ) → Each P list → Each P (in_order cmp list)
+  each_in_order _ [] _ = tt
+  each_in_order P (x ∷ rest) it =
+      each_with (row_total order candidate numbered) P x (in_order cmp rest) it.0 (each_in_order P rest it.1)
+
+  reordered : (list : List ℕ) → IsRising list → Reorders (by_keys order) (rows list) (rows (in_order cmp list))
+  reordered [] _ = stays []
+  reordered (x ∷ rest) it =
+      in_turn _ (rows (x ∷ in_order cmp rest)) _ (behind (row_for x) _ _ (reordered rest it.1))
+        (put_in x (in_order cmp rest) (each_in_order (λ y. x < y) rest it.0))
+
+  still_at_most : (x y : ℕ) → IsAtMost cmp x y → IsAtMost (by_keys order) (row_for x) (row_for y)
+  still_at_most x y it e = it (grind (e, same_order order (row_for x) (row_for y)))
+
+  each_at_most : (x : ℕ) (list : List ℕ) → Each (IsAtMost cmp x) list → Each (IsAtMost (by_keys order) (row_for x)) (rows list)
+  each_at_most _ [] _ = tt
+  each_at_most x (y ∷ rest) it = (still_at_most x y it.0, each_at_most x rest it.1)
+
+  still_rises : (list : List ℕ) → Rises cmp list → Rises (by_keys order) (rows list)
+  still_rises [] _ = tt
+  still_rises (x ∷ rest) it = (each_at_most x rest it.0, still_rises rest it.1)
+
+  pub ordered : (list : List ℕ) → IsRising list → IsOrdered order (rows list) (rows (in_order cmp list))
+  ordered list it =
+      sorts (keys_total order) (rows list) (rows (in_order cmp list)) (reordered list it)
+        (still_rises (in_order cmp list) (rises (row_total order candidate numbered) (same_row order candidate numbered) list))
+
+-- ---- A page
+
+mod _ {A : Type 0} where
+  -- A page needs only the rows up to its end.
+  same_page : (limit : Option ℕ) (offset : ℕ) (count : Option ℕ)
+      → IsEnough limit offset count
+      → (one other : List A)
+      → first_of count one ≡ first_of count other
+      → page_of limit offset one ≡ page_of limit offset other
+  same_page limit offset none _ _ _ e = ap (page_of limit offset) e
+  same_page limit offset (some count) (most, is_most, is_count) one other e =
+      let left : (most + offset) - offset ≡ most = omega in
+      let page = λ (rows : List A).
+        drop-take offset (most + offset) rows ∙ ap (λ count. take count (drop offset rows)) left in
+      ap (λ limit. page_of limit offset one) is_most
+      ∙ sym (page one)
+      ∙ ap (drop offset) (grind (e, is_count))
+      ∙ page other
+      ∙ ap (λ limit. page_of limit offset other) (sym is_most)
+
+  pub map_page : {B : Type 0} (limit : Option ℕ) (offset : ℕ) (f : A → B) (list : List A)
+      → map f (page_of limit offset list) ≡ page_of limit offset (map f list)
+  map_page limit offset f list =
+      sym (first_of_map limit f (drop offset list)) ∙ ap (first_of limit) (map-drop f offset list)
+
+pub page_of_best : (limit : Option ℕ) (offset : ℕ) (count : Option ℕ)
+    → IsEnough limit offset count
+    → (candidate : ℕ → Candidate) (best : List Candidate) (ordered : List ℕ)
+    → first_of count best ≡ first_of count (map candidate ordered)
+    → page_of limit offset best ≡ map candidate (page_of limit offset ordered)
+page_of_best limit offset count enough candidate best ordered e =
+    same_page limit offset count enough best (map candidate ordered) e ∙ sym (map_page limit offset candidate ordered)
+
+pub is_limited : (limit : Option ℕ) (rows : List Row) → limited limit rows ≡ first_of limit rows
+is_limited none _ = refl
+is_limited (some _) _ = refl

@@ -31,7 +31,7 @@ by_values_total [] = all_tied
 by_values_total (key ∷ rest) =
     then_total (total_on first_or_null (directed_total key.descending)) (total_on after_first (by_values_total rest))
 
-same_order : (keys : List OrderKey) (a b : Row) → by_values keys (values_of keys a) (values_of keys b) ≡ by_keys keys a b
+pub same_order : (keys : List OrderKey) (a b : Row) → by_values keys (values_of keys a) (values_of keys b) ≡ by_keys keys a b
 same_order [] _ _ = refl
 same_order (key ∷ rest) a b = grind (same_order rest a b)
 
