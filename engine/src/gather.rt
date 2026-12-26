@@ -1,0 +1,54 @@
+//! Takes many rows, or the groups of later rows, into the groups.
+
+use crate::column::Table;
+use crate::expr::Expr;
+use crate::group::Group;
+use crate::groups::{Groups, take_group, take_row};
+use crate::keys::hash_row;
+use crate::plan::Grouping;
+
+/// Takes in rows.
+pub fn gather<'a>(grouping: &'a Grouping, keys: &[&Expr], table: &'a Table, groups: &mut Groups<'a>, rows: &[usize])
+    ensures {
+        let like = specs.likeness keys.now table in
+        (before : List ℕ)
+        → specs.AreGathered like grouping.now.aggs table before groups.old
+        → specs.AreGathered like grouping.now.aggs table (before ++ rows.now) groups.new
+    }
+{
+    for row in rows {
+        take_row(grouping, keys, table, groups, hash_row(keys, table, *row), *row);
+    }
+}
+
+/// Takes in rows that each come after their hash.
+pub fn gather_hashed<'a>(
+    grouping: &'a Grouping, keys: &[&Expr], table: &'a Table, groups: &mut Groups<'a>, rows: Vec<(u64, usize)>,
+)
+    ensures {
+        let like = specs.likeness keys.now table in
+        (before more : List ℕ)
+        → rows ≡ specs.hashed like more
+        → specs.AreGathered like grouping.now.aggs table before groups.old
+        → specs.AreGathered like grouping.now.aggs table (before ++ more) groups.new
+    }
+{
+    for (hash, row) in rows {
+        take_row(grouping, keys, table, groups, hash, row);
+    }
+}
+
+/// Takes in the groups of later rows.
+pub fn merge<'a>(keys: &[&Expr], table: &'a Table, groups: &mut Groups<'a>, later: Vec<Group<'a>>)
+    ensures {
+        let like = specs.likeness keys.now table in
+        (aggs : List types.plan-Agg) (rows more : List ℕ)
+        → specs.AreGathered like aggs table rows groups.old
+        → specs.AreGroupsOf like aggs table more later
+        → specs.AreGathered like aggs table (rows ++ more) groups.new
+    }
+{
+    for group in later {
+        take_group(keys, table, groups, group);
+    }
+}

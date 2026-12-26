@@ -1,0 +1,78 @@
+-- The best rows of a query without groups, however many threads share it.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Choose ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌≤◌, ℕ
+from Rattle.engine.crate.needs use
+    choose-best_rows-loop-number-init-goal, choose-best_rows-loop-number-preserved-goal, choose-best_rows-returns-goal,
+    choose-best_rows-returns-then-to-lt20000-goal
+from Rattle.engine.specs.Aggregates use keep
+from Rattle.engine.specs.Answer use meets
+from Rattle.engine.specs.Best use IsBestOf, chosen, stored_candidate
+from Rattle.engine.specs.Lemmas.Best use nothing_yet, by_same_order
+from Rattle.engine.specs.Lemmas.Lists use keep_append, keep_none, keep_one
+from Rattle.engine.specs.Lemmas.Scanning use scanned_join
+from Rattle.engine.types use row-Row as Row
+from std.Bool use Bool
+from std.List use [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub choose-best_rows-loop-number-init {𝓁} : choose-best_rows-loop-number-init-goal {𝓁}
+choose-best_rows-loop-number-init facts =
+    let query = facts.args.query.now in
+    ([], grind,
+      nothing_yet query.order (stored_candidate query.order facts.args.table) (λ _. refl) facts.args.count
+        facts.none_yet.result facts.none_yet.ensures.rows facts.none_yet.ensures.uncut)
+
+pub choose-best_rows-loop-number-preserved {𝓁} : choose-best_rows-loop-number-preserved-goal {𝓁}
+choose-best_rows-loop-number-preserved facts =
+    let query = facts.args.query.now in
+    let table = facts.args.table in
+    let (done, split, best) = facts.loop-number.invariant in
+    let number = facts.in-Some.field-0 in
+    let test : ℕ → Bool = λ row. meets query.having (Row.Stored table row) in
+    let candidate = stored_candidate query.order table in
+    (done ++ [ number ], grind (split, append_assoc done [ number ] facts.borrow-next.new),
+      elim facts.if-meets.branch [
+        | inl way ↦
+            subst (IsBestOf query.order candidate facts.args.count (keep test (done ++ [ number ]))) (sym way.best-is)
+              (subst (λ rows. IsBestOf query.order candidate facts.args.count rows way.borrow-offer.new)
+                (sym (keep_one test done number (grind (way.if-meets.is, facts.meets.ensures.value))))
+                (by_same_order (keep test done ++ [ number ]) way.deref.result.now query.order grind
+                  (way.offer.ensures.value candidate (keep test done) (λ _. refl)
+                    (grind facts.new-then-to-lt20000.ensures.value)
+                    (by_same_order (keep test done) query.order way.deref.result.now grind best))))
+        | inr way ↦
+            subst (IsBestOf query.order candidate facts.args.count (keep test (done ++ [ number ]))) (sym way.best-is)
+              (subst (λ rows. IsBestOf query.order candidate facts.args.count rows facts.loop-number.best)
+                (sym (keep_none test done number (grind (way.if-meets.is, facts.meets.ensures.value)))) best)
+      ])
+
+pub choose-best_rows-returns-then-to-lt20000 {𝓁} : choose-best_rows-returns-then-to-lt20000-goal {𝓁}
+choose-best_rows-returns-then-to-lt20000 facts =
+    let query = facts.args.query.now in
+    let table = facts.args.table in
+    let (done, split, best) = facts.loop-number.invariant in
+    let test : ℕ → Bool = λ row. meets query.having (Row.Stored table row) in
+    subst (λ rows. IsBestOf query.order (stored_candidate query.order table) facts.args.count (keep test rows) facts.loop-number.best)
+      (grind (split, append-nil done)) best
+
+pub choose-best_rows-returns {𝓁} : choose-best_rows-returns-goal {𝓁}
+choose-best_rows-returns facts =
+    let query = facts.args.query.now in
+    let table = facts.args.table in
+    let args = facts.args in
+    let test : ℕ → Bool = λ row. meets query.having (Row.Stored table row) in
+    let low : args.from ≤ facts.middle.result = grind in
+    let high : facts.middle.result ≤ args.to = grind in
+    let first = chosen query table args.from facts.middle.result in
+    let second = chosen query table facts.middle.result args.to in
+    let all : first ++ second ≡ chosen query table args.from args.to =
+      sym (keep_append test _ _) ∙ ap (keep test) (scanned_join query.filter table args.from facts.middle.result args.to low high) in
+    subst (λ rows. IsBestOf query.order (stored_candidate query.order table) args.count rows facts.join_best.result) all
+      (by_same_order (first ++ second) facts.deref-2.result.now query.order grind
+        (facts.join_best.ensures.value (stored_candidate query.order table) first second (λ _. refl)
+          (by_same_order first query.order facts.deref-2.result.now grind facts.join-first.ensures.value.0.lower)
+          (by_same_order second query.order facts.deref-2.result.now grind facts.join-first.ensures.value.1.lower)))

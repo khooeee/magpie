@@ -1,0 +1,102 @@
+-- Taking many rows, or the groups of later rows, into the groups.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Gather ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ
+from Rattle.engine.crate.needs use
+    gather-gather-loop-row-init-goal, gather-gather-loop-row-preserved-goal, gather-gather-returns-goal,
+    gather-gather_hashed-loop-hash-init-goal, gather-gather_hashed-loop-hash-preserved-goal,
+    gather-gather_hashed-returns-goal, gather-merge-loop-group-init-goal, gather-merge-loop-group-preserved-goal,
+    gather-merge-returns-goal
+from Rattle.engine.specs.Grouping use AreApart, HaveTaken, firsts_of, hashes_of, rows_like
+from Rattle.engine.specs.Keys use Likeness, likeness
+from Rattle.engine.specs.Lemmas.Distinct use apart
+from Rattle.engine.specs.Lemmas.Keys use is_likeness
+from Rattle.engine.specs.Lemmas.Lists use map_append
+from Rattle.engine.specs.Lemmas.Merging use IsMerging, end, hash_there, new_there, start, state_there, step
+from Rattle.engine.specs.Sharing use hashed
+from Rattle.engine.types use group-Group as Group
+from std.List use List, [], append-nil, append_assoc, map, ◌++◌, ◌∷◌
+from std.Path use refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub gather-gather-loop-row-init {𝓁} : gather-gather-loop-row-init-goal {𝓁}
+gather-gather-loop-row-init facts = ([], grind, λ before it. grind (it, append-nil before))
+
+pub gather-gather-loop-row-preserved {𝓁} : gather-gather-loop-row-preserved-goal {𝓁}
+gather-gather-loop-row-preserved facts =
+    let (done, split, before) = facts.loop-row.invariant in
+    let row = facts.in-Some.field-0.now in
+    (done ++ [ row ], grind (split, append_assoc done [ row ] facts.borrow-next.new),
+      λ first it.
+        let next = facts.take_row.ensures.value (first ++ done) (grind facts.hash_row.ensures.value) (before first it) in
+        grind (next, append_assoc first done [ row ]))
+
+pub gather-gather-returns {𝓁} : gather-gather-returns-goal {𝓁}
+gather-gather-returns facts before it =
+    let (done, split, gathered) = facts.loop-row.invariant in
+    grind (gathered before it, split, append-nil done)
+
+first_hashed : (like : Likeness) (rows : List ℕ) (first : ℕ × ℕ) (listed : List (ℕ × ℕ))
+    → first ∷ listed ≡ hashed like rows
+    → (row : ℕ) × (rest : List ℕ) × (rows ≡ row ∷ rest) × (first ≡ (like.hash row, row)) × (listed ≡ hashed like rest)
+first_hashed _ [] _ _ e = absurd (grind e)
+first_hashed _ (row ∷ rest) _ _ e = (row, rest, refl, grind e, grind e)
+
+none_hashed : (like : Likeness) (rows : List ℕ) → [] ≡ hashed like rows → rows ≡ []
+none_hashed _ [] _ = refl
+none_hashed _ (_ ∷ _) e = absurd (grind e)
+
+pub gather-gather_hashed-loop-hash-init {𝓁} : gather-gather_hashed-loop-hash-init-goal {𝓁}
+gather-gather_hashed-loop-hash-init facts before more is_all it =
+    ([], more, refl, grind is_all, grind (it, append-nil before))
+
+pub gather-gather_hashed-loop-hash-preserved {𝓁} : gather-gather_hashed-loop-hash-preserved-goal {𝓁}
+gather-gather_hashed-loop-hash-preserved facts before more is_all it =
+    let (done, left, split, listed, gathered) = facts.loop-hash.invariant before more is_all it in
+    let (row, rest, is, is_row, others) = first_hashed (likeness facts.args.keys.now facts.args.table) left facts.in-Some.field-0
+      facts.borrow-next.new (grind listed) in
+    let next = facts.take_row.ensures.value (before ++ done) (grind is_row) gathered in
+    (done ++ [ row ], rest, grind (split, is, append_assoc done [ row ] rest), others,
+      grind (next, is_row, append_assoc before done [ row ]))
+
+pub gather-gather_hashed-returns {𝓁} : gather-gather_hashed-returns-goal {𝓁}
+gather-gather_hashed-returns facts before more is_all it =
+    let (done, left, split, listed, gathered) = facts.loop-hash.invariant before more is_all it in
+    grind (gathered, split, none_hashed (likeness facts.args.keys.now facts.args.table) left (grind listed), append-nil done)
+
+pub gather-merge-loop-group-init {𝓁} : gather-merge-loop-group-init-goal {𝓁}
+gather-merge-loop-group-init facts =
+    let is_like = is_likeness facts.args.keys.now facts.args.table in
+    ([], grind, λ aggs rows more is_first is_later. start is_like aggs facts.args.table rows more facts.args.groups.old is_first)
+
+pub gather-merge-loop-group-preserved {𝓁} : gather-merge-loop-group-preserved-goal {𝓁}
+gather-merge-loop-group-preserved facts =
+    let (done, split, before) = facts.loop-group.invariant in
+    let is_like = is_likeness facts.args.keys.now facts.args.table in
+    let like = likeness facts.args.keys.now facts.args.table in
+    let table = facts.args.table in
+    let group = facts.in-Some.field-0 in
+    let rest = facts.borrow-next.new in
+    let left : facts.args.later ≡ done ++ group ∷ rest = grind split in
+    (done ++ [ group ], left ∙ sym (append_assoc done [ group ] rest),
+      λ aggs rows more is_first is_later.
+        subst (λ firsts. IsMerging is_like aggs table rows more firsts facts.borrow-take_group.new)
+          (sym (map_append (λ (it : Group). it.first) done [ group ]))
+          (step is_like aggs table rows more (firsts_of done) facts.loop-group.groups facts.borrow-take_group.new group
+            (new_there is_like done group rest
+              (subst (λ list. AreApart like.alike (firsts_of list)) left
+                (subst (AreApart like.alike) (sym is_later.0) (apart is_like.laws more))))
+            (hash_there like.hash done group rest
+              (subst (λ list. hashes_of list ≡ map like.hash (firsts_of list)) left is_later.1))
+            (state_there aggs (rows_like like table more) group rest done
+              (subst (HaveTaken aggs (rows_like like table more)) left is_later.2))
+            (grind facts.take_group.ensures.value) (before aggs rows more is_first is_later)))
+
+pub gather-merge-returns {𝓁} : gather-merge-returns-goal {𝓁}
+gather-merge-returns facts aggs rows more is_first is_later =
+    let (done, split, merging) = facts.loop-group.invariant in
+    let is_like = is_likeness facts.args.keys.now facts.args.table in
+    let all : done ≡ facts.args.later = grind (split, append-nil done) in
+    end is_like aggs facts.args.table rows more facts.args.later facts.args.groups.new is_later
+      (grind (merging aggs rows more is_first is_later, all))

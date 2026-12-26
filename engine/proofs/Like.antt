@@ -3,12 +3,19 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Like ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use ℕ
-from Rattle.engine.crate.needs use like-matches-returns-in-None-goal
-from Rattle.engine.specs.Like use matches
+from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌-◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_at, has_some
+from Rattle.engine.crate.needs use
+    like-has_run-loop-i-preserved-goal, like-has_run-returns-goal, like-is_like-returns-then-not-has_run-goal,
+    like-matches-returns-in-None-goal
+from Rattle.engine.specs.Like use has_run, matches
 from Rattle.engine.types use like-Tok as Tok
-from std.Bool use true
+from native.Bool use eqb
+from native.List use drop, get_elem?, length, length-drop
+from std.Bool use false, true, ◌&&◌, ◌||◌
 from std.List use List, [], ◌∷◌
+from std.Option use some
 from std.Path use refl, ◌≡◌
 
 -- A final `%` lets anything follow.
@@ -18,3 +25,80 @@ anything (byte ∷ rest) = grind (anything rest)
 
 pub like-matches-returns-in-None {𝓁} : like-matches-returns-in-None-goal {𝓁}
 like-matches-returns-in-None facts = grind (anything facts.args.text.now)
+
+-- ---- Four bytes in a row
+
+short : (a b c d : ℕ) (text : List ℕ) → length text ≤ 3 → has_run a b c d text ≡ false
+short _ _ _ _ [] _ = refl
+short _ _ _ _ (_ ∷ []) _ = refl
+short _ _ _ _ (_ ∷ _ ∷ []) _ = refl
+short _ _ _ _ (_ ∷ _ ∷ _ ∷ []) _ = refl
+short _ _ _ _ (_ ∷ _ ∷ _ ∷ _ ∷ rest) few = absurd (omega only few)
+
+moved : (a b c d : ℕ) (text : List ℕ) (i w x y z : ℕ)
+    → 3 ≤ i
+    → get_elem? text (i - 3) ≡ some w
+    → get_elem? text (i - 2) ≡ some x
+    → get_elem? text (i - 1) ≡ some y
+    → get_elem? text i ≡ some z
+    → has_run a b c d (drop (i - 3) text)
+      ≡ ((((eqb w a && eqb x b) && eqb y c) && eqb z d) || has_run a b c d (drop ((i + 1) - 3) text))
+moved a b c d text i w x y z some_left at_w at_x at_y at_z =
+    let one = drop_at text (i - 3) at_w in
+    let two = drop_at text (i - 2) at_x in
+    let three = drop_at text (i - 1) at_y in
+    let four = drop_at text i at_z in
+    let after_one : suc (i - 3) ≡ i - 2 = omega in
+    let after_two : suc (i - 2) ≡ i - 1 = omega in
+    let after_three : suc (i - 1) ≡ i = omega in
+    let next : (i + 1) - 3 ≡ i - 2 = omega in
+    grind (one, two, three, four, after_one, after_two, after_three, next)
+
+pub like-has_run-loop-i-preserved {𝓁} : like-has_run-loop-i-preserved-goal {𝓁}
+like-has_run-loop-i-preserved facts =
+    let i = facts.loop-i.i in
+    let text = facts.args.text.now in
+    let first = has_some text (i - 3) grind in
+    let second = has_some text (i - 2) grind in
+    let third = has_some text (i - 1) grind in
+    let fourth = has_some text i grind in
+    let step = moved facts.args.a facts.args.b facts.args.c facts.args.d text i first.0 second.0 third.0 fourth.0
+        grind first.1 second.1 third.1 fourth.1 in
+    grind (step, first, second, third, fourth)
+
+pub like-has_run-returns {𝓁} : like-has_run-returns-goal {𝓁}
+like-has_run-returns facts =
+    let i = facts.loop-i.i in
+    let text = facts.args.text.now in
+    let few : length (drop (i - 3) text) ≤ 3 = grind (length-drop (i - 3) text) in
+    grind (short facts.args.a facts.args.b facts.args.c facts.args.d (drop (i - 3) text) few)
+
+-- A pattern that starts with these bytes matches only where they are.
+starts : (a b c d : ℕ) (pattern : List Tok) (text : List ℕ)
+    → matches (Tok.Byte a ∷ Tok.Byte b ∷ Tok.Byte c ∷ Tok.Byte d ∷ pattern) text ≡ true
+    → has_run a b c d text ≡ true
+starts _ _ _ _ _ [] e = absurd (grind e)
+starts _ _ _ _ _ (_ ∷ []) e = absurd (grind e)
+starts _ _ _ _ _ (_ ∷ _ ∷ []) e = absurd (grind e)
+starts _ _ _ _ _ (_ ∷ _ ∷ _ ∷ []) e = absurd (grind e)
+starts a b c d pattern (w ∷ x ∷ y ∷ z ∷ rest) e = grind e
+
+longer : (a b c d byte : ℕ) (text : List ℕ) → has_run a b c d text ≡ true → has_run a b c d (byte ∷ text) ≡ true
+longer _ _ _ _ _ [] e = absurd (grind e)
+longer _ _ _ _ _ (_ ∷ []) e = absurd (grind e)
+longer _ _ _ _ _ (_ ∷ _ ∷ []) e = absurd (grind e)
+longer a b c d byte (x ∷ y ∷ z ∷ rest) e = grind e
+
+anywhere : (a b c d : ℕ) (pattern : List Tok) (text : List ℕ)
+    → matches (Tok.Any ∷ Tok.Byte a ∷ Tok.Byte b ∷ Tok.Byte c ∷ Tok.Byte d ∷ pattern) text ≡ true
+    → has_run a b c d text ≡ true
+anywhere a b c d pattern [] e = starts a b c d pattern [] e
+anywhere a b c d pattern (byte ∷ rest) e =
+    let four = Tok.Byte a ∷ Tok.Byte b ∷ Tok.Byte c ∷ Tok.Byte d ∷ pattern in
+    by_bool (matches four (byte ∷ rest))
+      (starts a b c d pattern (byte ∷ rest))
+      λ here. longer a b c d byte rest (anywhere a b c d pattern rest (grind (here, e)))
+
+pub like-is_like-returns-then-not-has_run {𝓁} : like-is_like-returns-then-not-has_run-goal {𝓁}
+like-is_like-returns-then-not-has_run facts =
+    by_bool (matches facts.args.pattern.now facts.args.text.now) (λ e. grind (e, anywhere)) λ e. grind e

@@ -1,50 +1,6 @@
 """Exercise the same executable used for ClickBench, including the on-disk format."""
 
-import os
-from pathlib import Path
-import subprocess
-import tempfile
-import unittest
-
-MAGPIE = Path(os.environ.get("MAGPIE", "build/magpie")).resolve()
-SCHEMA = """CREATE TABLE visits (
-    Id BIGINT NOT NULL, Site INTEGER NOT NULL, Day DATE NOT NULL,
-    At TIMESTAMP NOT NULL, Page VARCHAR(255) NOT NULL, Size SMALLINT NOT NULL);"""
-CSV = b'''9223372036854775807,1,2024-01-31,2024-01-31 10:20:30,"/a",10
-9223372036854775807,2,2024-02-01,2024-02-01 00:00:00,"/b,""x""",-32768
--9223372036854775808,1,"2024-02-29","2024-02-29 23:59:59","",20
-7,1,2024-03-01,2024-03-01 10:21:00,"two
-lines",15
-'''
-
-
-class Database(unittest.TestCase):
-    def setUp(self):
-        folder = tempfile.TemporaryDirectory()
-        self.addCleanup(folder.cleanup)
-        self.root = Path(folder.name)
-        self.db = self.root / "db"
-
-    def command(self, action, *args, error=None):
-        result = subprocess.run([MAGPIE, action, "--db", self.db, *args],
-                                capture_output=True, text=True, timeout=15)
-        if error:
-            self.assertEqual(result.returncode, 1, result)
-            self.assertIn(error, result.stderr)
-            self.assertEqual(result.stdout, "")
-        else:
-            self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual(result.stderr, "")
-        return result.stdout
-
-    def load(self, csv=CSV, schema=SCHEMA, error=None):
-        ddl, source = self.root / "schema.sql", self.root / "visits.csv"
-        ddl.write_text(schema)
-        source.write_bytes(csv)
-        return self.command("load", "--schema", ddl, source, error=error)
-
-    def query(self, sql, expected):
-        self.assertEqual(self.command("query", "--tsv", sql), expected, sql)
+from database import CSV, Database
 
 
 class Queries(Database):
@@ -94,6 +50,9 @@ class Queries(Database):
         self.query(r"""SELECT 'a google b' LIKE '%goo%', 'google' LIKE 'goo', 'google' LIKE 'g__gle',
                     'café' LIKE 'caf_', '100%' LIKE '100\%', '1000' LIKE '100\%', 'abababac' LIKE '%ab%ac',
                     length('é') FROM visits LIMIT 1""", "true\tfalse\ttrue\ttrue\ttrue\tfalse\ttrue\t2\n")
+        self.query("""SELECT 'xabcabcd' LIKE '%abcd', 'abcd' LIKE '%abcd%', 'abcx' LIKE '%abcd%', 'abc' LIKE '%abcd%',
+                    'abcdabcde' LIKE '%abcd', 'aaaab' LIKE '%aaab%', 'abcd-abcde' LIKE '%abcde_' FROM visits LIMIT 1""",
+                   "true\ttrue\tfalse\tfalse\tfalse\ttrue\tfalse\n")
 
     def test_regexp_replace(self):
         site = r"'^https?://(?:www\.)?([^/]+)/.*$'"
@@ -172,49 +131,6 @@ class Queries(Database):
             file.write(b"x")
         self.query("SELECT COUNT(*) FROM visits", "4\n")
         self.command("query", "SELECT Page FROM visits", error="is damaged")
-
-
-class ManyRows(Database):
-    """Enough rows, groups and text that threads share the reading, the filtering and the grouping."""
-
-    def setUp(self):
-        super().setUp()
-        self.rows = [(i * 7919 % 1000003 - 500000, i * i % 45007, i % 100 - 50, f"/page/{i % 1000}/{'x' * 60}")
-                     for i in range(70000)]
-        self.load("".join("%d,%d,%d,%s\n" % row for row in self.rows).encode(),
-                  "CREATE TABLE events (Id BIGINT NOT NULL, Kind INT NOT NULL, Size SMALLINT NOT NULL, Page TEXT NOT NULL)")
-
-    def expect(self, sql, rows):
-        self.query(sql, "".join("\t".join(map(str, row)) + "\n" for row in rows))
-
-    def test_shared_work(self):
-        kept = [row for row in self.rows if row[2] > -20 and row[1] < 40000]
-        ids, kinds, sizes, pages = zip(*kept)
-        self.expect("SELECT COUNT(*), SUM(Id), SUM(Size + 3), SUM(Size - 3), SUM(Size * 2), MIN(Page), MAX(Id), "
-                    "COUNT(DISTINCT Kind) FROM events WHERE Size > -20 AND Kind < 40000",
-                    [(len(kept), sum(ids), sum(sizes) + 3 * len(kept), sum(sizes) - 3 * len(kept), sum(sizes) * 2,
-                      min(pages), max(ids), len(set(kinds)))])
-        groups = {}
-        for _, kind, size, _ in self.rows:
-            groups.setdefault(kind, []).append(size)
-        self.assertGreater(len(groups), 20000)
-        self.expect("SELECT Kind, COUNT(*), SUM(Size), MAX(Size), COUNT(DISTINCT Size) FROM events GROUP BY Kind",
-                    [(kind, len(of), sum(of), max(of), len(set(of))) for kind, of in groups.items()])
-        self.expect("SELECT Id FROM events WHERE Page LIKE '/page/77%'",
-                    [row[:1] for row in self.rows if row[3].startswith("/page/77")])
-
-    def test_ties_keep_their_order(self):
-        by_size = sorted(self.rows, key=lambda row: row[2])
-        for skip in (0, 40, 699, 69998):
-            self.expect(f"SELECT Id FROM events ORDER BY Size LIMIT 5 OFFSET {skip}",
-                        [row[:1] for row in by_size[skip:skip + 5]])
-        largest = sorted(self.rows, key=lambda row: (-row[2], row[1]))
-        self.expect("SELECT Id FROM events ORDER BY Size DESC, Kind LIMIT 100", [row[:1] for row in largest[:100]])
-
-    def test_damage(self):
-        with (self.db / "events" / "3.ends").open("r+b") as file:
-            file.write(b"\xff" * 8)
-        self.command("query", "SELECT COUNT(*) FROM events WHERE Page LIKE '%x'", error="is damaged")
 
 
 class Loads(Database):

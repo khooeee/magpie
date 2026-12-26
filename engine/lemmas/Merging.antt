@@ -1,143 +1,152 @@
 -- The groups of some rows and those of later rows make the groups of them all.
 
+from Prim.Native.Nat use ℕ
 from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
 from Rattle.engine.specs.Aggregates use distinct, keep
-from Rattle.engine.specs.Answer use has_key, same_key
-from Rattle.engine.specs.Expressions use eval_all
+from Rattle.engine.specs.Grouping use
+    AreApart, AreGathered, AreGroupsOf, HaveTaken, IsIndexed, TakesIn, firsts_of, hashes_of, rows_like, with_row
+from Rattle.engine.specs.Keys use Likeness
 from Rattle.engine.specs.Lemmas.Distinct use among_append, among_distinct, among_same, distinct_append, distinct_join
 from Rattle.engine.specs.Lemmas.Gathering use no_rows
-from Rattle.engine.specs.Lemmas.Groups use key_laws
+from Rattle.engine.specs.Lemmas.Keys use IsLikeness
 from Rattle.engine.specs.Lemmas.Lists use keep_append, keep_same, map_append
-from Rattle.engine.specs.Progress use
-    AreApart, AreGathered, AreGroupsOf, AreStatesOf, HaveTaken, IsIndexed, TakesIn, among, hashes_of, key_hash,
-    keys_in, keys_of, with_key
+from Rattle.engine.specs.Progress use AreStatesOf, among
+from Rattle.engine.specs.Scanning use stored
 from Rattle.engine.types use
-    group-Group as Group, groups-Groups as Groups, plan-Agg as Agg, plan-Grouping as Grouping, row-Row as Row,
-    value-Value as Value
+    column-Table as Table, group-Group as Group, groups-Groups as Groups, plan-Agg as Agg, row-Row as Row
+from RattleOwnership.References use RefValue
 from std.Bool use cond, false, true, ◌||◌
 from std.List use List, [], append-nil, append_assoc, map, ◌++◌, ◌∷◌
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
-pub same_taken : (aggs : List Agg) (one other : List Value → List Row)
-    → ((key : List Value) → one key ≡ other key)
+pub same_taken : (aggs : List Agg) (one other : ℕ → List Row)
+    → ((first : ℕ) → one first ≡ other first)
     → (groups : List Group) → HaveTaken aggs one groups → HaveTaken aggs other groups
 same_taken _ _ _ _ [] _ = tt
 same_taken aggs one other each (group ∷ rest) it =
-    (subst (λ rows. AreStatesOf aggs rows group.states) (each group.key) it.0,
+    (subst (λ rows. AreStatesOf aggs rows group.states) (each group.first) it.0,
       same_taken aggs one other each rest it.1)
 
 -- What is known of a group among the others: its key is new after those before it.
-mod _ (aggs : List Agg) (rows_for : List Value → List Row) (group : Group) (rest : List Group) where
-  pub state_there : (before : List Group)
-      → HaveTaken aggs rows_for (before ++ group ∷ rest)
-      → AreStatesOf aggs (rows_for group.key) group.states
-  state_there [] it = it.0
-  state_there (_ ∷ before) it = state_there before it.1
+pub state_there : (aggs : List Agg) (rows_for : ℕ → List Row) (group : Group) (rest before : List Group)
+    → HaveTaken aggs rows_for (before ++ group ∷ rest)
+    → AreStatesOf aggs (rows_for group.first) group.states
+state_there _ _ _ _ [] it = it.0
+state_there aggs rows_for group rest (_ ∷ before) it = state_there aggs rows_for group rest before it.1
 
-pub hash_there : (before : List Group) (group : Group) (rest : List Group)
-    → hashes_of (before ++ group ∷ rest) ≡ map key_hash (keys_of (before ++ group ∷ rest))
-    → group.hash ≡ key_hash group.key
-hash_there [] group rest e = grind e
-hash_there (_ ∷ before) group rest e = hash_there before group rest (grind e)
+pub hash_there : (hash : ℕ → ℕ) (before : List Group) (group : Group) (rest : List Group)
+    → hashes_of (before ++ group ∷ rest) ≡ map hash (firsts_of (before ++ group ∷ rest))
+    → group.hash ≡ hash group.first
+hash_there _ [] group rest e = grind e
+hash_there hash (_ ∷ before) group rest e = hash_there hash before group rest (grind e)
 
-pub new_there : (before : List Group) (group : Group) (rest : List Group)
-    → AreApart same_key (keys_of (before ++ group ∷ rest))
-    → among same_key group.key (keys_of before) ≡ false
-new_there [] _ _ _ = refl
-new_there (first ∷ before) group rest it =
-    let keys : keys_of (before ++ group ∷ rest) ≡ keys_of before ++ group.key ∷ keys_of rest =
-      map_append (λ it. it.key) before (group ∷ rest) in
-    let split = among_append key_laws first.key (keys_of before) (group.key ∷ keys_of rest) in
-    grind (it.0, keys, split, key_laws.symm first.key group.key, new_there before group rest it.1)
+mod _ {like : Likeness} (is_like : IsLikeness like) where
+  pub new_there : (before : List Group) (group : Group) (rest : List Group)
+      → AreApart like.alike (firsts_of (before ++ group ∷ rest))
+      → among like.alike group.first (firsts_of before) ≡ false
+  new_there [] _ _ _ = refl
+  new_there (first ∷ before) group rest it =
+      let firsts : firsts_of (before ++ group ∷ rest) ≡ firsts_of before ++ group.first ∷ firsts_of rest =
+        map_append (λ it. it.first) before (group ∷ rest) in
+      let split = among_append is_like.laws first.first (firsts_of before) (group.first ∷ firsts_of rest) in
+      grind (it.0, firsts, split, is_like.laws.symm first.first group.first, new_there before group rest it.1)
 
-mod _ (grouping : Grouping) (rows more : List Row) where
-  -- A key's rows, and its later ones if its group was merged.
-  abbrev pub merged : (done : List (List Value)) → (key : List Value) → List Row
-  merged done key = keep (has_key grouping key) rows ++ cond (among same_key key done) (keep (has_key grouping key) more) []
+  mod _ (aggs : List Agg) (table : RefValue Table) (rows more : List ℕ) where
+    -- The rows of a group, and the later ones if they were merged.
+    abbrev pub merged : (done : List ℕ) → (first : ℕ) → List Row
+    merged done first =
+        rows_like like table rows first ++ cond (among like.alike first done) (rows_like like table more first) []
 
-  -- What is known once the first of the later groups are merged.
-  abbrev pub IsMerging : (done : List (List Value)) → Groups → Type 0
-  IsMerging done groups =
-      (keys_of groups.list ≡ distinct same_key (keys_in grouping rows ++ done))
-      × IsIndexed groups
-      × HaveTaken grouping.aggs (merged done) groups.list
+    -- What is known once the first of the later groups are merged.
+    abbrev pub IsMerging : (done : List ℕ) → Groups → Type 0
+    IsMerging done groups =
+        (firsts_of groups.list ≡ distinct like.alike (rows ++ done))
+        × IsIndexed like groups
+        × HaveTaken aggs (merged done) groups.list
 
-  pub start : (groups : Groups) → AreGathered grouping rows groups → IsMerging [] groups
-  start groups it =
-      (it.0 ∙ ap (distinct same_key) (sym (append-nil (keys_in grouping rows))), it.2,
-        same_taken grouping.aggs (λ key. keep (has_key grouping key) rows) (merged [])
-          (λ key. sym (append-nil (keep (has_key grouping key) rows))) groups.list it.1)
+    pub start : (groups : Groups) → AreGathered like aggs table rows groups → IsMerging [] groups
+    start groups it =
+        (it.0 ∙ ap (distinct like.alike) (sym (append-nil rows)), it.2,
+          same_taken aggs (rows_like like table rows) (merged [])
+            (λ first. sym (append-nil (rows_like like table rows first))) groups.list it.1)
 
-  pub step : (done : List (List Value)) (old new : Groups) (group : Group)
-      → among same_key group.key done ≡ false
-      → group.hash ≡ key_hash group.key
-      → AreStatesOf grouping.aggs (keep (has_key grouping group.key) more) group.states
-      → TakesIn old group new
-      → IsMerging done old
-      → IsMerging (done ++ [ group.key ]) new
-  step done old new group unseen is_hash states takes it =
-      let (indexed, keys, taken) = takes it.1 is_hash in
-      (keys ∙ joins, indexed,
-        taken grouping.aggs (merged done) (merged (done ++ [ group.key ])) (keep (has_key grouping group.key) more)
-          it.2 states its_own others none_before)
-    where
-      all : List (List Value)
-      all = keys_in grouping rows ++ done
-      joins : with_key group.key (keys_of old.list) ≡ distinct same_key (keys_in grouping rows ++ (done ++ [ group.key ]))
-      joins =
-          ap (with_key group.key) it.0
-          ∙ ap (λ test. cond test (distinct same_key all) (distinct same_key all ++ [ group.key ]))
-            (among_distinct key_laws group.key all)
-          ∙ sym (distinct_append key_laws all group.key)
-          ∙ ap (distinct same_key) (append_assoc (keys_in grouping rows) done [ group.key ])
+    pub step : (done : List ℕ) (old new : Groups) (group : Group)
+        → among like.alike group.first done ≡ false
+        → group.hash ≡ like.hash group.first
+        → AreStatesOf aggs (rows_like like table more group.first) group.states
+        → TakesIn like old group new
+        → IsMerging done old
+        → IsMerging (done ++ [ group.first ]) new
+    step done old new group unseen is_hash states takes it =
+        let (indexed, firsts, taken) = takes it.1 is_hash in
+        (firsts ∙ joins, indexed,
+          taken aggs (merged done) (merged (done ++ [ group.first ])) (rows_like like table more group.first)
+            it.2 states its_own others none_before)
+      where
+        all : List ℕ
+        all = rows ++ done
+        joins : with_row like.alike group.first (firsts_of old.list) ≡ distinct like.alike (rows ++ (done ++ [ group.first ]))
+        joins =
+            ap (with_row like.alike group.first) it.0
+            ∙ ap (λ test. cond test (distinct like.alike all) (distinct like.alike all ++ [ group.first ]))
+              (among_distinct is_like.laws group.first all)
+            ∙ sym (distinct_append is_like.laws all group.first)
+            ∙ ap (distinct like.alike) (append_assoc rows done [ group.first ])
 
-      among_now : (key : List Value)
-          → among same_key key (done ++ [ group.key ]) ≡ (among same_key key done || same_key key group.key)
-      among_now key = among_append key_laws key done [ group.key ] ∙ grind
+        among_now : (first : ℕ)
+            → among like.alike first (done ++ [ group.first ])
+              ≡ (among like.alike first done || like.alike first group.first)
+        among_now first = among_append is_like.laws first done [ group.first ] ∙ grind
 
-      its_own : (key : List Value)
-          → same_key group.key key ≡ true
-          → merged (done ++ [ group.key ]) key ≡ merged done key ++ keep (has_key grouping group.key) more
-      its_own key e =
-          let alike : keep (has_key grouping key) more ≡ keep (has_key grouping group.key) more =
-            keep_same (has_key grouping key) (has_key grouping group.key)
-              (λ row. sym (key_laws.congr group.key key (eval_all grouping.keys row) e))
-              more in
-          grind
-            (among_now key, among_same key_laws group.key key done e, unseen, e, key_laws.symm group.key key, alike,
-              append-nil (keep (has_key grouping key) rows))
+        its_own : (first : ℕ)
+            → like.alike group.first first ≡ true
+            → merged (done ++ [ group.first ]) first ≡ merged done first ++ rows_like like table more group.first
+        its_own first e =
+            let same : rows_like like table more first ≡ rows_like like table more group.first =
+              ap (stored table)
+                (keep_same (like.alike first) (like.alike group.first)
+                  (λ row. sym (is_like.laws.congr group.first first row e)) more) in
+            grind
+              (among_now first, among_same is_like.laws group.first first done e, unseen, e,
+                is_like.laws.symm group.first first, same, append-nil (rows_like like table rows first))
 
-      others : (key : List Value)
-          → same_key group.key key ≡ false
-          → merged (done ++ [ group.key ]) key ≡ merged done key
-      others key e = grind (among_now key, e, key_laws.symm group.key key)
+        others : (first : ℕ)
+            → like.alike group.first first ≡ false
+            → merged (done ++ [ group.first ]) first ≡ merged done first
+        others first e = grind (among_now first, e, is_like.laws.symm group.first first)
 
-      none_before : among same_key group.key (keys_of old.list) ≡ false → merged done group.key ≡ []
-      none_before e =
-          let nowhere : among same_key group.key all ≡ false =
-            sym (among_distinct key_laws group.key all) ∙ sym (ap (among same_key group.key) it.0) ∙ e in
-          let split = among_append key_laws group.key (keys_in grouping rows) done in
-          grind (no_rows grouping rows group.key rows (grind (nowhere, split)), unseen)
+        none_before : among like.alike group.first (firsts_of old.list) ≡ false → merged done group.first ≡ []
+        none_before e =
+            let nowhere : among like.alike group.first all ≡ false =
+              sym (among_distinct is_like.laws group.first all) ∙ sym (ap (among like.alike group.first) it.0) ∙ e in
+            let split = among_append is_like.laws group.first rows done in
+            let nothing : rows_like like table rows group.first ≡ [] =
+              ap (stored table) (no_rows like.alike group.first rows (grind (nowhere, split))) in
+            grind (nothing, unseen)
 
-  pub end : (later new : Groups)
-      → AreGathered grouping more later
-      → IsMerging (keys_of later.list) new
-      → AreGathered grouping (rows ++ more) new
-  end later new is_later it =
-      (it.0 ∙ ap (λ keys. distinct same_key (keys_in grouping rows ++ keys)) is_later.0
-          ∙ distinct_join key_laws (keys_in grouping rows) (keys_in grouping more)
-          ∙ ap (distinct same_key) (sym (map_append _ rows more)),
-        same_taken grouping.aggs (merged (keys_of later.list)) (λ key. keep (has_key grouping key) (rows ++ more)) all_rows
-          new.list it.2,
-        it.1)
-    where
-      all_rows : (key : List Value)
-          → merged (keys_of later.list) key ≡ keep (has_key grouping key) (rows ++ more)
-      all_rows key =
-          let among_more : among same_key key (keys_of later.list) ≡ among same_key key (keys_in grouping more) =
-            ap (among same_key key) is_later.0 ∙ among_distinct key_laws key (keys_in grouping more) in
-          by_bool (among same_key key (keys_of later.list))
-            (λ e. grind (e, keep_append (has_key grouping key) rows more))
-            λ e. grind
-              (e, keep_append (has_key grouping key) rows more,
-                no_rows grouping rows key more (sym among_more ∙ e))
+    pub end : (later : List Group) (new : Groups)
+        → AreGroupsOf like aggs table more later
+        → IsMerging (firsts_of later) new
+        → AreGathered like aggs table (rows ++ more) new
+    end later new is_later it =
+        (it.0 ∙ ap (λ firsts. distinct like.alike (rows ++ firsts)) is_later.0 ∙ distinct_join is_like.laws rows more,
+          same_taken aggs (merged (firsts_of later)) (rows_like like table (rows ++ more)) all_rows new.list it.2,
+          it.1)
+      where
+        both : (first : ℕ)
+            → rows_like like table (rows ++ more) first
+              ≡ rows_like like table rows first ++ rows_like like table more first
+        both first =
+            ap (stored table) (keep_append (like.alike first) rows more)
+            ∙ map_append (Row.Stored table) (keep (like.alike first) rows) (keep (like.alike first) more)
+
+        all_rows : (first : ℕ) → merged (firsts_of later) first ≡ rows_like like table (rows ++ more) first
+        all_rows first =
+            let among_more : among like.alike first (firsts_of later) ≡ among like.alike first more =
+              ap (among like.alike first) is_later.0 ∙ among_distinct is_like.laws first more in
+            by_bool (among like.alike first (firsts_of later))
+              (λ e. grind (e, both first))
+              λ e.
+                let nothing : rows_like like table more first ≡ [] =
+                  ap (stored table) (no_rows like.alike first more (sym among_more ∙ e)) in
+                grind (e, both first, nothing)

@@ -2,83 +2,150 @@
 
 from Prim.Native.Nat use ℕ
 from Rattle.engine.specs.Aggregates use distinct, keep
-from Rattle.engine.specs.Answer use has_key, same_key
-from Rattle.engine.specs.Expressions use eval_all
+from Rattle.engine.specs.Grouping use
+    AreGathered, AreLinked, HaveTaken, IsIndexed, IsTakenIn, bare, firsts_of, links_of, place_of, rows_like
+from Rattle.engine.specs.Keys use Likeness
 from Rattle.engine.specs.Lemmas.Distinct use among_distinct, distinct_append
-from Rattle.engine.specs.Lemmas.Groups use absent, key_laws, place_append, present
+from Rattle.engine.specs.Lemmas.Feeding use
+    all_passed_by, fed, its_group, joined, other_groups, same_firsts, same_taken_in
+from Rattle.engine.specs.Lemmas.Groups use absent, present
+from Rattle.engine.specs.Lemmas.Indexing use changed_at, firsts_stay, one_more_indexed, stays_indexed, with_states
+from Rattle.engine.specs.Lemmas.Keys use IsLikeness
 from Rattle.engine.specs.Lemmas.Lists use map_append
-from Rattle.engine.specs.Progress use
-    AreGathered, AreGroupsOf, AreStatesOf, HasRoomFor, HaveTaken, IsIndexed, among, keys_in, keys_of, place_of
+from Rattle.engine.specs.Progress use AreStatesOf, among
+from Rattle.engine.specs.Scanning use stored
 from Rattle.engine.types use
-    group-Group as Group, groups-Groups as Groups, plan-Agg as Agg, plan-Grouping as Grouping, row-Row as Row,
-    value-Value as Value
-from native.List use length, length-map
-from std.Bool use false
-from std.List use List, [], ◌++◌, ◌∷◌
+    aggregate-Accumulator as Accumulator, column-Table as Table, group-Group as Group, groups-Groups as Groups, plan-Agg as Agg, row-Row as Row
+from RattleOwnership.References use RefValue
+from native.List use get_elem?
+from std.Bool use Bool, false
+from std.List use List, [], map, ◌++◌, ◌∷◌
 from std.Option use none, some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
-pub joined : (aggs : List Agg) (rows_for : List Value → List Row) (groups : List Group) (group : Group)
-    → HaveTaken aggs rows_for groups
-    → AreStatesOf aggs (rows_for group.key) group.states
-    → HaveTaken aggs rows_for (groups ++ [ group ])
-joined _ _ [] _ _ it = (it, tt)
-joined aggs rows_for (first ∷ rest) group before it = (before.0, joined aggs rows_for rest group before.1 it)
+pub no_rows : (alike : ℕ → ℕ → Bool) (row : ℕ) (rows : List ℕ) → among alike row rows ≡ false → keep (alike row) rows ≡ []
+no_rows _ _ [] _ = refl
+no_rows alike row (first ∷ rest) lacks = grind (lacks, no_rows alike row rest)
 
-mod _ (grouping : Grouping) (rows : List Row) where
-  pub no_rows : (key : List Value) (taken : List Row)
-      → among same_key key (keys_in grouping taken) ≡ false
-      → keep (has_key grouping key) taken ≡ []
-  no_rows _ [] _ = refl
-  no_rows key (row ∷ rest) lacks = grind (lacks, no_rows key rest)
+pub none_gathered : (like : Likeness) (aggs : List Agg) (table : RefValue Table) (groups : Groups)
+    → groups.list ≡ []
+    → AreLinked groups.heads []
+    → AreGathered like aggs table [] groups
+none_gathered like aggs table groups is_empty linked =
+    subst (λ list. AreGathered like aggs table [] (record { list = list; heads = groups.heads })) (sym is_empty)
+      (refl, tt, (tt, refl, linked))
 
-  mod _ (key : List Value) (groups : Groups) (before : AreGathered grouping rows groups) where
-    pub among_rows : among same_key key (keys_in grouping rows) ≡ among same_key key (keys_of groups.list)
-    among_rows = sym (ap (among same_key key) before.0 ∙ among_distinct key_laws key (keys_in grouping rows))
+mod _ {like : Likeness} (is_like : IsLikeness like) (aggs : List Agg) (table : RefValue Table) (rows : List ℕ) (row : ℕ) where
+  among_rows : (groups : Groups)
+      → AreGathered like aggs table rows groups
+      → among like.alike row rows ≡ among like.alike row (firsts_of groups.list)
+  among_rows groups before = sym (ap (among like.alike row) before.0 ∙ among_distinct is_like.laws row rows)
 
-    pub found : (place : ℕ) → place_of key (keys_of groups.list) ≡ some place → HasRoomFor grouping rows key groups place
-    found place is_there =
-        (before.0
-            ∙ sym (distinct_append key_laws (keys_in grouping rows) key
-              ∙ grind (among_rows, present key (keys_of groups.list) place is_there)),
-          before.1, before.2, is_there)
+  row_known : (groups : Groups) (place : ℕ)
+      → AreGathered like aggs table rows groups
+      → place_of like.alike row (firsts_of groups.list) ≡ some place
+      → firsts_of groups.list ≡ distinct like.alike (rows ++ [ row ])
+  row_known groups place before there =
+      before.0
+      ∙ sym (distinct_append is_like.laws rows row
+        ∙ grind (among_rows groups before, present like.alike row (firsts_of groups.list) place there))
 
-    pub made : (new : Groups) (group : Group)
-        → place_of key (keys_of groups.list) ≡ none
-        → new.list ≡ groups.list ++ [ group ]
-        → IsIndexed new
-        → group.key ≡ key
-        → AreStatesOf grouping.aggs [] group.states
-        → HasRoomFor grouping rows key new (length groups.list)
-    made new group e list indexed is_key fresh =
-        (keys_now ∙ sym (distinct_append key_laws (keys_in grouping rows) key ∙ grind (among_rows, lacking, before.0)),
-          subst (AreGroupsOf grouping rows) (sym list)
-            (joined grouping.aggs (λ key. keep (has_key grouping key) rows) groups.list group before.1 states),
-          indexed,
-          ap (place_of key) keys_now
-            ∙ grind
-              (place_append key key (keys_of groups.list) lacking, key_laws.refl key,
-                length-map groups.list (λ group. group.key)))
-      where
-        lacking : among same_key key (keys_of groups.list) ≡ false
-        lacking = absent key (keys_of groups.list) e
+  -- The row goes to a group that is there.
+  pub row_fed : (groups : Groups) (place : ℕ) (group : Group) (states : List Accumulator)
+      → AreGathered like aggs table rows groups
+      → place_of like.alike row (firsts_of groups.list) ≡ some place
+      → get_elem? groups.list place ≡ some group
+      → ((taken : List Row)
+        → AreStatesOf aggs taken group.states
+        → AreStatesOf aggs (taken ++ [ Row.Stored table row ]) states)
+      → AreGathered like aggs table (rows ++ [ row ]) (changed_at groups place (with_states group states))
+  row_fed groups place group states before there at step =
+      (firsts_stay groups place group states at ∙ row_known groups place before there,
+        fed is_like.laws row aggs (rows_like like table rows) (rows_like like table (rows ++ [ row ]))
+          [ Row.Stored table row ] (its_group like is_like.laws table rows row)
+          (other_groups like is_like.laws table rows row) group (with_states group states) refl step groups.list place at
+          before.2.0 there before.1,
+        stays_indexed groups place group states at before.2)
 
-        keys_now : keys_of new.list ≡ keys_of groups.list ++ [ key ]
-        keys_now =
-            ap keys_of list ∙ map_append (λ it. it.key) groups.list [ group ]
-            ∙ ap (λ it. keys_of groups.list ++ [ it ]) is_key
+  -- The row makes a new group.
+  pub row_new : (old new : Groups) (group : Group)
+      → AreGathered like aggs table rows old
+      → place_of like.alike row (firsts_of old.list) ≡ none
+      → map bare new.list ≡ map bare (old.list ++ [ group ])
+      → group.first ≡ row
+      → group.hash ≡ like.hash row
+      → AreStatesOf aggs [ Row.Stored table row ] group.states
+      → AreLinked new.heads (links_of new.list)
+      → AreGathered like aggs table (rows ++ [ row ]) new
+  row_new old new group before lacks list is_row is_hash states linked =
+      (firsts, taken,
+        one_more_indexed is_like old new group before.2 (is_hash ∙ ap like.hash (sym is_row))
+          (ap (λ it. place_of like.alike it (firsts_of old.list)) is_row ∙ lacks) list linked)
+    where
+      lacking : among like.alike row (firsts_of old.list) ≡ false
+      lacking = absent like.alike row (firsts_of old.list) lacks
 
-        states : AreStatesOf grouping.aggs (keep (has_key grouping group.key) rows) group.states
-        states =
-            subst (λ taken. AreStatesOf grouping.aggs taken group.states)
-              (sym (ap (λ it. keep (has_key grouping it) rows) is_key ∙ no_rows key rows (among_rows ∙ lacking)))
-              fresh
+      firsts : firsts_of new.list ≡ distinct like.alike (rows ++ [ row ])
+      firsts =
+          same_firsts new.list (old.list ++ [ group ]) list
+          ∙ map_append (λ (it : Group). it.first) old.list [ group ]
+          ∙ ap (λ it. firsts_of old.list ++ [ it ]) is_row
+          ∙ sym (distinct_append is_like.laws rows row ∙ grind (among_rows old before, lacking, before.0))
 
-pub taken : (grouping : Grouping) (rows : List Row) (row : Row) (groups new : Groups) (place : ℕ)
-    → HasRoomFor grouping rows (eval_all grouping.keys row) groups place
-    → keys_of new.list ≡ keys_of groups.list
-    → IsIndexed new
-    → AreGroupsOf grouping (rows ++ [ row ]) new.list
-    → AreGathered grouping (rows ++ [ row ]) new
-taken grouping rows row groups new place room same indexed it =
-    (same ∙ room.0 ∙ sym (ap (distinct same_key) (map_append (eval_all grouping.keys) rows [ row ])), it, indexed)
+      later : ℕ → List Row
+      later = rows_like like table (rows ++ [ row ])
+
+      its_rows : later group.first ≡ [ Row.Stored table row ]
+      its_rows =
+          ap later is_row ∙ its_group like is_like.laws table rows row row (is_like.laws.refl row)
+          ∙ ap (λ it. stored table it ++ [ Row.Stored table row ])
+            (no_rows like.alike row rows (among_rows old before ∙ lacking))
+
+      taken : HaveTaken aggs later new.list
+      taken =
+          same_taken_in aggs later (old.list ++ [ group ]) new.list (sym list)
+            (joined aggs later old.list group
+              (all_passed_by is_like.laws row aggs (rows_like like table rows) later [ Row.Stored table row ]
+                (its_group like is_like.laws table rows row) (other_groups like is_like.laws table rows row)
+                old.list lacking before.1)
+              (subst (λ rows. AreStatesOf aggs rows group.states) (sym its_rows) states))
+
+-- ---- Taking in a group of later rows
+
+mod _ {like : Likeness} (is_like : IsLikeness like) (old : Groups) (group : Group) (indexed : IsIndexed like old) where
+  -- Its key has a group already.
+  pub group_absorbed : (place : ℕ) (earlier : Group) (states : List Accumulator)
+      → place_of like.alike group.first (firsts_of old.list) ≡ some place
+      → get_elem? old.list place ≡ some earlier
+      → ((aggs : List Agg) (rows more : List Row)
+        → AreStatesOf aggs rows earlier.states
+        → AreStatesOf aggs more group.states
+        → AreStatesOf aggs (rows ++ more) states)
+      → IsTakenIn like old group (changed_at old place (with_states earlier states))
+  group_absorbed place earlier states there at step =
+      let firsts = firsts_stay old place earlier states at in
+      (stays_indexed old place earlier states at indexed,
+        grind (firsts, present like.alike group.first (firsts_of old.list) place there),
+        λ aggs rows_for later more it its_states its_own others _.
+          fed is_like.laws group.first aggs rows_for later more its_own others earlier (with_states earlier states) refl
+            (λ rows before. step aggs rows more before its_states) old.list place at indexed.0 there it)
+
+  -- Its key is new.
+  pub group_added : (new : Groups)
+      → place_of like.alike group.first (firsts_of old.list) ≡ none
+      → group.hash ≡ like.hash group.first
+      → map bare new.list ≡ map bare (old.list ++ [ group ])
+      → AreLinked new.heads (links_of new.list)
+      → IsTakenIn like old group new
+  group_added new lacks is_hash list linked =
+      let lacking = absent like.alike group.first (firsts_of old.list) lacks in
+      (one_more_indexed is_like old new group indexed is_hash lacks list linked,
+        same_firsts new.list (old.list ++ [ group ]) list
+          ∙ map_append (λ (it : Group). it.first) old.list [ group ] ∙ grind lacking,
+        λ aggs rows_for later more it states its_own others none_before.
+          let taken : later group.first ≡ more =
+            its_own group.first (is_like.laws.refl group.first) ∙ ap (◌++ more) (none_before lacking) in
+          same_taken_in aggs later (old.list ++ [ group ]) new.list (sym list)
+            (joined aggs later old.list group
+              (all_passed_by is_like.laws group.first aggs rows_for later more its_own others old.list lacking it)
+              (subst (λ rows. AreStatesOf aggs rows group.states) (sym taken) states)))

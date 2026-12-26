@@ -83,13 +83,14 @@ fn fill<T: Copy + Send>(
     one.and(other)
 }
 
-fn open(path: &str) -> std::io::Result<(File, usize)> {
+/// A file and its size.
+pub fn open(path: &str) -> std::io::Result<(File, usize)> {
     let file = File::open(path)?;
     let size = file.metadata()?.len() as usize;
     Ok((file, size))
 }
 
-fn wrong(path: &str, error: std::io::Error) -> String {
+pub fn wrong(path: &str, error: std::io::Error) -> String {
     format!("cannot read {}: {}", path, error)
 }
 

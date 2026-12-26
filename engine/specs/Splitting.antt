@@ -1,0 +1,77 @@
+-- The best groups of a query, bucket by bucket.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌
+from Rattle.engine.specs.Aggregates use distinct, keep
+from Rattle.engine.specs.Answer use built, meets
+from Rattle.engine.specs.Best use AreNumbered, IsBestOf
+from Rattle.engine.specs.Grouping use AreGroupsOf, firsts_of, values_in
+from Rattle.engine.specs.Keys use Likeness
+from Rattle.engine.specs.Sharing use HoldBuckets, rows_in
+from Rattle.engine.specs.Sorting use values_of
+from Rattle.engine.types use
+    best-Best as Best, best-Candidate as Candidate, column-Table as Table, group-Group as Group, pieces-Piece as Piece,
+    plan-Grouping as Grouping, plan-Query as Query
+from RattleOwnership.References use RefValue
+from native.List use get_elem?, length
+from std.Bool use Bool
+from std.List use List, [], ◌++◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- ---- Groups that may be in the answer
+
+abbrev pub candidate_in : Query → Grouping → RefValue Table → Group → Candidate
+candidate_in query grouping table group =
+    let values = values_in grouping table group in
+    record { keys = values_of query.order (built values); first = group.first; values = values }
+
+abbrev pub AreCandidates : Query → Grouping → RefValue Table → (candidate : ℕ → Candidate) → List Group → Type 0
+AreCandidates query grouping table candidate groups =
+    (i : ℕ) (group : Group)
+    → get_elem? groups i ≡ some group
+    → candidate group.first ≡ candidate_in query grouping table group
+
+-- Does `HAVING` hold for the group of this row?
+abbrev pub is_wanted : Query → (candidate : ℕ → Candidate) → ℕ → Bool
+is_wanted query candidate number = meets query.having (built (candidate number).values)
+
+-- What offering some groups does to the best ones so far.
+abbrev pub TakeGroups : Query → Grouping → RefValue Table → Option ℕ → List Group → (old new : Best) → Type 0
+TakeGroups query grouping table count groups old new =
+    (candidate : ℕ → Candidate) (seen : List ℕ)
+    → AreNumbered candidate
+    → AreCandidates query grouping table candidate groups
+    → IsBestOf query.order candidate count seen old
+    → IsBestOf query.order candidate count (seen ++ keep (is_wanted query candidate) (firsts_of groups)) new
+
+-- ---- Buckets
+
+-- What each of `count` buckets from `start` on has, one after another.
+abbrev pub in_buckets : (list_of : ℕ → List ℕ) → (start count : ℕ) → List ℕ
+in_buckets _ _ zero = []
+in_buckets list_of start (suc count) = in_buckets list_of start count ++ list_of (start + count)
+
+abbrev pub wanted_in : Query → (candidate : ℕ → Candidate) → Likeness → List ℕ → (bucket : ℕ) → List ℕ
+wanted_in query candidate like rows bucket = keep (is_wanted query candidate) (distinct like.alike (rows_in like bucket rows))
+
+abbrev pub AreBestIn : Query → Grouping → Likeness → RefValue Table → Option ℕ → List (List Piece) → Best → Type 0
+AreBestIn query grouping like table count buckets best =
+    (candidate : ℕ → Candidate) (rows : List ℕ) (start : ℕ)
+    → AreNumbered candidate
+    → ((bucket : ℕ) (groups : List Group)
+      → AreGroupsOf like grouping.aggs table (rows_in like bucket rows) groups
+      → AreCandidates query grouping table candidate groups)
+    → HoldBuckets like grouping.aggs table rows start buckets
+    → IsBestOf query.order candidate count (in_buckets (wanted_in query candidate like rows) start (length buckets)) best
+
+-- The pieces at a place. There are none past the end.
+abbrev pub pieces_at : List (List Piece) → ℕ → List Piece
+pieces_at buckets i = elim (get_elem? buckets i) [ none ↦ [] | some pieces ↦ pieces ]
+
+-- Each bucket has the pieces of later rows after its own.
+abbrev pub HavePieces : (later old new : List (List Piece)) → Type 0
+HavePieces later old new =
+    (length new ≡ length old)
+    × ((bucket : ℕ) (pieces : List Piece)
+      → get_elem? old bucket ≡ some pieces
+      → get_elem? new bucket ≡ some (pieces ++ pieces_at later bucket))

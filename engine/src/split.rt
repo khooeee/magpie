@@ -1,112 +1,162 @@
 //! Shares out the work of `GROUP BY` among threads.
 
+use crate::aggregate::Accumulator;
 use crate::column::Table;
 use crate::expr::Expr;
-use crate::group::{Group, absorb_all, add_all, finish, new_group};
-use crate::groups::{Groups, gather, merge};
-use crate::plan::Grouping;
+use crate::best::{Best, is_late, join_best, none_yet, offer};
+use crate::choose::meets;
+use crate::group::{Group, absorb_all, add_all, new_states, set_order, set_values};
+use crate::keys::deciding;
+use crate::pieces::{Piece, put_together, share_out};
+use crate::plan::{Grouping, Query};
+use crate::row::Row;
 use crate::scan::{FEWEST, scan};
-use crate::value::Value;
+use crate::sum::Known;
 use std::thread::join;
 
+ghost { from native.List use length };
 ghost { from std.List use map };
+ghost { from std.Option use some };
 
 /// All the rows as one group.
 fn group_all<'a>(
     grouping: &'a Grouping, filter: &'a Option<Expr>, table: &'a Table, from: usize, to: usize, parts: usize,
-) -> Group<'a>
+) -> Vec<Accumulator<'a>>
     requires { from ≤ to }
-    ensures key { result.key ≡ [] }
-    ensures states {
-        specs.AreStatesOf grouping.now.aggs (specs.stored table (specs.scanned filter.now table from to)) result.states
-    }
+    ensures { specs.AreStatesOf grouping.now.aggs (specs.stored table (specs.scanned filter.now table from to)) result }
 {
     if parts < 2 || to - from < FEWEST {
-        let mut only = new_group(0, Vec::new(), &grouping.aggs);
-        add_all(&grouping.aggs, &mut only.states, table, &scan(filter, table, from, to));
-        return only;
+        let mut states = new_states(&grouping.aggs);
+        add_all(&grouping.aggs, &mut states, table, &scan(filter, table, from, to), &mut Known::Nothing);
+        return states;
     }
     let middle = from + (to - from) / 2;
     let (mut first, second) = join(
         move || requires { from ≤ middle }
-        ensures key { result.key ≡ [] }
-        ensures states {
-            specs.AreStatesOf grouping.now.aggs (specs.stored table (specs.scanned filter.now table from middle)) result.states
+        ensures {
+            specs.AreStatesOf grouping.now.aggs (specs.stored table (specs.scanned filter.now table from middle)) result
         }
         { group_all(grouping, filter, table, from, middle, parts / 2) },
         move || requires { middle ≤ to }
         ensures {
-            specs.AreStatesOf grouping.now.aggs (specs.stored table (specs.scanned filter.now table middle to)) result.states
+            specs.AreStatesOf grouping.now.aggs (specs.stored table (specs.scanned filter.now table middle to)) result
         }
         { group_all(grouping, filter, table, middle, to, parts / 2) },
     );
-    absorb_all(&mut first.states, &second.states);
+    absorb_all(&mut first, &second);
     first
 }
 
-/// A group for each distinct key.
-fn group_keys<'a>(
-    grouping: &'a Grouping, filter: &'a Option<Expr>, table: &'a Table, from: usize, to: usize, parts: usize,
-) -> Groups<'a>
+/// Adds the pieces of later rows, bucket by bucket.
+fn add_pieces<'a>(buckets: &mut Vec<Vec<Piece<'a>>>, later: Vec<Vec<Piece<'a>>>)
+    ensures { specs.HavePieces later buckets.old buckets.new }
+{
+    let mut i = 0;
+    for mut pieces in later {
+        match buckets.get_mut(i) {
+            Some(bucket) => bucket.append(&mut pieces),
+            None => {}
+        }
+        i += 1;
+    }
+}
+
+/// Each bucket's pieces, from the first rows to the last.
+fn share_rows<'a>(
+    query: &'a Query, grouping: &'a Grouping, keys: &[&Expr], table: &'a Table, from: usize, to: usize, parts: usize,
+) -> Vec<Vec<Piece<'a>>>
     requires { from ≤ to }
-    ensures { specs.AreGathered grouping.now (specs.stored table (specs.scanned filter.now table from to)) result }
+    ensures length { length result ≡ 256 }
+    ensures pieces {
+        specs.HoldBuckets (specs.likeness keys.now table) grouping.now.aggs table
+          (specs.scanned query.now.filter table from to) 0 result
+    }
 {
     if parts < 2 || to - from < FEWEST {
-        return gather(grouping, table, &scan(filter, table, from, to));
+        let mut buckets = Vec::new();
+        for piece in share_out(grouping, keys, table, &scan(&query.filter, table, from, to)) {
+            buckets.push(vec![piece]);
+        }
+        return buckets;
     }
     let middle = from + (to - from) / 2;
-    let (first, second) = join(
+    let (mut first, second) = join(
         move || requires { from ≤ middle }
-        ensures {
-            specs.AreGathered grouping.now (specs.stored table (specs.scanned filter.now table from middle)) result
+        ensures length { length result ≡ 256 }
+        ensures pieces {
+            specs.HoldBuckets (specs.likeness keys.now table) grouping.now.aggs table
+              (specs.scanned query.now.filter table from middle) 0 result
         }
-        { group_keys(grouping, filter, table, from, middle, parts / 2) },
+        { share_rows(query, grouping, keys, table, from, middle, parts / 2) },
         move || requires { middle ≤ to }
-        ensures {
-            specs.AreGathered grouping.now (specs.stored table (specs.scanned filter.now table middle to)) result
+        ensures length { length result ≡ 256 }
+        ensures pieces {
+            specs.HoldBuckets (specs.likeness keys.now table) grouping.now.aggs table
+              (specs.scanned query.now.filter table middle to) 0 result
         }
-        { group_keys(grouping, filter, table, middle, to, parts / 2) },
+        { share_rows(query, grouping, keys, table, middle, to, parts / 2) },
     );
-    merge(first, second)
-}
-
-fn finish_split<'a>(mut groups: Vec<Group<'a>>, parts: usize) -> Vec<Vec<Value<'a>>>
-    ensures { result ≡ map specs.finished groups }
-{
-    if parts < 2 || groups.len() < FEWEST {
-        let mut results = Vec::with_capacity(groups.len());
-        for group in groups {
-            results.push(finish(group));
-        }
-        return results;
-    }
-    let later = groups.split_off(groups.len() / 2);
-    let (mut first, mut second) = join(
-        move || ensures { result ≡ map specs.finished groups } { finish_split(groups, parts / 2) },
-        move || ensures { result ≡ map specs.finished later } { finish_split(later, parts / 2) },
-    );
-    first.append(&mut second);
+    add_pieces(&mut first, second);
     first
 }
 
-/// The rows of `GROUP BY`: each group's key and then its aggregates.
-pub fn group_split<'a>(
-    grouping: &'a Grouping, filter: &'a Option<Expr>, table: &'a Table, parts: usize,
-) -> Vec<Vec<Value<'a>>>
-    ensures { result ≡ specs.groups grouping.now (specs.stored table (specs.scanned filter.now table 0 table.now.rows)) }
+fn offer_groups<'a>(
+    query: &'a Query, grouping: &'a Grouping, table: &'a Table, best: &mut Best<'a>, groups: &[Group<'a>], count: Option<usize>,
+)
+    ensures { specs.TakeGroups query.now grouping.now table count groups.now best.old best.new }
 {
-    if grouping.keys.is_empty() {
-        return vec![finish(group_all(grouping, filter, table, 0, table.rows, parts))];
+    let (mut values, mut keys) = (Vec::new(), Vec::new());
+    for group in groups {
+        if set_order(&mut keys, &query.order, grouping, table, group) && is_late(&query.order, best, count, &keys, group.first) {
+            continue;
+        }
+        set_values(&mut values, grouping, table, group);
+        let row = Row::Built(&values);
+        if meets(&query.having, row) {
+            offer(&query.order, best, count, &mut keys, group.first, row, &values);
+        }
     }
-    let Groups { list, places: _ } = group_keys(grouping, filter, table, 0, table.rows, parts);
-    finish_split(list, parts)
 }
 
-/// Frees the rows.
-pub fn drop_split<'a>(mut rows: Vec<Vec<Value<'a>>>, parts: usize) {
-    if parts < 2 || rows.len() < FEWEST {
-        return;
+/// The best of the groups in some buckets.
+fn best_in<'a>(
+    query: &'a Query, grouping: &'a Grouping, keys: &[&Expr], table: &'a Table, mut buckets: Vec<Vec<Piece<'a>>>,
+    count: Option<usize>, parts: usize,
+) -> Best<'a>
+    ensures { specs.AreBestIn query.now grouping.now (specs.likeness keys.now table) table count buckets result }
+{
+    if parts < 2 || buckets.len() < 2 {
+        let mut best = none_yet();
+        for pieces in buckets {
+            offer_groups(query, grouping, table, &mut best, &put_together(grouping, keys, table, pieces), count);
+        }
+        return best;
     }
-    let later = rows.split_off(rows.len() / 2);
-    join(|| drop_split(rows, parts / 2), || drop_split(later, parts / 2));
+    let later = buckets.split_off(buckets.len() / 2);
+    let (first, second) = join(
+        move ||
+        ensures { specs.AreBestIn query.now grouping.now (specs.likeness keys.now table) table count buckets result }
+        { best_in(query, grouping, keys, table, buckets, count, parts / 2) },
+        move ||
+        ensures { specs.AreBestIn query.now grouping.now (specs.likeness keys.now table) table count later result }
+        { best_in(query, grouping, keys, table, later, count, parts / 2) },
+    );
+    join_best(&query.order, first, second, count)
+}
+
+/// The best of all the groups.
+pub fn best_groups<'a>(
+    query: &'a Query, grouping: &'a Grouping, table: &'a Table, count: Option<usize>, parts: usize,
+) -> Best<'a>
+    ensures { query.now.grouping ≡ some grouping.now → specs.AreBestGroups query.now table count result }
+{
+    if grouping.keys.is_empty() {
+        let states = group_all(grouping, &query.filter, table, 0, table.rows, parts);
+        let mut best = none_yet();
+        offer_groups(query, grouping, table, &mut best, &[Group { hash: 0, first: 0, next: 0, states }], count);
+        return best;
+    }
+    let keys = deciding(&grouping.keys);
+    let buckets = share_rows(query, grouping, &keys, table, 0, table.rows, parts);
+    best_in(query, grouping, &keys, table, buckets, count, parts)
 }

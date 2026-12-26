@@ -1,20 +1,40 @@
--- Finished groups are the rows of `GROUP BY`.
+-- The groups that were gathered make the rows of `GROUP BY`.
 
-from Rattle.engine.specs.Aggregates use aggregate_known, keep
-from Rattle.engine.specs.Answer use aggregates, group_row, groups_by_key, groups_with, has_key
+from Prim.Native.Nat use suc, zero, ℕ
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
+from Rattle.core.specs.Sequences.Sorting use Each
+from Rattle.engine.specs.Aggregates use aggregate_known, distinct, keep
+from Rattle.engine.specs.Answer use
+    aggregates, built, group_row, groups_by_key, groups_with, has_key, meets, same_key, to_order
+from Rattle.engine.specs.Best use candidate_of
+from Rattle.engine.specs.Expressions use eval, eval_all
+from Rattle.engine.specs.Grouping use AreGroupsOf, HaveTaken, firsts_of, rows_like, values_in
+from Rattle.engine.specs.Keys use Likeness, TellApart, likeness
 from Rattle.engine.specs.Lemmas.Aggregates use state_result
-from Rattle.engine.specs.Expressions use eval
-from Rattle.engine.specs.Progress use AreGathered, AreGroupsOf, AreStatesOf, finished, keys_of, known, result_of
+from Rattle.engine.specs.Lemmas.Distinct use distinct_map, distinct_same
+from Rattle.engine.specs.Lemmas.Keys use is_likeness
+from Rattle.engine.specs.Lemmas.Lists use at_map, keep_map, keep_same
+from Rattle.engine.specs.Lemmas.Rising use each_distinct, each_there
+from Rattle.engine.specs.Lemmas.Scanning use all_scanned
+from Rattle.engine.specs.Lemmas.Sharing use rows_still
+from Rattle.engine.specs.Progress use AreStatesOf, known, result_of
+from Rattle.engine.specs.Scanning use scanned, stored
+from Rattle.engine.specs.Sharing use goes_in, rows_in
+from Rattle.engine.specs.Sorting use values_of
+from Rattle.engine.specs.Splitting use AreCandidates, candidate_in, is_wanted
 from Rattle.engine.types use
-    aggregate-Accumulator as Accumulator, expr-Expr as Expr, group-Group as Group, groups-Groups as Groups, plan-Agg as Agg,
-    plan-Grouping as Grouping, row-Row as Row, value-Value as Value
+    aggregate-Accumulator as Accumulator, best-Candidate as Candidate, column-Table as Table, expr-Expr as Expr,
+    group-Group as Group, plan-Agg as Agg, plan-Grouping as Grouping, plan-Query as Query, row-Row as Row,
+    value-Value as Value
+from RattleOwnership.References use RefValue
 from native.Bool use eqb
-from native.List use length
-from std.Bool use false, true
-from std.List use List, [], map, ◌++◌, ◌∷◌
-from std.Path use ap, refl, ◌∙◌, ◌≡◌
+from native.List use get_elem?, length
+from std.Bool use Bool, false, true
+from std.List use List, [], map, map-map, ◌++◌, ◌∷◌
+from std.Option use some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
-pub results : (aggs : List Agg) (rows : List Row) (states : List Accumulator)
+results : (aggs : List Agg) (rows : List Row) (states : List Accumulator)
     → AreStatesOf aggs rows states
     → map result_of states ≡ aggregates aggs rows
 results [] _ [] _ = refl
@@ -25,28 +45,157 @@ results (agg ∷ aggs) rows (state ∷ states) it =
     ap (◌∷ map result_of states) (state_result agg.function values state it.0)
     ∙ ap (aggregate_known agg.function values ∷◌) (results aggs rows states it.1)
 
-mod _ (grouping : Grouping) (rows : List Row) where
-  pub with_none : (keys : List Expr)
-      → eqb (length keys) 0 ≡ true
-      → groups_with keys grouping rows ≡ [ group_row grouping [] rows ]
-  with_none [] _ = refl
-  with_none (_ ∷ _) e = absurd (grind e)
+taken_at : (aggs : List Agg) (rows_for : ℕ → List Row) (groups : List Group) (i : ℕ) (group : Group)
+    → HaveTaken aggs rows_for groups
+    → get_elem? groups i ≡ some group
+    → AreStatesOf aggs (rows_for group.first) group.states
+taken_at _ _ [] _ _ _ at = absurd (grind at)
+taken_at aggs rows_for (first ∷ rest) zero group it at =
+    subst (λ (group : Group). AreStatesOf aggs (rows_for group.first) group.states) {x = first} {y = group} (grind at) it.0
+taken_at aggs rows_for (first ∷ rest) (suc i) group it at = taken_at aggs rows_for rest i group it.1 at
 
-  pub with_some : (keys : List Expr)
-      → eqb (length keys) 0 ≡ false
-      → groups_with keys grouping rows ≡ groups_by_key grouping rows
-  with_some [] e = absurd (grind e)
-  with_some (_ ∷ _) _ = refl
+all_pass : {A : Type 0} (test : A → Bool) (list : List A) → Each (λ x. test x ≡ true) (keep test list)
+all_pass _ [] = tt
+all_pass test (x ∷ rest) =
+    by_bool (test x)
+      (λ e. subst (Each λ x. test x ≡ true) {x = x ∷ keep test rest} (grind e) (e, all_pass test rest))
+      λ e. subst (Each λ x. test x ≡ true) {x = keep test rest} (grind e) (all_pass test rest)
 
-  all_finished : (groups : List Group)
-      → AreGroupsOf grouping rows groups
-      → map finished groups ≡ map (λ key. group_row grouping key (keep (has_key grouping key) rows)) (keys_of groups)
-  all_finished [] _ = refl
-  all_finished (group ∷ rest) it =
-      ap (λ it. (group.key ++ it) ∷ map finished rest) (results grouping.aggs _ group.states it.0)
-      ∙ ap (group_row grouping group.key (keep (has_key grouping group.key) rows) ∷◌) (all_finished rest it.1)
+no_keys_there : (keys : List Expr) → eqb (length keys) 0 ≡ true → keys ≡ []
+no_keys_there [] _ = refl
+no_keys_there (_ ∷ _) e = absurd (grind e)
 
-  pub gathered : (groups : Groups) → AreGathered grouping rows groups → map finished groups.list ≡ groups_by_key grouping rows
-  gathered groups it =
-      all_finished groups.list it.1
-      ∙ ap (map (λ key. group_row grouping key (keep (has_key grouping key) rows))) it.0
+with_some : (keys : List Expr) (grouping : Grouping) (rows : List Row)
+    → eqb (length keys) 0 ≡ false
+    → groups_with keys grouping rows ≡ groups_by_key grouping rows
+with_some [] _ _ e = absurd (grind e)
+with_some (_ ∷ _) _ _ _ = refl
+
+mod _ (query : Query) (grouping : Grouping) (table : RefValue Table) where
+  abbrev rows : List ℕ
+  rows = scanned query.filter table 0 table.now.rows
+
+  read : query.grouping ≡ some grouping
+      → to_order query table ≡ keep (meets query.having) (map built (groups_with grouping.keys grouping (stored table rows)))
+  read e = grind (e, all_scanned query.filter table table.now.rows)
+
+  wanted_rows : (values_for : ℕ → List Value) (numbers : List ℕ)
+      → map (λ number. built (values_for number))
+          (keep (is_wanted query (candidate_of query.order (λ number. built (values_for number)) values_for)) numbers)
+        ≡ keep (meets query.having) (map built (map values_for numbers))
+  wanted_rows values_for numbers =
+      sym (keep_map (meets query.having) (λ number. built (values_for number)) numbers)
+      ∙ ap (keep (meets query.having)) (sym (map-map built values_for numbers))
+
+  -- The candidate of a group has what is in it.
+  its_candidate : (group : Group) (values : List Value)
+      → values ≡ values_in grouping table group
+      → record { keys = values_of query.order (built values); first = group.first; values = values }
+        ≡ candidate_in query grouping table group
+  its_candidate group _ =
+      ap λ values. record { keys = values_of query.order (built values); first = group.first; values = values }
+
+  -- ---- Without keys
+
+  abbrev pub only_values : ℕ → List Value
+  only_values _ = group_row grouping [] (stored table rows)
+
+  pub only_group : (group : Group)
+      → eqb (length grouping.keys) 0 ≡ true
+      → AreStatesOf grouping.aggs (stored table rows) group.states
+      → AreCandidates query grouping table (candidate_of query.order (λ number. built (only_values number)) only_values) [ group ]
+  only_group group no_keys states zero one at =
+      subst
+        (λ (one : Group).
+          candidate_of query.order (λ number. built (only_values number)) only_values one.first
+          ≡ candidate_in query grouping table one)
+        {x = group} {y = one} (grind at)
+        (its_candidate group (only_values group.first)
+          (sym
+            (ap (λ keys. eval_all keys (Row.Stored table group.first) ++ map result_of group.states)
+                (no_keys_there grouping.keys no_keys)
+              ∙ results grouping.aggs (stored table rows) group.states states)))
+  only_group group no_keys states (suc _) one at = absurd (grind at)
+
+  pub only_rows : eqb (length grouping.keys) 0 ≡ true
+      → query.grouping ≡ some grouping
+      → map (λ number. built (only_values number))
+          (keep (is_wanted query (candidate_of query.order (λ number. built (only_values number)) only_values)) [ 0 ])
+        ≡ to_order query table
+  only_rows no_keys e = wanted_rows only_values [ 0 ] ∙ sym
+        (read e
+          ∙ ap (λ keys. keep (meets query.having) (map built (groups_with keys grouping (stored table rows))))
+            (no_keys_there grouping.keys no_keys))
+
+  -- ---- With keys
+
+  mod _ (found : List (RefValue Expr)) (tells : TellApart grouping.keys found) where
+    abbrev like : Likeness
+    like = likeness found table
+
+    abbrev key : ℕ → List Value
+    key number = eval_all grouping.keys (Row.Stored table number)
+
+    -- What the row of a group is, given the group's first row.
+    abbrev pub values_for : ℕ → List Value
+    values_for number = group_row grouping (eval_all grouping.keys (Row.Stored table number)) (rows_like like table rows number)
+
+    abbrev pub candidate : ℕ → Candidate
+    candidate = candidate_of query.order (λ number. built (values_for number)) values_for
+
+    pub its_groups : (bucket : ℕ) (groups : List Group)
+        → AreGroupsOf like grouping.aggs table (rows_in like bucket rows) groups
+        → AreCandidates query grouping table candidate groups
+    its_groups bucket groups it i group at =
+        let goes : ℕ → Bool = λ row. goes_in bucket (like.hash row) in
+        let is_in : goes group.first ≡ true =
+          each_there (λ row. goes row ≡ true) (firsts_of groups) i group.first
+            (subst (Each λ row. goes row ≡ true) (sym it.0)
+              (each_distinct (λ row. goes row ≡ true) like.alike (rows_in like bucket rows) (all_pass goes rows)))
+            (at_map (λ (group : Group). group.first) groups i group at) in
+        its_candidate group (values_for group.first)
+          (ap (eval_all grouping.keys (Row.Stored table group.first) ++◌)
+            (ap (aggregates grouping.aggs)
+                (rows_still (is_likeness found table) grouping.aggs table bucket rows group.first is_in)
+              ∙ sym
+                (results grouping.aggs _ group.states
+                  (taken_at grouping.aggs (rows_like like table (rows_in like bucket rows)) groups i group it.2 at))))
+
+    abbrev row_with : List Value → List Value
+    row_with key = group_row grouping key (keep (has_key grouping key) (stored table rows))
+
+    its_rows : (number : ℕ) → row_with (key number) ≡ values_for number
+    its_rows number =
+        ap (group_row grouping (key number))
+          (keep_map (has_key grouping (key number)) (Row.Stored table) rows
+            ∙ ap (stored table)
+              (keep_same (λ row. has_key grouping (key number) (Row.Stored table row)) (like.alike number)
+                (λ row. sym (tells table number row)) rows))
+
+    each_same : (one other : ℕ → List Value) → ((number : ℕ) → one number ≡ other number) → (numbers : List ℕ)
+        → map one numbers ≡ map other numbers
+    each_same _ _ _ [] = refl
+    each_same one other each (number ∷ rest) = grind (each number, each_same one other each rest)
+
+    abbrev pub firsts : List ℕ
+    firsts = distinct like.alike rows
+
+    by_key : map values_for firsts ≡ groups_by_key grouping (stored table rows)
+    by_key =
+        sym
+          (ap (λ keys. map row_with (distinct same_key keys)) (map-map (eval_all grouping.keys) (Row.Stored table) rows)
+            ∙ ap (map row_with)
+              (distinct_map same_key key rows
+                ∙ ap (map key) (sym (distinct_same like.alike (λ one other. same_key (key one) (key other)) (tells table) rows)))
+            ∙ map-map row_with key firsts
+            ∙ each_same (λ number. row_with (key number)) values_for its_rows firsts)
+
+    pub all_groups : eqb (length grouping.keys) 0 ≡ false
+        → query.grouping ≡ some grouping
+        → map (λ number. built (values_for number)) (keep (is_wanted query candidate) firsts) ≡ to_order query table
+    all_groups some_keys e =
+        wanted_rows values_for firsts
+        ∙ sym
+          (read e
+            ∙ ap (λ groups. keep (meets query.having) (map built groups))
+              (with_some grouping.keys grouping (stored table rows) some_keys ∙ sym by_key))

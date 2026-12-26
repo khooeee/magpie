@@ -5,10 +5,11 @@ from Rattle.core.specs.Traits.Cmp use int_cmp
 from Rattle.engine.specs.Aggregates use keep, total
 from Rattle.engine.specs.Answer use meets
 from Rattle.engine.specs.Conditions use passes
-from Rattle.engine.specs.Expressions use holds
+from Rattle.engine.specs.Expressions use eval, holds
 from Rattle.engine.specs.Progress use known
 from Rattle.engine.types use
-    column-Table as Table, expr-CmpOp as CmpOp, expr-Expr as Expr, row-Row as Row, value-Value as Value
+    column-Table as Table, expr-CmpOp as CmpOp, expr-Expr as Expr, row-Row as Row, sum-Known as Known,
+    value-Value as Value
 from RattleGenerated.Prelude use ⊤
 from RattleIntegers.Integer use ℤ
 from RattleOwnership.References use RefValue
@@ -55,3 +56,9 @@ HasTotal values count sum =
 abbrev pub HasTotalIfAny : List Value → Option (ℕ × ℤ) → Type 0
 HasTotalIfAny _ none = ⊤
 HasTotalIfAny values (some it) = HasTotal values it.0 it.1
+
+-- The total of a column is right, if there is one.
+abbrev pub IsKnown : RefValue Table → List ℕ → Known → Type 0
+IsKnown _ _ Known.Nothing = ⊤
+IsKnown table rows (Known.Total slot count sum) =
+    HasTotal (map (eval (Expr.Slot slot)) (stored table rows)) count sum

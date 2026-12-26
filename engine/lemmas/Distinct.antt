@@ -4,12 +4,28 @@ from Prim.Native.Nat use suc
 from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
 from Rattle.core.specs.Traits.Cmp use IsEquivalence
 from Rattle.engine.specs.Aggregates use distinct, keep
-from Rattle.engine.specs.Lemmas.Lists use keep_all, keep_append, keep_keep, keep_same
-from Rattle.engine.specs.Progress use AreApart, among
+from Rattle.engine.specs.Lemmas.Lists use keep_all, keep_append, keep_keep, keep_map, keep_same
+from Rattle.engine.specs.Grouping use AreApart
+from Rattle.engine.specs.Progress use among
 from native.List use length
 from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
-from std.List use List, [], append-nil, ◌++◌, ◌∷◌
+from std.List use List, [], append-nil, map, ◌++◌, ◌∷◌
 from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub distinct_same : {A : Type 0} (one other : A → A → Bool) → ((x y : A) → one x y ≡ other x y) → (list : List A)
+    → distinct one list ≡ distinct other list
+distinct_same _ _ _ [] = refl
+distinct_same one other each (x ∷ rest) =
+    ap (λ list. x ∷ keep (λ y. not (one x y)) list) (distinct_same one other each rest)
+    ∙ ap (x ∷◌) (keep_same (λ y. not (one x y)) (λ y. not (other x y)) (λ y. ap not (each x y)) (distinct other rest))
+
+pub distinct_map : {A B : Type 0} (equal : B → B → Bool) (f : A → B) (list : List A)
+    → distinct equal (map f list) ≡ map f (distinct (λ x y. equal (f x) (f y)) list)
+distinct_map _ _ [] = refl
+distinct_map equal f (x ∷ rest) =
+    let alike = λ (x : _) (y : _). equal (f x) (f y) in
+    ap (λ list. f x ∷ keep (λ y. not (equal (f x) y)) list) (distinct_map equal f rest)
+    ∙ ap (f x ∷◌) (keep_map (λ y. not (equal (f x) y)) f (distinct alike rest))
 
 mod _ {A : Type 0} {equal : A → A → Bool} (laws : IsEquivalence equal) where
   abbrev unlike : A → A → Bool
@@ -102,6 +118,22 @@ mod _ {A : Type 0} {equal : A → A → Bool} (laws : IsEquivalence equal) where
   pub distinct_append : (xs : List A) (x : A)
       → distinct equal (xs ++ [ x ]) ≡ cond (among equal x xs) (distinct equal xs) (distinct equal xs ++ [ x ])
   distinct_append xs x = distinct_two xs [ x ] ∙ grind (append-nil (distinct equal xs))
+
+  -- Taking out all that are the same as some items leaves the others as they are.
+  pub distinct_keep : (test : A → Bool)
+      → ((x y : A) → equal x y ≡ true → test x ≡ test y)
+      → (xs : List A) → distinct equal (keep test xs) ≡ keep test (distinct equal xs)
+  distinct_keep _ _ [] = refl
+  distinct_keep test same (x ∷ rest) =
+      let later = distinct_keep test same rest in
+      let others = distinct equal rest in
+      by_bool (test x)
+        (λ e.
+          let swapped = keep_same (λ y. test y && unlike x y) (λ y. unlike x y && test y) (λ y. grind) others in
+          grind (e, later, keep_keep (unlike x) test others, keep_keep test (unlike x) others, swapped))
+        λ e.
+          let none = keep_same test (λ y. unlike x y && test y) (λ y. grind (same x y, e)) others in
+          grind (e, later, keep_keep test (unlike x) others, none)
 
   -- ---- Lists of the same items
 

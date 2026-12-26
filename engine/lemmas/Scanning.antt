@@ -10,8 +10,8 @@ from Rattle.engine.specs.Scanning use holds_at, numbers, scanned, stored
 from Rattle.engine.types use column-Table as Table, expr-Expr as Expr, row-Row as Row, value-Value as Value
 from RattleOwnership.References use RefValue
 from native.Nat use add-zero, sub-zero
-from std.Bool use Bool, true, ◌&&◌
-from std.List use List, [], append-nil, append_assoc, map, ◌++◌, ◌∷◌
+from std.Bool use Bool, ◌&&◌
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Option use Option
 from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 
@@ -38,6 +38,14 @@ scanned_join filter table from middle to low high =
         ∙ ap (keep test) (numbers_join from (middle - from) (to - middle))
         ∙ keep_append test (numbers from (middle - from)) (numbers (from + (middle - from)) (to - middle))
         ∙ ap (λ start. scanned filter table from middle ++ keep test (numbers start (to - middle))) omega)
+
+pub stored_scanned_join : (filter : Option Expr) (table : RefValue Table) (from middle to : ℕ)
+    → from ≤ middle
+    → middle ≤ to
+    → stored table (scanned filter table from to) ≡ stored table (scanned filter table from middle) ++ stored table (scanned filter table middle to)
+stored_scanned_join filter table from middle to low high =
+    ap (stored table) (sym (scanned_join filter table from middle to low high))
+    ∙ map_append (Row.Stored table) (scanned filter table from middle) (scanned filter table middle to)
 
 rows_stored : (table : RefValue Table) (count : ℕ) → rows_up_to table count ≡ stored table (numbers 0 count)
 rows_stored _ zero = refl

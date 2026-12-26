@@ -1,0 +1,88 @@
+-- Numbers that go up still do once some are left out.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌
+from Rattle.core.specs.Sequences.Sorting use Each
+from Rattle.engine.specs.Aggregates use distinct, keep
+from Rattle.engine.specs.Best use IsRising, chosen
+from Rattle.engine.specs.Lemmas.Lists use keep_map
+from Rattle.engine.specs.Lemmas.Scanning use all_scanned
+from Rattle.engine.specs.Answer use meets, to_order
+from Rattle.engine.specs.Scanning use numbers, scanned, stored
+from Rattle.engine.types use column-Table as Table, plan-Query as Query, row-Row as Row
+from RattleOwnership.References use RefValue
+from native.List use get_elem?
+from std.Bool use Bool
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use none, some
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
+
+mod _ {A : Type 0} where
+  pub each_kept : (P : A → Type 0) (test : A → Bool) (list : List A) → Each P list → Each P (keep test list)
+  each_kept _ _ [] _ = tt
+  each_kept P test (x ∷ rest) it =
+      by_bool (test x)
+        (λ e. subst (Each P) {x = x ∷ keep test rest} (grind e) (it.0, each_kept P test rest it.1))
+        λ e. subst (Each P) {x = keep test rest} (grind e) (each_kept P test rest it.1)
+
+  pub each_distinct : (P : A → Type 0) (alike : A → A → Bool) (list : List A) → Each P list → Each P (distinct alike list)
+  each_distinct _ _ [] _ = tt
+  each_distinct P alike (x ∷ rest) it =
+      (it.0, each_kept P _ (distinct alike rest) (each_distinct P alike rest it.1))
+
+  pub each_there : (P : A → Type 0) (list : List A) (i : ℕ) (x : A) → Each P list → get_elem? list i ≡ some x → P x
+  each_there _ [] _ _ _ at = absurd (grind at)
+  each_there P (y ∷ rest) zero x it at = subst P (grind at) it.0
+  each_there P (y ∷ rest) (suc i) x it at = each_there P rest i x it.1 at
+
+  each_added : (P : A → Type 0) (list : List A) (x : A) → Each P list → P x → Each P (list ++ [ x ])
+  each_added _ [] _ _ is = (is, tt)
+  each_added P (_ ∷ rest) x it is = (it.0, each_added P rest x it.1 is)
+
+pub rising_kept : (test : ℕ → Bool) (list : List ℕ) → IsRising list → IsRising (keep test list)
+rising_kept _ [] _ = tt
+rising_kept test (x ∷ rest) it =
+    by_bool (test x)
+      (λ e. subst IsRising {x = x ∷ keep test rest} (grind e) (each_kept (λ y. x < y) test rest it.0, rising_kept test rest it.1))
+      λ e. subst IsRising {x = keep test rest} (grind e) (rising_kept test rest it.1)
+
+rising_added : (list : List ℕ) (x : ℕ) → IsRising list → Each (λ y. y < x) list → IsRising (list ++ [ x ])
+rising_added [] _ _ _ = (tt, tt)
+rising_added (y ∷ rest) x it below =
+    (each_added (λ z. y < z) rest x it.0 below.0, rising_added rest x it.1 below.1)
+
+each_below : (list : List ℕ) (one other : ℕ) → one < other → Each (λ y. y < one) list → Each (λ y. y < other) list
+each_below [] _ _ _ _ = tt
+each_below (_ ∷ rest) one other more it = (omega (it.0, more), each_below rest one other more it.1)
+
+below : (start count : ℕ) → Each (λ y. y < start + count) (numbers start count)
+below _ zero = tt
+below start (suc count) =
+    each_added (λ y. y < start + suc count) (numbers start count) (start + count)
+      (each_below (numbers start count) (start + count) (start + suc count) omega (below start count)) omega
+
+pub numbers_rise : (start count : ℕ) → IsRising (numbers start count)
+numbers_rise _ zero = tt
+numbers_rise start (suc count) =
+    rising_added (numbers start count) (start + count) (numbers_rise start count) (below start count)
+
+pub scanned_rise : (query : Query) (table : RefValue Table) (from to : ℕ) → IsRising (scanned query.filter table from to)
+scanned_rise query table from to = rising_kept _ (numbers from (to - from)) (numbers_rise from (to - from))
+
+pub distinct_rise : (alike : ℕ → ℕ → Bool) (list : List ℕ) → IsRising list → IsRising (distinct alike list)
+distinct_rise _ [] _ = tt
+distinct_rise alike (x ∷ rest) it =
+    (each_kept (λ y. x < y) _ (distinct alike rest) (each_distinct (λ y. x < y) alike rest it.0),
+      rising_kept _ (distinct alike rest) (distinct_rise alike rest it.1))
+
+-- ---- Without groups
+
+pub chosen_rise : (query : Query) (table : RefValue Table) (from to : ℕ) → IsRising (chosen query table from to)
+chosen_rise query table from to = rising_kept _ (scanned query.filter table from to) (scanned_rise query table from to)
+
+pub all_chosen : (query : Query) (table : RefValue Table)
+    → query.grouping ≡ none
+    → stored table (chosen query table 0 table.now.rows) ≡ to_order query table
+all_chosen query table is_none =
+    sym (keep_map (meets query.having) (Row.Stored table) (scanned query.filter table 0 table.now.rows))
+    ∙ ap (keep (meets query.having)) (all_scanned query.filter table table.now.rows ∙ grind is_none)

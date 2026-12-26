@@ -5,9 +5,10 @@ mod Sum ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ◌+◌, ◌≤◌
 from Rattle.engine.crate.needs use
-    sum-add_rows-loop-row-preserved-goal, sum-add_rows-returns-in-Some-goal, sum-add_up-loop-row-preserved-goal,
-    sum-total_of-returns-in-Int16-goal, sum-total_of-returns-in-Int32-goal, sum-total_of-returns-in-Int64-goal,
-    sum-total_of-returns-in-Some-2-goal, sum-total_of-returns-in-Some-goal
+    sum-add_rows-loop-row-preserved-goal, sum-add_rows-returns-in-Some-clause-state-goal,
+    sum-add_up-loop-row-preserved-goal, sum-add_up_column-returns-in-Int16-goal,
+    sum-add_up_column-returns-in-Int32-goal, sum-add_up_column-returns-in-Int64-goal,
+    sum-total_of-returns-in-Some-2-clause-total-goal, sum-total_of-returns-in-Some-clause-total-goal
 from Rattle.engine.specs.Expressions use eval
 from Rattle.engine.specs.Lemmas.Aggregates use known_join
 from Rattle.engine.specs.Lemmas.Columns use one_more_whole, shifted_there, values_there
@@ -23,44 +24,44 @@ from std.List use [], append_assoc, map, ◌++◌, ◌∷◌
 from std.Logic use inl, inr
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
-pub sum-total_of-returns-in-Int16 {𝓁} : sum-total_of-returns-in-Int16-goal {𝓁}
-sum-total_of-returns-in-Int16 facts =
-    grind (values_there facts.args.table facts.in-Slot.field-0 facts.in-Int16.field-0 (λ _. grind) facts.args.rows.now)
+pub sum-add_up_column-returns-in-Int16 {𝓁} : sum-add_up_column-returns-in-Int16-goal {𝓁}
+sum-add_up_column-returns-in-Int16 facts =
+    grind (values_there facts.args.table facts.args.slot facts.in-Int16.field-0 (λ _. grind) facts.args.rows.now)
 
-pub sum-total_of-returns-in-Int32 {𝓁} : sum-total_of-returns-in-Int32-goal {𝓁}
-sum-total_of-returns-in-Int32 facts =
-    grind (values_there facts.args.table facts.in-Slot.field-0 facts.in-Int32.field-0 (λ _. grind) facts.args.rows.now)
+pub sum-add_up_column-returns-in-Int32 {𝓁} : sum-add_up_column-returns-in-Int32-goal {𝓁}
+sum-add_up_column-returns-in-Int32 facts =
+    grind (values_there facts.args.table facts.args.slot facts.in-Int32.field-0 (λ _. grind) facts.args.rows.now)
 
-pub sum-total_of-returns-in-Int64 {𝓁} : sum-total_of-returns-in-Int64-goal {𝓁}
-sum-total_of-returns-in-Int64 facts =
-    grind (values_there facts.args.table facts.in-Slot.field-0 facts.in-Int64.field-0 (λ _. grind) facts.args.rows.now)
+pub sum-add_up_column-returns-in-Int64 {𝓁} : sum-add_up_column-returns-in-Int64-goal {𝓁}
+sum-add_up_column-returns-in-Int64 facts =
+    grind (values_there facts.args.table facts.args.slot facts.in-Int64.field-0 (λ _. grind) facts.args.rows.now)
 
-pub sum-total_of-returns-in-Some {𝓁} : sum-total_of-returns-in-Some-goal {𝓁}
-sum-total_of-returns-in-Some facts =
+pub sum-total_of-returns-in-Some-clause-total {𝓁} : sum-total_of-returns-in-Some-clause-total-goal {𝓁}
+sum-total_of-returns-in-Some-clause-total facts known =
     let rows = stored facts.args.table facts.args.rows.now in
     let n = facts.in-Int.field-0 in
     let a = facts.deref-a.result.now in
-    let (count, sum) = facts.in-Some-total_of.field-0 in
-    let it : HasTotal (map (eval a) rows) count sum = grind facts.total_of.ensures.value in
+    let (count, sum) = facts.in-Some.field-0 in
+    let it : HasTotal (map (eval a) rows) count sum = grind (facts.total_of.ensures.total known) in
     subst (HasTotal (map (eval facts.args.expr.now) rows) count)
       (grind (facts.plus.ensures.value, facts.times.ensures.value))
       (shifted_there facts.args.expr.now a ArithOp.Add n n rows count sum grind (λ _. refl) it)
 
-pub sum-total_of-returns-in-Some-2 {𝓁} : sum-total_of-returns-in-Some-2-goal {𝓁}
-sum-total_of-returns-in-Some-2 facts =
+pub sum-total_of-returns-in-Some-2-clause-total {𝓁} : sum-total_of-returns-in-Some-2-clause-total-goal {𝓁}
+sum-total_of-returns-in-Some-2-clause-total facts known =
     let rows = stored facts.args.table facts.args.rows.now in
     let n = facts.in-Int-2.field-0 in
     let a = facts.deref-a-in-Int.result.now in
-    let (count, sum) = facts.in-Some-total_of-2.field-0 in
-    let it : HasTotal (map (eval a) rows) count sum = grind facts.total_of-in-Int.ensures.value in
+    let (count, sum) = facts.in-Some-total_of.field-0 in
+    let it : HasTotal (map (eval a) rows) count sum = grind (facts.total_of-in-Int.ensures.total known) in
     let taken : sum +ℤ pos count *ℤ (pos 0 -ℤ n) ≡ sum -ℤ pos count *ℤ n = grind integers in
     subst (HasTotal (map (eval facts.args.expr.now) rows) count)
       (taken ∙ grind (facts.minus.ensures.value, facts.times-in-Some.ensures.value))
       (shifted_there facts.args.expr.now a ArithOp.Sub n (pos 0 -ℤ n) rows count sum grind (λ _. grind integers) it)
 
-pub sum-add_rows-returns-in-Some {𝓁} : sum-add_rows-returns-in-Some-goal {𝓁}
-sum-add_rows-returns-in-Some facts before it =
-    grind (facts.summed.ensures.value facts.in-Some.field-0 grind, it,
+pub sum-add_rows-returns-in-Some-clause-state {𝓁} : sum-add_rows-returns-in-Some-clause-state-goal {𝓁}
+sum-add_rows-returns-in-Some-clause-state facts before known it =
+    grind (facts.summed.ensures.state facts.in-Some.field-0 known grind, it,
         known_join (eval facts.args.agg.now.argument) before (stored facts.args.table facts.args.rows.now))
 
 pub sum-add_rows-loop-row-preserved {𝓁} : sum-add_rows-loop-row-preserved-goal {𝓁}

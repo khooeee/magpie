@@ -1,0 +1,132 @@
+-- The best rows so far, step by step.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Best ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌+◌, ◌-◌, ℕ
+from Rattle.core.specs.Lemmas.Traits.Calls use each_call
+from Rattle.core.specs.Sequences.Sort use Sorts
+from Rattle.core.specs.Traits.Cmp use Less
+use Rattle.core.specs.Traits.Clone as clones
+from Rattle.engine.crate.needs use
+    best-is_late-returns-goal, best-join_best-returns-goal, best-join_best-returns-then-is_empty-2-goal,
+    best-join_best-returns-then-is_empty-goal, best-offer-returns-goal, best-offer-returns-then-is_late-goal,
+    best-settle-returns-goal
+from Rattle.engine.specs.Best use IsBestOf, IsSettled, by_candidate, by_row, in_order
+from Rattle.engine.specs.Lemmas.Best use candidate_total, joined, one_alone, other_alone, passed_over, pushed, too_late
+from Rattle.engine.specs.Lemmas.Settling use length_in_order, settled_all, settled_cut, sorted_kept
+from Rattle.engine.types use best-Best as Best
+from native.List use length, length-map
+from std.Bool use false
+from std.List use List, Perm, [], map, ◌++◌
+from std.Logic use inl, inr, ◌↔◌
+from std.Option use some
+from std.Path use refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub best-is_late-returns {𝓁} : best-is_late-returns-goal {𝓁}
+best-is_late-returns facts is_true candidate seen numbered same_keys it =
+    let order = facts.args.order.now in
+    let most = facts.in-Some.field-0 in
+    let number = facts.args.first in
+    elim facts.match-get.branch [
+      | inl way ↦
+          let last = way.in-Some-get.field-0.now in
+          too_late order candidate numbered facts.args.count seen facts.args.best.now most number last grind grind grind
+            (grind (facts.get.ensures.value, way.in-Some-get.is))
+            (grind (way.compare_row.ensures.value, same_keys, numbered number))
+            it
+      | inr way ↦ absurd (grind way)
+    ]
+
+pub best-settle-returns {𝓁} : best-settle-returns-goal {𝓁}
+best-settle-returns facts candidate seen numbered it =
+    let order = facts.args.order.now in
+    let old = facts.args.best.old in
+    let new = facts.args.best.new in
+    let in_front = facts.borrow-deref_mut.new in
+    let cmp = by_row order candidate in
+    let goes_by =
+      each_call _ (λ it. it.order ≡ facts.args.order)
+        (λ two result. (result ≡ Less) ↔ (by_candidate order two.0.now two.1.now ≡ Less))
+        (λ it two result after same call. (grind, (λ e. grind, λ e. grind))) refl in
+    let sorts = facts.sort_by.ensures.sorts (by_candidate order) (candidate_total order, goes_by) in
+    let before : facts.deref_mut.result.old ≡ old.rows = facts.deref_mut.ensures.before in
+    let after : facts.deref_mut.result.new ≡ in_front = grind in
+    let sorted : (kept : List ℕ) → old.rows ≡ map candidate kept → in_front ≡ map candidate (in_order cmp kept) =
+      λ kept is.
+        sorted_kept order candidate numbered kept in_front
+          (subst (λ to. Perm (map candidate kept) to) after
+            (subst (λ from. Perm from facts.deref_mut.result.new) (before ∙ is) facts.sort_by.ensures.permutes))
+          (subst (λ to. Sorts (by_candidate order) (record { old = map candidate kept; new = to })) after
+            (subst (λ from. Sorts (by_candidate order) (record { old = from; new = facts.deref_mut.result.new })) (before ∙ is) sorts)) in
+    let same_size : length in_front ≡ length old.rows =
+      grind (sorted it.0 it.1, length_in_order {cmp = cmp} it.0, length-map it.0 candidate,
+        length-map (in_order cmp it.0) candidate, it.1) in
+    elim facts.match-count.branch [
+      | inl way ↦
+          let most = way.in-Some.field-0 in
+          let is_most : some most ≡ facts.args.count = grind in
+          elim way.if-count-len.branch [
+            | inl cut ↦
+                subst (λ count. IsBestOf order candidate count seen new × IsSettled order candidate count seen new) is_most
+                  (settled_cut order candidate numbered seen old new most (grind (cut.if-count-len.is, way.len.ensures.value, same_size)) grind
+                    (λ kept is. grind (cut.truncate.ensures.keeps, sorted kept is))
+                    (subst (λ count. IsBestOf order candidate count seen old) (sym is_most) it))
+            | inr whole ↦
+                settled_all order candidate numbered seen facts.args.count old new
+                  (λ other is. grind (is, is_most, whole.if-count-len.is, way.len.ensures.value, same_size)) grind (λ kept is. grind (sorted kept is)) it
+          ]
+      | inr way ↦
+          settled_all order candidate numbered seen facts.args.count old new
+            (λ most is. absurd (grind (is, way.in-None.is))) grind (λ kept is. grind (sorted kept is)) it
+    ]
+
+pub best-offer-returns-then-is_late {𝓁} : best-offer-returns-then-is_late-goal {𝓁}
+best-offer-returns-then-is_late facts candidate seen numbered is_row it =
+    let first = facts.args.first in
+    passed_over facts.args.order.now candidate numbered facts.args.count seen facts.args.best.new first
+      (facts.is_late.ensures.value grind candidate seen numbered (grind (is_row, facts.set_keys.ensures)) (grind it)) (grind it)
+
+pub best-offer-returns {𝓁} : best-offer-returns-goal {𝓁}
+best-offer-returns facts candidate seen numbered is_row it =
+    let order = facts.args.order.now in
+    let Kept = IsBestOf order candidate facts.args.count seen in
+    let now : Kept facts.match-count.best =
+      elim facts.match-count.branch [
+        | inl way ↦
+            elim way.after-if-len-most.branch [
+              | inl full ↦
+                  subst Kept (sym (way.best-is ∙ full.best-is)) (full.settle.ensures.value candidate seen numbered it).0
+              | inr room ↦ subst Kept (sym (way.best-is ∙ room.best-is)) it
+            ]
+        | inr way ↦ subst Kept (sym way.best-is) it
+      ] in
+    let keys = clones.all_equal clones.same _ _ facts.clone.ensures.value in
+    let values = clones.all_equal clones.same _ _ facts.clone-2.ensures.value in
+    pushed order candidate numbered facts.args.count seen facts.match-count.best facts.args.best.new facts.args.first
+      (grind (facts.push.ensures.value, facts.end-best, is_row, keys, values, facts.set_keys.ensures.value)) grind now
+
+pub best-join_best-returns-then-is_empty {𝓁} : best-join_best-returns-then-is_empty-goal {𝓁}
+best-join_best-returns-then-is_empty facts candidate seen more numbered one other =
+    one_alone facts.args.order.now candidate numbered facts.args.count seen more facts.args.best facts.args.others grind one other
+
+pub best-join_best-returns-then-is_empty-2 {𝓁} : best-join_best-returns-then-is_empty-2-goal {𝓁}
+best-join_best-returns-then-is_empty-2 facts candidate seen more numbered one other =
+    other_alone facts.args.order.now candidate numbered facts.args.count seen more facts.args.best facts.args.others grind one other
+
+pub best-join_best-returns {𝓁} : best-join_best-returns-goal {𝓁}
+best-join_best-returns facts candidate seen more numbered one other =
+    let Kept = IsBestOf facts.args.order.now candidate facts.args.count (seen ++ more) in
+    let both : Best = record { rows = facts.borrow-append-2.new; is_cut = false } in
+    let all : Kept both =
+      joined facts.args.order.now candidate numbered facts.args.count seen more facts.args.best facts.args.others both
+        facts.append.ensures.elements refl one other in
+    elim facts.match-count.branch [
+      | inl way ↦
+          elim way.if-len-most.branch [
+            | inl many ↦
+                subst Kept (grind (way, many)) (many.settle.ensures.value candidate (seen ++ more) numbered all).0
+            | inr few ↦ subst Kept (grind (way, few)) all
+          ]
+      | inr way ↦ subst Kept (grind way) all
+    ]

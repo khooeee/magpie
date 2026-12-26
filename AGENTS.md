@@ -10,10 +10,12 @@ Magpie is a column-store SQL database for ClickBench. Write the database in Ratt
 - `storage/src/` loads CSV records in chunks and reads and writes column files. `bytes.rt` shares out the reading of large files among threads.
 - `engine/src/` runs a plan over an in-memory table. Start at `run.rt`. Expressions, aggregates and sorting each have their own module.
   - Text: `like.rt` matches `LIKE` patterns and `regex.rt` finds the part that `REGEXP_REPLACE` keeps.
-  - Filtering: `scan.rt` shares out the rows and `select.rt` applies one condition at a time.
-  - Grouping: `split.rt` shares out the rows, `groups.rt` finds each row's group and merges the shares, and `group.rt` handles one group. `sum.rt` totals a whole column.
+  - Filtering: `scan.rt` finds the rows and `select.rt` applies one condition at a time.
+  - First rows of an answer: `best.rt` keeps as many as `LIMIT` needs. `choose.rt` finds them without `GROUP BY`, shared out among threads.
+  - Grouping: `split.rt` shares out the work. `pieces.rt` spreads rows and groups over buckets by hash, `gather.rt` takes many of them in, `groups.rt` finds each row's group and `group.rt` handles one group. `keys.rt` compares keys and leaves out those that others decide. `sum.rt` totals a whole column.
+  - `slots.rt` lists the columns to read. Without `GROUP BY`, `magpie/src/prepare.rt` reads the columns that are only shown after it knows the rows.
 - `engine/specs/Answer.antt` defines a correct answer. `engine/lemmas/` contains supporting facts. `engine/proofs/` connects them to the code.
-- `tests/src/` covers dates and exact fractions. `tests/test_cli.py` exercises the built command.
+- `tests/src/` covers dates and exact fractions. `tests/test_cli.py` exercises the built command, and `tests/test_many_rows.py` does so with enough rows for several threads.
 - `bench/` downloads the ClickBench sample and compares results and timings with ClickHouse. Keep the data, queries and schema out of Git.
 
 ## Rules

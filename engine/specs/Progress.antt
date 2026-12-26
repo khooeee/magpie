@@ -1,24 +1,19 @@
--- What the engine knows partway through the rows. Contracts between its own functions use these words, and the
--- definition of the answer doesn't.
+-- What the state of an aggregate says of the rows that it took in. Contracts between the engine's own functions use
+-- these words, and the definition of the answer doesn't.
 
-from Prim.Native.Nat use suc, ℕ, ◌-◌
-use Rattle.core.specs.Traits.Hash as hash
-from Rattle.core.specs.Traits.Cmp use is_eq, nat_cmp
+from Prim.Native.Nat use ◌-◌
 from Rattle.engine.specs.Aggregates use best, distinct, greater, keep, lesser, total
-from Rattle.engine.specs.Answer use has_key, same_key
-from Rattle.engine.specs.Expressions use eval, eval_all
-from Rattle.engine.specs.Values use hash_of, is_null, same
+from Rattle.engine.specs.Expressions use eval
+from Rattle.engine.specs.Values use is_null, same
 from Rattle.engine.types use
-    aggregate-Accumulator as Accumulator, expr-Expr as Expr, group-Group as Group, groups-Groups as Groups, plan-Agg as Agg,
-    plan-AggFn as AggFn, plan-Grouping as Grouping, row-Row as Row,
-    value-Value as Value
-from Rattle.std.specs.Collections.Hashed use Set, has, lookup, size
+    aggregate-Accumulator as Accumulator, plan-Agg as Agg, plan-AggFn as AggFn, row-Row as Row, value-Value as Value
+from Rattle.std.specs.Collections.Hashed use Set, has, size
 from RattleIntegers.Integer use pos
 from native.Bool use eqb
 from native.List use length
 from RattleGenerated.Prelude use ⊤
-from std.Bool use Bool, cond, false, not, true, ◌||◌
-from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Bool use Bool, cond, false, not, ◌||◌
+from std.List use List, [], map, ◌∷◌
 from std.Option use Option, none, some
 from std.Path use ◌≡◌
 
@@ -82,89 +77,3 @@ AreStatesOf [] _ [] = ⊤
 AreStatesOf (agg ∷ aggs) rows (state ∷ states) =
     IsStateOf agg.function (known (map (eval agg.argument) rows)) state × AreStatesOf aggs rows states
 AreStatesOf _ _ _ = ⊥
-
--- ---- Groups
-
--- Where a key first is among some keys.
-abbrev pub place_of : (key : List Value) → List (List Value) → Option ℕ
-place_of _ [] = none
-place_of key (first ∷ rest) =
-    cond (same_key key first) (some 0) (elim (place_of key rest) [ none ↦ none | some i ↦ some (suc i) ])
-
--- Each group's states have taken in the rows that `rows_for` gives for its key.
-abbrev pub HaveTaken : List Agg → (rows_for : List Value → List Row) → List Group → Type 0
-HaveTaken _ _ [] = ⊤
-HaveTaken aggs rows_for (group ∷ rest) =
-    AreStatesOf aggs (rows_for group.key) group.states × HaveTaken aggs rows_for rest
-
--- Those are just the rows that have its key.
-abbrev pub AreGroupsOf : Grouping → List Row → List Group → Type 0
-AreGroupsOf grouping rows = HaveTaken grouping.aggs λ key. keep (has_key grouping key) rows
-
-abbrev pub keys_of : List Group → List (List Value)
-keys_of = map λ group. group.key
-
--- No item equals a later one.
-abbrev pub AreApart : {A : Type 0} → (A → A → Bool) → List A → Type 0
-AreApart _ [] = ⊤
-AreApart equal (x ∷ rest) = (among equal x rest ≡ false) × AreApart equal rest
-
-abbrev pub key_hash : List Value → ℕ
-key_hash key = (hash.list hash_of key hash.seed).word
-
-abbrev pub hashes_of : List Group → List ℕ
-hashes_of = map λ group. group.hash
-
-abbrev pub equal_hash : ℕ → ℕ → Bool
-equal_hash one other = is_eq (nat_cmp one other)
-
--- The hash table has the hash of each group, though maybe not that group's place.
-abbrev pub IsIndexed : Groups → Type 0
-IsIndexed groups =
-    AreApart same_key (keys_of groups.list)
-    × (hashes_of groups.list ≡ map key_hash (keys_of groups.list))
-    × ((it : ℕ) → lookup groups.places (equal_hash it) ≡ none → among equal_hash it (hashes_of groups.list) ≡ false)
-
-abbrev pub keys_in : Grouping → List Row → List (List Value)
-keys_in grouping rows = map (eval_all grouping.keys) rows
-
--- All that is known of the groups once they have taken in these rows.
-abbrev pub AreGathered : Grouping → List Row → Groups → Type 0
-AreGathered grouping rows groups =
-    (keys_of groups.list ≡ distinct same_key (keys_in grouping rows))
-    × AreGroupsOf grouping rows groups.list
-    × IsIndexed groups
-
--- The same just before they take in a row with this key, whose group is at `place`.
-abbrev pub HasRoomFor : Grouping → List Row → (key : List Value) → Groups → ℕ → Type 0
-HasRoomFor grouping rows key groups place =
-    (keys_of groups.list ≡ distinct same_key (keys_in grouping rows ++ [ key ]))
-    × AreGroupsOf grouping rows groups.list
-    × IsIndexed groups
-    × (place_of key (keys_of groups.list) ≡ some place)
-
--- A key joins the others unless it is there.
-abbrev pub with_key : (key : List Value) → List (List Value) → List (List Value)
-with_key key keys = cond (among same_key key keys) keys (keys ++ [ key ])
-
--- States of more rows go to the group that has this key, and `later` says which rows each key has then.
-abbrev pub GivesTo : (key : List Value) → List Accumulator → (old new : List Group) → Type 0
-GivesTo key states old new =
-    (aggs : List Agg) (rows_for later : List Value → List Row) (more : List Row)
-    → HaveTaken aggs rows_for old
-    → AreStatesOf aggs more states
-    → ((one : List Value) → same_key key one ≡ true → later one ≡ rows_for one ++ more)
-    → ((one : List Value) → same_key key one ≡ false → later one ≡ rows_for one)
-    → (among same_key key (keys_of old) ≡ false → rows_for key ≡ [])
-    → HaveTaken aggs later new
-
-abbrev pub TakesIn : (old : Groups) → Group → (new : Groups) → Type 0
-TakesIn old group new =
-    IsIndexed old
-    → group.hash ≡ key_hash group.key
-    → IsIndexed new
-      × (keys_of new.list ≡ with_key group.key (keys_of old.list))
-      × GivesTo group.key group.states old.list new.list
-
-abbrev pub finished : Group → List Value
-finished group = group.key ++ map result_of group.states

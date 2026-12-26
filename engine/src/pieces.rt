@@ -1,0 +1,122 @@
+//! Shares out rows and groups by their hashes, so that each bucket has all there is of its keys.
+
+use crate::column::Table;
+use crate::expr::Expr;
+use crate::group::Group;
+use crate::gather::{gather, gather_hashed, merge};
+use crate::groups::{Groups, no_groups};
+use crate::keys::hash_row;
+use crate::plan::Grouping;
+
+ghost { from std.Option use some };
+ghost { from native.List use get_elem?, length };
+
+pub const BUCKETS: usize = 256;
+
+/// After this many rows a thread sees whether grouping its own rows first is worthwhile.
+const TRIAL: usize = 4096;
+
+/// What a thread has for one bucket: the groups of its first rows, and then rows that are yet to be grouped, each after
+/// its hash.
+#[derive(Drop)]
+pub struct Piece<'a> {
+    pub groups: Vec<Group<'a>>,
+    pub rows: Vec<(u64, usize)>,
+}
+
+/// The high bits pick the bucket, since the low ones pick a slot.
+fn bucket_of(hash: u64) -> usize
+    ensures { result ≡ specs.bucket_of hash }
+{
+    (hash >> 56) as usize
+}
+
+/// No rows yet, in so many pieces.
+fn no_pieces<'a>(count: usize) -> Vec<Piece<'a>>
+    ensures length { length result ≡ count }
+    ensures empty {
+        (bucket : ℕ) (piece : types.pieces-Piece) → get_elem? result bucket ≡ some piece → piece ≡ specs.no_piece
+    }
+{
+    let mut pieces = Vec::with_capacity(count);
+    for _ in 0..count {
+        pieces.push(Piece { groups: Vec::new(), rows: Vec::new() });
+    }
+    pieces
+}
+
+fn spread_groups<'a>(pieces: &mut Vec<Piece<'a>>, groups: Vec<Group<'a>>)
+    ensures { specs.HaveGroups groups pieces.old pieces.new }
+{
+    for group in groups {
+        match pieces.get_mut(bucket_of(group.hash)) {
+            Some(piece) => piece.groups.push(group),
+            None => {}
+        }
+    }
+}
+
+fn spread_rows<'a>(pieces: &mut Vec<Piece<'a>>, keys: &[&Expr], table: &Table, rows: &[usize])
+    ensures { specs.HaveRows (specs.likeness keys.now table) rows.now pieces.old pieces.new }
+{
+    for row in rows {
+        let hash = hash_row(keys, table, *row);
+        match pieces.get_mut(bucket_of(hash)) {
+            Some(piece) => piece.rows.push((hash, *row)),
+            None => {}
+        }
+    }
+}
+
+/// A piece for each bucket. If most rows of a trial have keys of their own, the rest aren't grouped yet, since each
+/// would only make a group that is then taken into another.
+pub fn share_out<'a>(grouping: &'a Grouping, keys: &[&Expr], table: &'a Table, rows: &[usize]) -> Vec<Piece<'a>>
+    ensures length { length result ≡ 256 }
+    ensures pieces {
+        let like = specs.likeness keys.now table in
+        (bucket : ℕ) (piece : types.pieces-Piece)
+        → get_elem? result bucket ≡ some piece
+        → specs.IsPieceOf like grouping.now.aggs table (specs.rows_in like bucket rows.now) piece
+    }
+{
+    let mut pieces = no_pieces(BUCKETS);
+    let (tried, rest) = rows.split_at(if rows.len() < TRIAL { rows.len() } else { TRIAL });
+    let mut groups = no_groups(0);
+    gather(grouping, keys, table, &mut groups, tried);
+    if groups.list.len() > TRIAL / 4 {
+        spread_rows(&mut pieces, keys, table, rest);
+    } else {
+        gather(grouping, keys, table, &mut groups, rest);
+    }
+    let Groups { list, heads: _ } = groups;
+    spread_groups(&mut pieces, list);
+    pieces
+}
+
+/// Room for this many groups is enough.
+fn most_groups(pieces: &[Piece<'_>]) -> usize {
+    let mut most: usize = 0;
+    for piece in pieces {
+        most = most.saturating_add(piece.groups.len()).saturating_add(piece.rows.len());
+    }
+    most
+}
+
+/// All the groups of a bucket.
+pub fn put_together<'a>(grouping: &'a Grouping, keys: &[&Expr], table: &'a Table, pieces: Vec<Piece<'a>>) -> Vec<Group<'a>>
+    ensures {
+        let like = specs.likeness keys.now table in
+        (rows : List ℕ)
+        → specs.ArePiecesOf like grouping.now.aggs table rows pieces
+        → specs.AreGroupsOf like grouping.now.aggs table rows result
+    }
+{
+    let mut groups = no_groups(most_groups(&pieces));
+    for piece in pieces {
+        let Piece { groups: later, rows } = piece;
+        merge(keys, table, &mut groups, later);
+        gather_hashed(grouping, keys, table, &mut groups, rows);
+    }
+    let Groups { list, heads: _ } = groups;
+    list
+}

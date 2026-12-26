@@ -28,9 +28,6 @@ by_values (key ∷ rest) a b =
 abbrev pub values_of : List OrderKey → Row → List Value
 values_of order row = map (λ key. eval key.expr row) order
 
-abbrev pub by_pairs : List OrderKey → (a b : List Value × Row) → Ordering
-by_pairs order a b = by_values order a.0 b.0
-
 abbrev pub is_less : Ordering → Bool
 is_less Less = true
 is_less _ = false

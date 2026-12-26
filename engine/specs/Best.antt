@@ -1,0 +1,113 @@
+-- The first rows of an answer, which are known by their numbers. A group goes by the number of its first row.
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Sequences.Slice use HasAt
+from Rattle.core.specs.Sequences.Sorting use EachPair
+from Rattle.core.specs.Traits.Cmp use Ordering, and_then, nat_cmp
+from Rattle.engine.specs.Aggregates use keep
+from Rattle.engine.specs.Answer use IsOrdered, built, limited, meets, to_order
+from Rattle.engine.specs.Scanning use scanned, stored
+from Rattle.engine.specs.Sorting use by_values, insert, is_less, values_of
+from Rattle.engine.types use
+    best-Best as Best, best-Candidate as Candidate, column-Table as Table, plan-OrderKey as OrderKey,
+    plan-Query as Query, row-Row as Row, value-Value as Value
+from RattleGenerated.Prelude use ⊤
+from RattleOwnership.References use RefValue
+from native.List use drop, length, take
+from std.Bool use false, true
+from std.List use List, [], foldr, map, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- As many as are asked for, or all.
+abbrev pub first_of : {A : Type 0} → Option ℕ → List A → List A
+first_of none items = items
+first_of (some count) items = take count items
+
+abbrev pub in_order : {A : Type 0} (cmp : A → A → Ordering) → List A → List A
+in_order cmp = foldr (insert cmp) []
+
+-- Some items have the same first ones as others.
+abbrev pub SameFirst : {A : Type 0} (cmp : A → A → Ordering) → Option ℕ → (some_items others : List A) → Type 0
+SameFirst cmp count some_items others = first_of count (in_order cmp some_items) ≡ first_of count (in_order cmp others)
+
+-- ---- Candidates
+
+-- Candidates go by their keys, and those that tie by the row they came from.
+abbrev pub by_candidate : List OrderKey → Candidate → Candidate → Ordering
+by_candidate order a b = and_then (by_values order a.keys b.keys) (nat_cmp a.first b.first)
+
+-- The candidate that a row makes, given its number.
+abbrev pub candidate_of : List OrderKey → (row_for : ℕ → Row) → (values_for : ℕ → List Value) → ℕ → Candidate
+candidate_of order row_for values_for number =
+    record { keys = values_of order (row_for number); first = number; values = values_for number }
+
+abbrev pub stored_candidate : List OrderKey → RefValue Table → ℕ → Candidate
+stored_candidate order table = candidate_of order (Row.Stored table) λ _. []
+
+-- The rows from `from` up to `to` that answer a query without groups, before `ORDER BY`.
+abbrev pub chosen : Query → RefValue Table → (from to : ℕ) → List ℕ
+chosen query table from to = keep (λ row. meets query.having (Row.Stored table row)) (scanned query.filter table from to)
+
+abbrev pub AreNumbered : (candidate : ℕ → Candidate) → Type 0
+AreNumbered candidate = (number : ℕ) → (candidate number).first ≡ number
+
+-- Which of two rows goes first. No two of them tie.
+abbrev pub by_row : List OrderKey → (candidate : ℕ → Candidate) → ℕ → ℕ → Ordering
+by_row order candidate a b = by_candidate order (candidate a) (candidate b)
+
+-- ---- The answer
+
+-- So many rows are enough for a page.
+abbrev pub IsEnough : (limit : Option ℕ) (offset : ℕ) (count : Option ℕ) → Type 0
+IsEnough _ _ none = ⊤
+IsEnough limit offset (some count) = (most : ℕ) × (limit ≡ some most) × (count ≡ most + offset)
+
+abbrev pub page_of : {A : Type 0} (limit : Option ℕ) (offset : ℕ) → List A → List A
+page_of limit offset items = first_of limit (drop offset items)
+
+-- These are the numbers of the rows that a query without groups answers with.
+abbrev pub AreChosen : Query → RefValue Table → List ℕ → Type 0
+AreChosen query table rows =
+    (ordered : List Row)
+    × IsOrdered query.order (to_order query table) ordered
+    × (stored table rows ≡ limited query.limit (drop query.offset ordered))
+
+abbrev pub IsRising : List ℕ → Type 0
+IsRising = EachPair λ one other. one < other
+
+-- ---- The best so far
+
+-- Rows that don't go before the last of the ones asked for don't matter any more.
+abbrev pub IsCut : (cmp : ℕ → ℕ → Ordering) → Option ℕ → (kept seen : List ℕ) → Type 0
+IsCut cmp count kept seen =
+    (most : ℕ)
+    × (count ≡ some most)
+    × (most ≤ length kept)
+    × ((last late : ℕ)
+      → 0 < most
+      → HasAt kept (most - 1) last
+      → is_less (cmp late last) ≡ false
+      → SameFirst cmp count (late ∷ seen) seen)
+
+-- Of the rows seen so far, the ones that are kept have the first ones.
+abbrev pub IsBestOf : List OrderKey → (candidate : ℕ → Candidate) → Option ℕ → (seen : List ℕ) → Best → Type 0
+IsBestOf order candidate count seen best =
+    (kept : List ℕ)
+    × (best.rows ≡ map candidate kept)
+    × SameFirst (by_row order candidate) count kept seen
+    × (best.is_cut ≡ true → IsCut (by_row order candidate) count kept seen)
+
+-- Now the first ones are in front too.
+abbrev pub IsSettled : List OrderKey → (candidate : ℕ → Candidate) → Option ℕ → (seen : List ℕ) → Best → Type 0
+IsSettled order candidate count seen best =
+    first_of count best.rows ≡ first_of count (map candidate (in_order (by_row order candidate) seen))
+
+-- These are the best of all of a query's groups.
+abbrev pub AreBestGroups : Query → RefValue Table → Option ℕ → Best → Type 0
+AreBestGroups query table count best =
+    (values_for : ℕ → List Value)
+    × (numbers : List ℕ)
+    × IsRising numbers
+    × (map (λ number. built (values_for number)) numbers ≡ to_order query table)
+    × IsBestOf query.order (candidate_of query.order (λ number. built (values_for number)) values_for) count numbers best

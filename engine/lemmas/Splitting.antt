@@ -1,0 +1,106 @@
+-- The buckets have between them all the groups of a query.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
+from Rattle.core.specs.Traits.Cmp use is_eq, nat_cmp
+from Rattle.engine.specs.Aggregates use distinct, keep
+from Rattle.engine.specs.Keys use Likeness
+from Rattle.engine.specs.Lemmas.Distinct use distinct_keep
+from Rattle.engine.specs.Lemmas.Keys use IsLikeness
+from Rattle.engine.specs.Lemmas.Lists use keep_all, keep_keep, keep_same
+from Rattle.engine.specs.Sharing use bucket_of, goes_in, rows_in
+from Rattle.engine.specs.Splitting use in_buckets
+from native.Bool use ltb
+from native.Nat use add-zero
+from std.Bool use Bool, false, true, ◌&&◌, ◌||◌
+from std.List use List, Perm, [], append-nil, append_assoc, perm_middle, ◌++◌, ◌∷◌
+use std.List.Perm as perms
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub buckets_join : (list_of : ℕ → List ℕ) (start first second : ℕ)
+    → in_buckets list_of start (first + second) ≡ in_buckets list_of start first ++ in_buckets list_of (start + first) second
+buckets_join list_of start first zero =
+    ap (in_buckets list_of start) (add-zero first) ∙ sym (append-nil (in_buckets list_of start first))
+buckets_join list_of start first (suc second) =
+    ap (in_buckets list_of start) {x = first + suc second} {y = suc (first + second)} omega
+    ∙ ap (◌++ list_of (start + (first + second))) (buckets_join list_of start first second)
+    ∙ append_assoc (in_buckets list_of start first) (in_buckets list_of (start + first) second) (list_of (start + (first + second)))
+    ∙ ap (λ last. in_buckets list_of start first ++ (in_buckets list_of (start + first) second ++ list_of last)) omega
+
+same_buckets : (one other : ℕ → List ℕ) → ((bucket : ℕ) → one bucket ≡ other bucket) → (start count : ℕ)
+    → in_buckets one start count ≡ in_buckets other start count
+same_buckets _ _ _ _ zero = refl
+same_buckets one other each start (suc count) = grind (same_buckets one other each start count, each (start + count))
+
+-- What one test or another keeps, where nothing passes both.
+kept_by_either : {A : Type 0} (one other either : A → Bool)
+    → ((x : A) → either x ≡ (one x || other x))
+    → ((x : A) → one x ≡ true → other x ≡ false)
+    → (list : List A) → Perm (keep one list ++ keep other list) (keep either list)
+kept_by_either _ _ _ _ _ [] = perms.refl []
+kept_by_either one other either is apart (x ∷ rest) =
+    let later = kept_by_either one other either is apart rest in
+    by_bool (one x)
+      (λ e.
+        subst (Perm _) {x = x ∷ keep either rest} (grind (is x, e))
+          (subst (λ list. Perm list (x ∷ keep either rest)) {x = x ∷ (keep one rest ++ keep other rest)} (grind (e, apart x e))
+            (perms.cons x later)))
+      λ e.
+        by_bool (other x)
+          (λ e_other.
+            subst (Perm _) {x = x ∷ keep either rest} (grind (is x, e, e_other))
+              (subst (λ list. Perm list (x ∷ keep either rest)) {x = keep one rest ++ x ∷ keep other rest} (grind (e, e_other))
+                (perms.trans (perm_middle (keep one rest) (keep other rest)) (perms.cons x later))))
+          λ e_other.
+            subst (Perm _) {x = keep either rest} (grind (is x, e, e_other))
+              (subst (λ list. Perm list (keep either rest)) {x = keep one rest ++ keep other rest} (grind (e, e_other)) later)
+
+one_more : (bucket count : ℕ) → ltb bucket (suc count) ≡ (ltb bucket count || is_eq (nat_cmp bucket (0 + count)))
+one_more bucket count = grind
+
+not_both : (bucket count : ℕ) → ltb bucket count ≡ true → is_eq (nat_cmp bucket (0 + count)) ≡ false
+not_both bucket count e = grind e
+
+within : (hash count : ℕ) → count ≡ 256 → ltb (bucket_of hash) count ≡ true
+within hash count e = grind e
+
+mod _ (hash : ℕ → ℕ) (list : List ℕ) where
+  abbrev goes : (bucket row : ℕ) → Bool
+  goes bucket row = goes_in bucket (hash row)
+
+  abbrev below : (count row : ℕ) → Bool
+  below count row = ltb (bucket_of (hash row)) count
+
+  first_buckets : (count : ℕ) → Perm (in_buckets (λ bucket. keep (goes bucket) list) 0 count) (keep (below count) list)
+  first_buckets zero = subst (Perm []) (sym (none_kept list)) (perms.refl [])
+    where
+      none_kept : (list : List ℕ) → keep (below 0) list ≡ []
+      none_kept [] = refl
+      none_kept (x ∷ rest) = grind (none_kept rest)
+  first_buckets (suc count) =
+      perms.trans (perms.append_right _ (first_buckets count))
+        (kept_by_either (below count) (goes (0 + count)) (below (suc count)) (λ row. one_more (bucket_of (hash row)) count)
+          (λ row. not_both (bucket_of (hash row)) count) list)
+
+  all_buckets : (count : ℕ) → count ≡ 256 → Perm (in_buckets (λ bucket. keep (goes bucket) list) 0 count) list
+  all_buckets count e =
+      subst (Perm (in_buckets (λ bucket. keep (goes bucket) list) 0 count))
+        (keep_same (below count) (λ _. true) (λ row. within (hash row) count e) list ∙ keep_all list) (first_buckets count)
+
+-- Each group is in one bucket, so taking the groups bucket by bucket only reorders them.
+pub wanted_everywhere : {like : Likeness} → IsLikeness like → (test : ℕ → Bool) (rows : List ℕ) (count : ℕ)
+    → count ≡ 256
+    → Perm (in_buckets (λ bucket. keep test (distinct like.alike (rows_in like bucket rows))) 0 count)
+        (keep test (distinct like.alike rows))
+wanted_everywhere {like} is_like test rows count e =
+    let all = distinct like.alike rows in
+    let goes : ℕ → ℕ → Bool = λ bucket row. goes_in bucket (like.hash row) in
+    let one_bucket = λ (bucket : ℕ).
+      ap (keep test)
+          (distinct_keep is_like.laws (goes bucket)
+            (λ one other e. ap (goes_in bucket) (is_like.same_hash one other e)) rows)
+        ∙ keep_keep test (goes bucket) all
+        ∙ keep_same (λ row. goes bucket row && test row) (λ row. test row && goes bucket row) (λ row. grind) all
+        ∙ sym (keep_keep (goes bucket) test all) in
+    subst (λ list. Perm list (keep test all)) (sym (same_buckets _ _ one_bucket 0 count))
+      (all_buckets like.hash (keep test all) count e)
