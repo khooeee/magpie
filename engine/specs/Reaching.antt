@@ -1,0 +1,32 @@
+-- How `most` is worked out: go as far as the set reaches, and then back until the rest of the pattern fits.
+
+from Prim.Native.Nat use ℕ, suc, zero
+from Rattle.engine.specs.Like use starts_character
+from Rattle.engine.specs.Regex use or_else, takes
+from Rattle.engine.types use regex-Set as Set
+from native.List use drop
+from std.Bool use Bool, cond, true, not, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Option use Option
+
+-- The length of the characters that the set can take, after one that it took.
+abbrev pub reach_after : Set → List ℕ → ℕ
+reach_after _ [] = 0
+reach_after set (byte ∷ text) = cond (starts_character byte && not (takes set byte)) 0 (suc (reach_after set text))
+
+abbrev pub reach : Set → List ℕ → ℕ
+reach _ [] = 0
+reach set (byte ∷ text) = cond (takes set byte) (suc (reach_after set text)) 0
+
+-- Whether a character ends just before this text.
+abbrev pub is_between : List ℕ → Bool
+is_between [] = true
+is_between (byte ∷ _) = starts_character byte
+
+mod _ (rest_of_pattern : List ℕ → Option (List ℕ)) (at_zero : Option (List ℕ)) (text : List ℕ) where
+  -- The first fit, going back from a place in the text.
+  abbrev pub going_back : ℕ → Option (List ℕ)
+  going_back zero = at_zero
+  going_back (suc before) =
+      let left = drop (suc before) text in
+      cond (is_between left) (or_else (rest_of_pattern left) (going_back before)) (going_back before)

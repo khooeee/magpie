@@ -95,6 +95,36 @@ class Queries(Database):
                     'café' LIKE 'caf_', '100%' LIKE '100\%', '1000' LIKE '100\%', 'abababac' LIKE '%ab%ac',
                     length('é') FROM visits LIMIT 1""", "true\tfalse\ttrue\ttrue\ttrue\tfalse\ttrue\t2\n")
 
+    def test_regexp_replace(self):
+        site = r"'^https?://(?:www\.)?([^/]+)/.*$'"
+        for text, pattern, group, expected in [
+            ("http://www.a.org/b/c", site, 1, "a.org"),
+            ("https://www./b", site, 1, "www."),
+            ("https://a.org", site, 1, "https://a.org"),
+            ("http://ж.рф/\n", site, 1, "ж.рф"),
+            ("a/b/c", "'^(.*)/(.*)$'", 1, "a/b"),
+            ("a/b/c", "'^(.*)/(.*)$'", 2, "c"),
+            ("b", "'^(a)?(b)$'", 1, ""),
+            ("aab", "'^(a+)(a?b)$'", 2, "b"),
+            ("xéy", "'^.(.)[^x]$'", 1, "é"),
+            ("éé", "'^(.*).$'", 1, "é"),
+            ("é", "'^é?(.*)$'", 1, ""),
+            ("a-1_ ]", r"'^([\w-]*)\s[\]x]$'", 1, "a-1_"),
+            ("v12.5", r"'^[a-z](\d+)\.\d$'", 1, "12"),
+            ("a$b", r"'^a\$(b)$'", 1, "b"),
+        ]:
+            with self.subTest(text=text, pattern=pattern):
+                self.query(f"SELECT regexp_replace('{text}', {pattern}, '\\{group}') FROM visits LIMIT 1",
+                           expected.replace("\n", "\\n") + "\n")
+        self.query(r"""SELECT REGEXP_REPLACE(Page, '^/(.).*$', '\1') AS k, COUNT(*) FROM visits
+                    WHERE length(Page) < 7 GROUP BY k ORDER BY k""", "\t1\na\t1\nb\t1\n")
+        self.query(r"SELECT regexp_replace(NULL, '^(a)$', '\1') FROM visits LIMIT 1", "NULL\n")
+
+    def test_long_text(self):
+        page = "a" * 200000
+        self.load(f"{page}/b\n".encode(), "CREATE TABLE long (Page TEXT NOT NULL)")
+        self.query(r"SELECT length(regexp_replace(Page, '^(.*)/(.*)$', '\1')) FROM long", "200000\n")
+
     def test_aligned(self):
         self.assertEqual(self.command("query", "SELECT COUNT(*) AS n FROM visits"), "n\n-\n4\n(1 row)\n")
 
@@ -111,7 +141,24 @@ class Queries(Database):
             ("SELECT Id FROM visits GROUP BY 3", "GROUP BY 3"),
             ("SELECT SUM(Id * Id) FROM visits", "more than 128 bits"),
             ("SELECT 1.5 FROM visits", "decimal numbers"),
-            ("SELECT regexp_replace(Page, 'x', 'y') FROM visits", "not supported"),
+            ("SELECT regexp_replace(Page, 'x', 'y') FROM visits", "only supports one group"),
+            (r"SELECT regexp_replace(Page, '(x)', '\1') FROM visits", "starts with ^ and ends with $"),
+            (r"SELECT regexp_replace(Page, '^(x)$y', '\1') FROM visits", "starts with ^ and ends with $"),
+            (r"SELECT regexp_replace(Page, '^(x)$', '\2') FROM visits", "no group 2"),
+            (r"SELECT regexp_replace(Page, '^(x)$', Page) FROM visits", "a replacement in quotes"),
+            (r"SELECT regexp_replace(Page, Page, '\1') FROM visits", "a pattern in quotes"),
+            (r"SELECT regexp_replace(Size, '^(x)$', '\1') FROM visits", "first argument"),
+            (r"SELECT regexp_replace(Page, '^(x)$', '\1', 'g') FROM visits", "a text, a pattern and a replacement"),
+            (r"SELECT regexp_replace(Page, '^(x$', '\1') FROM visits", "missing closing )"),
+            (r"SELECT regexp_replace(Page, '^(x))$', '\1') FROM visits", "unexpected )"),
+            (r"SELECT regexp_replace(Page, '^([x)$', '\1') FROM visits", "missing closing ]"),
+            (r"SELECT regexp_replace(Page, '^([z-a])$', '\1') FROM visits", "a first and a last character"),
+            (r"SELECT regexp_replace(Page, '^([é])$', '\1') FROM visits", "outside ASCII"),
+            (r"SELECT regexp_replace(Page, '^(a|b)$', '\1') FROM visits", "'|' there is not supported"),
+            (r"SELECT regexp_replace(Page, '^(a*?)$', '\1') FROM visits", "'?' there is not supported"),
+            (r"SELECT regexp_replace(Page, '^(ab)*$', '\1') FROM visits", "after anything but a set"),
+            (r"SELECT regexp_replace(Page, '^é*(a)$', '\1') FROM visits", "after anything but a set"),
+            (r"SELECT regexp_replace(Page, '^(\bx)$', '\1') FROM visits", r"'\b' is not supported"),
         ]:
             with self.subTest(sql=sql):
                 self.command("query", sql, error=error)

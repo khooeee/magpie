@@ -38,19 +38,22 @@ Use `query --tsv` for tab-separated output and `query --time` for elapsed millis
 - One table per query with `SELECT`, `WHERE`, `GROUP BY`, `HAVING`, `ORDER BY`, `LIMIT` and `OFFSET`.
 - `COUNT`, `COUNT(DISTINCT x)`, `SUM`, `AVG`, `MIN` and `MAX`.
 - `LIKE`, `IN`, `BETWEEN`, `IS NULL`, `CASE`, `+ - *`, `length`, `extract` and `date_trunc`.
+- `REGEXP_REPLACE` to keep one part of a text, as in `REGEXP_REPLACE(url, '^https?://([^/]+)/.*$', '\1')`.
 - Stored types include `SMALLINT`, `INTEGER`, `BIGINT`, `DATE`, `TIMESTAMP`, `TEXT`, `VARCHAR` and `CHAR`. Columns must be `NOT NULL`.
 
 Magpie uses checked 128-bit integers and exact fractions. The planner rejects queries that might exceed the numeric bounds, even if the particular data would fit. Averages are rounded to ten decimal places only when printed. `length` counts UTF-8 bytes. The `_` wildcard in `LIKE` consumes one character.
 
-Joins, subqueries, decimal literals, regular expressions and appending to existing tables are unsupported.
+A `REGEXP_REPLACE` pattern has to start with `^` and end with `$`, and the replacement has to be one group, from `\1` to `\9`. A text that doesn't fit the pattern stays as it is. Patterns may use `.`, `[a-z]`, `[^/]`, `\d`, `\w`, `\s`, groups with `(...)` and `(?:...)`, `?` after anything, and `*` and `+` after a single character or set. Sets list ASCII characters only. Other replacements, `|`, `{2,3}` and lazy matching such as `*?` are unsupported.
+
+Joins, subqueries, decimal literals, other regular expression functions and appending to existing tables are unsupported.
 
 ## What is proved
 
 The build runs `rattle-mac --prove` on all five crates. The engine's [contract](engine/src/run.rt) says that for a given plan and in-memory table, any returned rows satisfy [IsAnswer](engine/specs/Answer.antt). The specification defines a group by selecting all rows with the same key. The implementation uses a hash table and updates each group's aggregates in one pass. Several threads each filter and group a share of the rows, and their results are then merged. The contract holds for any number of shares.
 
-The proof covers reading values from columns in memory, evaluating expressions and `LIKE`, filtering, grouping, all six aggregates, sharing and merging that work, stable ordering, paging and projection. It includes the shortcuts for comparing a column with a number, totaling a column and keeping just the first rows of an order. It also checks that equal values hash alike. Calendar calculations are checked against the formulas in the specification.
+The proof covers reading values from columns in memory, evaluating expressions, `LIKE` and `REGEXP_REPLACE`, filtering, grouping, all six aggregates, sharing and merging that work, stable ordering, paging and projection. It includes the shortcuts for comparing a column with a number, totaling a column and keeping just the first rows of an order. It also checks that equal values hash alike. Calendar calculations are checked against the formulas in the specification.
 
-The proof starts after parsing, planning and reading the required columns. Rattle checks the surrounding crates for safety. Tests check SQL translation, CSV loading, files and output formatting. The proofs allow a computation to stop without returning an answer. They rely on the specification, Rattle's toolchain, the runtime and the native compiler. They do not establish SQL standard compliance or verify the final machine code.
+The proof starts after parsing, planning and reading the required columns. Rattle checks the surrounding crates for safety. Tests check SQL translation, including how a pattern is read, CSV loading, files and output formatting. The proofs allow a computation to stop without returning an answer. They rely on the specification, Rattle's toolchain, the runtime and the native compiler. They do not establish SQL standard compliance or verify the final machine code.
 
 ## ClickBench
 
@@ -62,7 +65,7 @@ python3 bench/check.py
 python3 bench/time.py
 ```
 
-The comparison checks each query with and without paging, adding sort keys to resolve ties. **42 of 43 queries match ClickHouse** on this sample. Query 29 needs `REGEXP_REPLACE`. The comparison reports it and exits with status 1 until all queries match.
+The comparison checks each query with and without paging, adding sort keys to resolve ties. **All 43 queries match ClickHouse** on this sample. The comparison reports any that differ and exits with status 1.
 
 ### Optimized build
 
@@ -76,4 +79,4 @@ python3 bench/check.py
 python3 bench/time.py
 ```
 
-On an Apple M5, the 42 supported queries took **0.7 seconds** in optimized Rattle and **0.2 seconds** in ClickHouse. These are local sample measurements. Each total adds the faster of the second and third runs of each query. Magpie times planning, column reads and execution before formatting. Both use all the cores.
+On an Apple M5, the 43 queries took **0.8 seconds** in optimized Rattle and **0.2 seconds** in ClickHouse. These are local sample measurements. Each total adds the faster of the second and third runs of each query. Magpie times planning, column reads and execution before formatting. Both use all the cores.

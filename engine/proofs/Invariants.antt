@@ -7,8 +7,9 @@ from Rattle.core.specs.Traits.Iterator.Counted use firsts
 use Rattle.engine.crate.given {𝓁} as given
 from Rattle.engine.specs use
     AreGathered, AreStatesOf, HasTotal, IsIndexed, IsSetOf, IsStateOf, at, built, by_pairs, by_values, eval, eval_all,
-    finished, from_anywhere, holds_at, is_among, keep, key_hash, keys_of, known, matches, meets, numbers, passes_at,
-    place_of, result_of, skip_character, stored, values_of
+    find, finished, from_anywhere, going_back, holds_at, in_ranges, is_among, keep, key_hash, keys_of, known,
+    matches, meets, most, numbers, passes_at, place_of, reach, reach_after, result_of, skip_character, stored,
+    values_of
 from Rattle.engine.specs.Lemmas.Merging use IsMerging
 from Rattle.engine.specs.Lemmas.Sorting use keyed, rows_of
 from Rattle.engine.types use
@@ -28,6 +29,27 @@ abbrev pub like-matches : given.like-matches-given
 like-matches = record {
   loop-pattern = λ now.
       matches now.args.pattern.now now.args.text.now ≡ from_anywhere (matches now.pattern.now) now.rest.now;
+}
+
+abbrev pub regex-takes : given.regex-takes-given
+regex-takes = record {
+  loop-range = λ now.
+      in_ranges now.args.set.now.ranges now.args.byte ≡ in_ranges now.range-iterator now.args.byte;
+}
+
+abbrev pub regex-reach : given.regex-reach-given
+regex-reach = record {
+  loop-rest = λ now.
+      (now.taken + length now.rest.now ≡ length now.args.text.now)
+      × (reach now.args.set.now now.args.text.now ≡ now.taken + reach_after now.args.set.now now.rest.now);
+}
+
+abbrev pub regex-find_most : given.regex-find_most-given
+regex-find_most = record {
+  loop-end = λ now.
+      let rest = find now.args.pattern.now now.args.from.now now.args.part.now in
+      let text = now.args.text.now in
+      (now.end ≤ length text) × (most now.args.set.now rest text ≡ going_back rest (rest text) text now.end);
 }
 
 abbrev pub eval-is_among : given.eval-is_among-given

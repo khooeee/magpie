@@ -1,0 +1,74 @@
+-- The part of a text that `REGEXP_REPLACE` keeps, by the text's bytes.
+--
+-- A pattern may fit a text in several ways. The first way counts, where each piece in turn takes as much as it can.
+
+from Prim.Native.Nat use ℕ, suc, zero, ◌-◌
+from Rattle.engine.specs.Like use skip_character, starts_character
+from Rattle.engine.types use regex-Piece as Piece, regex-Set as Set
+from RattleOwnership.References use RefValue
+from native.Bool use eqb, leb
+from native.List use length, take
+from std.Bool use Bool, cond, false, not, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+
+abbrev pub in_ranges : List (ℕ × ℕ) → ℕ → Bool
+in_ranges [] _ = false
+in_ranges (range ∷ rest) byte = (leb range.0 byte && leb byte range.1) || in_ranges rest byte
+
+-- A character goes by its first byte.
+abbrev pub takes : Set → ℕ → Bool
+takes set byte = cond set.negated (not (in_ranges set.ranges byte)) (in_ranges set.ranges byte)
+
+abbrev pub or_else : Option (List ℕ) → Option (List ℕ) → Option (List ℕ)
+or_else none other = other
+or_else (some part) _ = some part
+
+mod _ (set : Set) (rest_of_pattern : List ℕ → Option (List ℕ)) where
+  -- The same as `most`, after a character that was taken. Its other bytes go with it.
+  abbrev pub most_after : List ℕ → Option (List ℕ)
+  most_after [] = rest_of_pattern []
+  most_after (byte ∷ text) =
+      cond (starts_character byte)
+        (cond (takes set byte)
+          (or_else (most_after text) (rest_of_pattern (byte ∷ text)))
+          (rest_of_pattern (byte ∷ text)))
+        (most_after text)
+
+  -- Takes as many characters of the set as leave a text that the rest of the pattern fits.
+  abbrev pub most : List ℕ → Option (List ℕ)
+  most [] = rest_of_pattern []
+  most (byte ∷ text) =
+      cond (takes set byte)
+        (or_else (most_after text) (rest_of_pattern (byte ∷ text)))
+        (rest_of_pattern (byte ∷ text))
+
+-- The part to keep if the pattern fits the whole text, or else none. The pattern counts from after its first `skipped`
+-- pieces. `from` is what was left of the text where the part starts, and `part` is the part once it has ended.
+abbrev pub find_past : (skipped : ℕ) → List Piece → (from part text : List ℕ) → Option (List ℕ)
+find_past _ [] _ part [] = some part
+find_past _ [] _ _ (_ ∷ _) = none
+find_past (suc skipped) (_ ∷ pattern) from part text = find_past skipped pattern from part text
+find_past zero (Piece.Byte _ ∷ _) _ _ [] = none
+find_past zero (Piece.Byte wanted ∷ pattern) from part (byte ∷ text) =
+    cond (eqb byte wanted) (find_past zero pattern from part text) none
+find_past zero (Piece.One _ ∷ _) _ _ [] = none
+find_past zero (Piece.One set ∷ pattern) from part (byte ∷ text) =
+    cond (takes set byte) (find_past zero pattern from part (skip_character text)) none
+find_past zero (Piece.Many set ∷ pattern) from part text = most set (find_past zero pattern from part) text
+find_past zero (Piece.Maybe count ∷ pattern) from part text =
+    or_else (find_past zero pattern from part text) (find_past count pattern from part text)
+find_past zero (Piece.Start ∷ pattern) _ part text = find_past zero pattern text part text
+find_past zero (Piece.End ∷ pattern) from _ text =
+    find_past zero pattern from (take (length from - length text) from) text
+
+abbrev pub find : List Piece → (from part text : List ℕ) → Option (List ℕ)
+find = find_past zero
+
+-- A text that the pattern doesn't fit stays as it is. A part that was left out is empty.
+abbrev pub keep_part : List Piece → List ℕ → List ℕ
+keep_part pattern text = elim (find pattern text [] text) [ none ↦ text | some part ↦ part ]
+
+abbrev pub found : Option (RefValue (List ℕ)) → Option (List ℕ)
+found none = none
+found (some part) = some part.now

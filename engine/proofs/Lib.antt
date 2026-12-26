@@ -2,6 +2,7 @@ pub mod Aggregate
 pub mod Group
 pub mod Groups
 pub mod Like
+pub mod Regex
 pub mod Run
 pub mod Same
 pub mod Scan

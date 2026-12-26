@@ -12,6 +12,7 @@ mod function;
 mod parse_expr;
 mod parse_statement;
 mod plan;
+mod regex;
 mod resolve;
 mod schema;
 mod size;
