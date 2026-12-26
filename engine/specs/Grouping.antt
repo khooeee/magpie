@@ -88,12 +88,22 @@ Lead slots heads links =
 abbrev pub AreLinked : (heads : List ℕ) → List (ℕ × ℕ) → Type 0
 AreLinked heads links = (0 < length heads) × Lead (length heads) heads links
 
+-- The keys that are stored are those of the first groups. That is all of them if the keys are slow, and otherwise none.
+abbrev pub HaveKeys : Likeness → Groups → Type 0
+HaveKeys like groups =
+    (length groups.keys ≤ length groups.list)
+    × ((place first : ℕ) (key : List Value)
+      → get_elem? groups.keys place ≡ some key
+      → get_elem? (firsts_of groups.list) place ≡ some first
+      → key ≡ like.key first)
+
 -- The group of any row can be found.
 abbrev pub IsIndexed : Likeness → Groups → Type 0
 IsIndexed like groups =
     AreApart like.alike (firsts_of groups.list)
     × (hashes_of groups.list ≡ map like.hash (firsts_of groups.list))
     × AreLinked groups.heads (links_of groups.list)
+    × HaveKeys like groups
 
 -- What is known while a row's group is looked for: it isn't at `left` or later, and the group before that is in the slot
 -- of the row's hash.

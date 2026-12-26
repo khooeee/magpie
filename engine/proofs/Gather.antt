@@ -29,7 +29,8 @@ gather-gather-loop-row-preserved facts =
     let row = facts.in-Some.field-0.now in
     (done ++ [ row ], grind (split, append_assoc done [ row ] facts.borrow-next.new),
       λ first it.
-        let next = facts.take_row.ensures.value (first ++ done) (grind facts.hash_row.ensures.value) (before first it) in
+        let next = facts.take_row.ensures.value (first ++ done) (grind (facts.hash_key.ensures.value (grind facts.set_key.ensures.value)))
+          (grind facts.set_key.ensures.value) (before first it) in
         grind (next, append_assoc first done [ row ]))
 
 pub gather-gather-returns {𝓁} : gather-gather-returns-goal {𝓁}
@@ -56,7 +57,7 @@ gather-gather_hashed-loop-hash-preserved facts before more is_all it =
     let (done, left, split, listed, gathered) = facts.loop-hash.invariant before more is_all it in
     let (row, rest, is, is_row, others) = first_hashed (likeness facts.args.keys.now facts.args.table) left facts.in-Some.field-0
       facts.borrow-next.new (grind listed) in
-    let next = facts.take_row.ensures.value (before ++ done) (grind is_row) gathered in
+    let next = facts.take_row.ensures.value (before ++ done) (grind is_row) (grind (facts.set_key.ensures.value, is_row)) gathered in
     (done ++ [ row ], rest, grind (split, is, append_assoc done [ row ] rest), others,
       grind (next, is_row, append_assoc before done [ row ]))
 
@@ -91,7 +92,7 @@ gather-merge-loop-group-preserved facts =
               (subst (λ list. hashes_of list ≡ map like.hash (firsts_of list)) left is_later.1))
             (state_there aggs (rows_like like table more) group rest done
               (subst (HaveTaken aggs (rows_like like table more)) left is_later.2))
-            (grind facts.take_group.ensures.value) (before aggs rows more is_first is_later)))
+            (grind (facts.take_group.ensures.value (grind facts.set_key.ensures.value))) (before aggs rows more is_first is_later)))
 
 pub gather-merge-returns {𝓁} : gather-merge-returns-goal {𝓁}
 gather-merge-returns facts aggs rows more is_first is_later =

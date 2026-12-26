@@ -11,12 +11,14 @@ from RattleGenerated.Prelude use ⊤
 from RattleOwnership.References use RefValue
 from std.Bool use Bool
 from std.List use List, [], map, ◌∷◌
+from std.Logic use ◌≢◌
 from std.Path use ◌≡◌
 
 -- Tells apart the rows that go to different groups. Rows that are alike have the same hash.
 pub record Likeness : Type 0 where
   pub alike : ℕ → ℕ → Bool
   pub hash : ℕ → ℕ
+  pub key : ℕ → List Value
 
 abbrev pub key_at : List (RefValue Expr) → RefValue Table → ℕ → List Value
 key_at keys table row = map (λ key. eval key.now (Row.Stored table row)) keys
@@ -28,7 +30,11 @@ abbrev pub hash_by : List (RefValue Expr) → RefValue Table → ℕ → ℕ
 hash_by keys table row = (hash.each hash_of (key_at keys table row) hash.seed).word
 
 abbrev pub likeness : List (RefValue Expr) → RefValue Table → Likeness
-likeness keys table = record { alike = alike_by keys table; hash = hash_by keys table }
+likeness keys table = record { alike = alike_by keys table; hash = hash_by keys table; key = key_at keys table }
+
+-- Unless this is empty, it is the row's key.
+abbrev pub IsKeyIfAny : Likeness → (row : ℕ) → List Value → Type 0
+IsKeyIfAny like row key = key ≢ [] → key ≡ like.key row
 
 -- ---- Keys that decide others
 

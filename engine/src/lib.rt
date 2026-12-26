@@ -30,6 +30,7 @@ mod same;
 mod scan;
 mod select;
 mod slots;
+mod slow;
 mod split;
 mod sum;
 mod value;

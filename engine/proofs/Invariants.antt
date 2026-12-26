@@ -6,10 +6,10 @@ from Rattle.core.specs.Traits.Iterator.Counted use firsts
 use Rattle.engine.crate.given {𝓁} as given
 from Rattle.engine.specs use
     AgreeOn, AreBestIn, AreGathered, AreGroupsOf, AreLinked, ArePiecesOf, AreStatesOf, HasTotal, HaveGroups,
-    HavePieces, HaveRows, IsBestOf, IsIndexed, IsLeft, IsSetOf, IsStateOf, TakeGroups, alike_by, at, bare, built,
+    HavePieces, HaveRows, IsBestOf, IsIndexed, IsKeyIfAny, IsLeft, IsSetOf, IsStateOf, TakeGroups, alike_by, at, bare, built,
     by_values, eval, eval_all, find, firsts_of, from_anywhere, going_back, has_run, hash_of, hashed, holds_at,
     in_ranges, is_among, keep, key_at, known, likeness, links_of, matches, meets, most, no_piece, numbers, passes_at,
-    reach, reach_after, result_of, scanned, skip_character, stored, stored_candidate, values_in, values_of
+    reach, reach_after, result_of, same_key, scanned, skip_character, stored, stored_candidate, values_in, values_of
 from Rattle.engine.types use
     aggregate-Accumulator as Accumulator, best-Candidate as Candidate, expr-Expr as Expr, group-Group as Group,
     like-Tok as Tok, pieces-Piece as Piece, plan-Agg as Agg, row-Row as Row, value-Value as Value
@@ -132,6 +132,23 @@ keys-have_same_key = record {
       alike now.args.keys.now ≡ alike now.key-iterator;
 }
 
+abbrev pub slow-set_key : given.slow-set_key-given
+slow-set_key = record {
+  loop-expr = λ now.
+      key_at now.args.keys.now now.args.table now.args.row
+      ≡ now.key.old ++ key_at now.expr-iterator now.args.table now.args.row;
+}
+
+abbrev pub slow-hash_key : given.slow-hash_key-given
+slow-hash_key = record {
+  loop-value = λ now. each hash_of now.args.key.now seed ≡ each hash_of now.value-iterator (folding now.hasher);
+}
+
+abbrev pub slow-are_same : given.slow-are_same-given
+slow-are_same = record {
+  loop-one = λ now. same_key now.args.one.now now.args.other.now ≡ same_key now.one.now now.other.now;
+}
+
 abbrev pub like-follows : given.like-follows-given
 like-follows = record {
   loop-text = λ now.
@@ -156,6 +173,7 @@ groups-find = record {
       let like = likeness now.args.keys.now now.args.table in
       IsIndexed like now.args.groups.now
       → now.args.hash ≡ like.hash now.args.row
+      → IsKeyIfAny like now.args.row now.args.key.now
       → IsLeft like now.args.groups.now now.args.hash now.args.row now.left;
 }
 

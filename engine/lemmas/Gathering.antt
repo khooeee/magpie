@@ -3,7 +3,7 @@
 from Prim.Native.Nat use ℕ
 from Rattle.engine.specs.Aggregates use distinct, keep
 from Rattle.engine.specs.Grouping use
-    AreGathered, AreLinked, HaveTaken, IsIndexed, IsTakenIn, bare, firsts_of, links_of, place_of, rows_like
+    AreGathered, AreLinked, HaveKeys, HaveTaken, IsIndexed, IsTakenIn, bare, firsts_of, links_of, place_of, rows_like
 from Rattle.engine.specs.Keys use Likeness
 from Rattle.engine.specs.Lemmas.Distinct use among_distinct, distinct_append
 from Rattle.engine.specs.Lemmas.Feeding use
@@ -30,10 +30,11 @@ no_rows alike row (first ∷ rest) lacks = grind (lacks, no_rows alike row rest)
 pub none_gathered : (like : Likeness) (aggs : List Agg) (table : RefValue Table) (groups : Groups)
     → groups.list ≡ []
     → AreLinked groups.heads []
+    → groups.keys ≡ []
     → AreGathered like aggs table [] groups
-none_gathered like aggs table groups is_empty linked =
-    subst (λ list. AreGathered like aggs table [] (record { list = list; heads = groups.heads })) (sym is_empty)
-      (refl, tt, (tt, refl, linked))
+none_gathered like aggs table groups is_empty linked no_keys =
+    subst (λ list. AreGathered like aggs table [] (record { list = list; heads = groups.heads; keys = groups.keys })) (sym is_empty)
+      (refl, tt, (tt, refl, linked, (grind no_keys, λ _ _ _ _ there. absurd (grind there))))
 
 mod _ {like : Likeness} (is_like : IsLikeness like) (aggs : List Agg) (table : RefValue Table) (rows : List ℕ) (row : ℕ) where
   among_rows : (groups : Groups)
@@ -76,11 +77,12 @@ mod _ {like : Likeness} (is_like : IsLikeness like) (aggs : List Agg) (table : R
       → group.hash ≡ like.hash row
       → AreStatesOf aggs [ Row.Stored table row ] group.states
       → AreLinked new.heads (links_of new.list)
+      → HaveKeys like new
       → AreGathered like aggs table (rows ++ [ row ]) new
-  row_new old new group before lacks list is_row is_hash states linked =
+  row_new old new group before lacks list is_row is_hash states linked keys =
       (firsts, taken,
         one_more_indexed is_like old new group before.2 (is_hash ∙ ap like.hash (sym is_row))
-          (ap (λ it. place_of like.alike it (firsts_of old.list)) is_row ∙ lacks) list linked)
+          (ap (λ it. place_of like.alike it (firsts_of old.list)) is_row ∙ lacks) list linked keys)
     where
       lacking : among like.alike row (firsts_of old.list) ≡ false
       lacking = absent like.alike row (firsts_of old.list) lacks
@@ -136,10 +138,11 @@ mod _ {like : Likeness} (is_like : IsLikeness like) (old : Groups) (group : Grou
       → group.hash ≡ like.hash group.first
       → map bare new.list ≡ map bare (old.list ++ [ group ])
       → AreLinked new.heads (links_of new.list)
+      → HaveKeys like new
       → IsTakenIn like old group new
-  group_added new lacks is_hash list linked =
+  group_added new lacks is_hash list linked keys =
       let lacking = absent like.alike group.first (firsts_of old.list) lacks in
-      (one_more_indexed is_like old new group indexed is_hash lacks list linked,
+      (one_more_indexed is_like old new group indexed is_hash lacks list linked keys,
         same_firsts new.list (old.list ++ [ group ]) list
           ∙ map_append (λ (it : Group). it.first) old.list [ group ] ∙ grind lacking,
         λ aggs rows_for later more it states its_own others none_before.

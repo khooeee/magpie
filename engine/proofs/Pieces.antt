@@ -101,7 +101,8 @@ pieces-share_out-returns-clause-pieces facts bucket piece at =
     let rest = facts.split_at-tried.result.1.now in
     let split : rows ≡ tried ++ rest = grind (take-append-drop facts.if-len-lt4096.value rows) in
     let start = none_gathered (likeness keys table) aggs table facts.no_groups-groups.result
-      facts.no_groups-groups.ensures.list facts.no_groups-groups.ensures.linked in
+      facts.no_groups-groups.ensures.list facts.no_groups-groups.ensures.linked
+      facts.no_groups-groups.ensures.keys in
     let gathered = facts.gather.ensures.value [] start in
     let within : bucket < length empty =
       grind (at_bound facts.borrow-spread_groups.new bucket at, facts.spread_groups.ensures.value.0) in
@@ -124,7 +125,8 @@ pieces-put_together-loop-piece-init facts rows it =
     let like = likeness facts.args.keys.now facts.args.table in
     ([], rows, refl,
       none_gathered like facts.args.grouping.now.aggs facts.args.table facts.no_groups-groups.result
-        facts.no_groups-groups.ensures.list facts.no_groups-groups.ensures.linked, grind it)
+        facts.no_groups-groups.ensures.list facts.no_groups-groups.ensures.linked
+      facts.no_groups-groups.ensures.keys, grind it)
 
 pub pieces-put_together-loop-piece-preserved {𝓁} : pieces-put_together-loop-piece-preserved-goal {𝓁}
 pieces-put_together-loop-piece-preserved facts rows it =
