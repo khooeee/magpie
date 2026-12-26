@@ -22,7 +22,7 @@ mod _ {A : Type 0} {cmp : A → A → Ordering} (laws : IsTotalOrder cmp) where
   at_most : (x y : A) → is_less (cmp x y) ≡ false → IsAtMost cmp y x
   at_most x y e = grind (e, laws.antisymm x y)
 
-  through : (x y z : A) → IsAtMost cmp x y → IsAtMost cmp y z → IsAtMost cmp x z
+  pub through : (x y z : A) → IsAtMost cmp x y → IsAtMost cmp y z → IsAtMost cmp x z
   through x y z p q =
       grind_qf
         (p, q, laws.antisymm x y, laws.antisymm y z, laws.antisymm x z, laws.trans z x y, laws.trans y z x,
@@ -51,7 +51,7 @@ mod _ {A : Type 0} {cmp : A → A → Ordering} (laws : IsTotalOrder cmp) where
         λ e. subst (Rises cmp) (sym (ap (λ test. std.Bool.cond test (x ∷ y ∷ rest) (y ∷ insert cmp x rest)) e))
           (each_with (IsAtMost cmp y) x rest (at_most x y e) it.0, stays_sorted x rest it.1)
 
-  one_at : (P : A → Type 0) (list : List A) (i : ℕ) (x : A) → Each P list → HasAt list i x → P x
+  pub one_at : (P : A → Type 0) (list : List A) (i : ℕ) (x : A) → Each P list → HasAt list i x → P x
   one_at _ [] _ _ _ at = absurd (grind at)
   one_at P (y ∷ rest) zero x it at = subst P (grind at) it.0
   one_at P (y ∷ rest) (suc i) x it at = one_at P rest i x it.1 at

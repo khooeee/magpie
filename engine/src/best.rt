@@ -6,6 +6,9 @@ use crate::row::Row;
 use crate::value::Value;
 use std::cmp::Ordering;
 
+ghost { from Prim.Native.Nat use ℕ };
+ghost { from std.List use List, ◌++◌ };
+
 /// A row that may be in the answer.
 #[derive(Drop)]
 pub struct Candidate<'a> {
@@ -27,12 +30,19 @@ pub struct Best<'a> {
 /// There are at least this many rows between two sorts.
 const SPARE: usize = 32;
 
-pub fn none_yet<'a>() -> Best<'a> {
+pub fn none_yet<'a>() -> Best<'a>
+    ensures rows { result.rows ≡ [] }
+    ensures uncut { result.is_cut ≡ false }
+{
     Best { rows: Vec::new(), is_cut: false }
 }
 
 /// Compares a row with a candidate.
-fn compare_row(order: &[OrderKey], keys: &[Value<'_>], first: usize, other: &Candidate<'_>) -> Ordering {
+fn compare_row(order: &[OrderKey], keys: &[Value<'_>], first: usize, other: &Candidate<'_>) -> Ordering
+    ensures {
+        result ≡ specs.by_candidate order.now (record { keys = keys.now; first = first; values = other.now.values }) other.now
+    }
+{
     match compare_keys(order, keys, &other.keys) {
         Ordering::Equal => first.cmp(&other.first),
         found => found,
@@ -40,7 +50,16 @@ fn compare_row(order: &[OrderKey], keys: &[Value<'_>], first: usize, other: &Can
 }
 
 /// Are there enough rows that go before this one?
-pub fn is_late(order: &[OrderKey], best: &Best<'_>, count: Option<usize>, keys: &[Value<'_>], first: usize) -> bool {
+pub fn is_late(order: &[OrderKey], best: &Best<'_>, count: Option<usize>, keys: &[Value<'_>], first: usize) -> bool
+    ensures {
+        result ≡ true
+        → (candidate : ℕ → types.best-Candidate) (seen : List ℕ)
+        → specs.AreNumbered candidate
+        → keys.now ≡ (candidate first).keys
+        → specs.IsBestOf order.now candidate count seen best.now
+        → specs.SameFirst (specs.by_row order.now candidate) count (first ∷ seen) seen
+    }
+{
     let count = match count {
         Some(count) => count,
         None => return false,
@@ -59,7 +78,12 @@ pub fn is_late(order: &[OrderKey], best: &Best<'_>, count: Option<usize>, keys: 
 
 /// Puts the rows in order, and drops those that come too late.
 pub fn settle<'a>(order: &[OrderKey], best: &mut Best<'a>, count: Option<usize>)
-    ensures length { length best.new.rows ≤ length best.old.rows }
+    ensures {
+        (candidate : ℕ → types.best-Candidate) (seen : List ℕ)
+        → specs.AreNumbered candidate
+        → specs.IsBestOf order.now candidate count seen best.old
+        → specs.IsBestOf order.now candidate count seen best.new × specs.IsSettled order.now candidate count seen best.new
+    }
 {
     best.rows.sort_by(|a, b| compare_row(order, &a.keys, a.first, b));
     match count {
@@ -75,7 +99,15 @@ pub fn settle<'a>(order: &[OrderKey], best: &mut Best<'a>, count: Option<usize>)
 pub fn offer<'a>(
     order: &'a [OrderKey], best: &mut Best<'a>, count: Option<usize>, keys: &mut Vec<Value<'a>>, first: usize,
     row: Row<'a, '_>, values: &Vec<Value<'a>>,
-) {
+)
+    ensures {
+        (candidate : ℕ → types.best-Candidate) (seen : List ℕ)
+        → specs.AreNumbered candidate
+        → candidate first ≡ record { keys = specs.values_of order.now row; first = first; values = values.now }
+        → specs.IsBestOf order.now candidate count seen best.old
+        → specs.IsBestOf order.now candidate count (seen ++ [ first ]) best.new
+    }
+{
     set_keys(keys, order, row);
     if is_late(order, best, count, keys, first) {
         return;
@@ -88,7 +120,15 @@ pub fn offer<'a>(
 }
 
 /// The best of both.
-pub fn join_best<'a>(order: &[OrderKey], mut best: Best<'a>, mut others: Best<'a>, count: Option<usize>) -> Best<'a> {
+pub fn join_best<'a>(order: &[OrderKey], mut best: Best<'a>, mut others: Best<'a>, count: Option<usize>) -> Best<'a>
+    ensures {
+        (candidate : ℕ → types.best-Candidate) (seen more : List ℕ)
+        → specs.AreNumbered candidate
+        → specs.IsBestOf order.now candidate count seen best
+        → specs.IsBestOf order.now candidate count more others
+        → specs.IsBestOf order.now candidate count (seen ++ more) result
+    }
+{
     if others.rows.is_empty() {
         return best;
     }

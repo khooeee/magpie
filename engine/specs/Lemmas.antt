@@ -18,4 +18,6 @@ pub mod Reaching
 pub mod Columns
 pub mod Inserting
 pub mod Sorting
+pub mod Ranking
 pub mod Best
+pub mod Settling

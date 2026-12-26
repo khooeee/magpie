@@ -1,87 +1,150 @@
--- What sorting the candidates does.
+-- Each step on the best rows so far keeps the first ones.
 
-from Prim.Native.Nat use ℕ, ◌<◌
-from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool, nat_total, then_total, total_on
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_ordering, nat_total, then_total, total_on
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_front, at_take, same_elements
 from Rattle.core.specs.Sequences.Slice use HasAt
 from Rattle.core.specs.Sequences.Sort use Sorts
-from Rattle.core.specs.Sequences.Sorting use Reorders, Rises
-from Rattle.core.specs.Traits.Cmp use Equal, Greater, IsAtMost, IsSorted, IsTotalOrder, Less, Ordering
-from Rattle.engine.specs.Best use DistinctFirsts, best_of, by_candidate, insert_all, sorted_by
-from Rattle.engine.specs.Lemmas.Inserting use before_more, first_of_first, is_sorted, put_in, sorts, stays_sorted
+from Rattle.core.specs.Sequences.Sorting use Each, Rises
+from Rattle.core.specs.Traits.Cmp use Equal, IsAtMost, IsSorted, IsTotalOrder, Ordering, nat_cmp
+from Rattle.engine.specs.Best use
+    AreNumbered, IsBestOf, IsCut, IsSettled, SameFirst, by_candidate, by_row, first_of, in_order
+from Rattle.engine.specs.Lemmas.Indexing use from_map
+from Rattle.engine.specs.Lemmas.Lists use at_map, map_append
+from Rattle.engine.specs.Lemmas.Ranking use
+    behind_first, in_order_already, rises, same_behind, same_joined, same_permuted, swapped
 from Rattle.engine.specs.Lemmas.Sorting use by_values_total
 from Rattle.engine.specs.Sorting use insert, is_less
-from Rattle.engine.types use best-Candidate as Candidate, plan-OrderKey as OrderKey
-from native.List use length, take
-from std.Bool use Bool, false, true
-from std.List use List, Perm, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from Rattle.engine.types use best-Best as Best, best-Candidate as Candidate, plan-OrderKey as OrderKey
+from native.Decide use ℕ_discrete
+from native.List use length, length-append, take
+from std.Bool use false, true
+from std.HLevel use hedberg
+from std.List use List, Perm, [], append-nil, map, ◌++◌, ◌∷◌
 use std.List.Perm as perms
-from std.Logic use ◌≢◌
+use std.List as lists
 from std.Option use Option, none, some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
--- Candidates are ordered by their keys, and then by the row they came from.
 pub candidate_total : (order : List OrderKey) → IsTotalOrder (by_candidate order)
 candidate_total order =
     then_total (total_on (λ candidate. candidate.keys) (by_values_total order))
       (total_on (λ candidate. candidate.first) nat_total)
 
-mod _ (order : List OrderKey) where
-  abbrev cmp : Candidate → Candidate → Ordering
-  cmp = by_candidate order
+mod _ (order : List OrderKey) (candidate : ℕ → Candidate) (numbered : AreNumbered candidate) where
+  abbrev cmp : ℕ → ℕ → Ordering
+  cmp = by_row order candidate
 
-  laws : IsTotalOrder cmp
-  laws = candidate_total order
+  pub row_total : IsTotalOrder cmp
+  row_total = total_on candidate (candidate_total order)
 
-  -- Putting a candidate in a sorted list keeps it a permutation.
-  insert_perm : (x : Candidate) (list : List Candidate) → Perm (x ∷ list) (insert cmp x list)
-  insert_perm x [] = perms.refl [ x ]
-  insert_perm x (y ∷ rest) =
-      by_bool (is_less (cmp x y))
-        (λ e. subst (Perm (x ∷ y ∷ rest)) (sym (ap (λ test. std.Bool.cond test (x ∷ y ∷ rest) (y ∷ insert cmp x rest)) e)) (perms.refl (x ∷ y ∷ rest)))
-        (λ e. subst (Perm (x ∷ y ∷ rest)) (sym (ap (λ test. std.Bool.cond test (x ∷ y ∷ rest) (y ∷ insert cmp x rest)) e))
-          (perms.trans (perms.swap y x rest) (perms.cons y (insert_perm x rest))))
+  same_number : (x y : ℕ) → nat_cmp x y ≡ Equal → x ≡ y
+  same_number x y e = grind e
 
-  insert_all_perm : (sorted candidates : List Candidate)
-      → Rises cmp sorted
-      → Perm (sorted ++ candidates) (insert_all order sorted candidates)
-  insert_all_perm sorted [] _ = subst (λ it. Perm it sorted) (sym (append-nil sorted)) (perms.refl sorted)
-  insert_all_perm sorted (candidate ∷ rest) rises =
-      let put : Perm (sorted ++ [ candidate ]) (insert cmp candidate sorted) =
-        (sorts laws (sorted ++ [ candidate ]) (insert cmp candidate sorted)
-          (put_in laws candidate sorted rises) (stays_sorted laws candidate sorted rises)).0 in
-      perms.trans
-        (subst (λ it. Perm it (insert cmp candidate sorted ++ rest)) (append_assoc sorted [ candidate ] rest)
-          (perms.append_right rest put))
-        (insert_all_perm (insert cmp candidate sorted) rest (stays_sorted laws candidate sorted rises))
+  pub same_row : (x y : ℕ) → cmp x y ≡ Equal → x ≡ y
+  same_row x y e =
+      sym (numbered x) ∙ same_number (candidate x).first (candidate y).first (grind e) ∙ numbered y
 
-  pub sorted_perm : (candidates : List Candidate) → Perm candidates (sorted_by order candidates)
-  sorted_perm candidates = insert_all_perm [] candidates tt
+  numbers_set : IsSet (List ℕ)
+  numbers_set = lists.is_set (hedberg ℕ_discrete)
 
-  insert_all_rises : (sorted candidates : List Candidate)
-      → Rises cmp sorted
-      → Rises cmp (insert_all order sorted candidates)
-  insert_all_rises sorted [] rises = rises
-  insert_all_rises sorted (candidate ∷ rest) rises =
-      insert_all_rises (insert cmp candidate sorted) rest (stays_sorted laws candidate sorted rises)
+  -- ---- More rows
 
-  pub sorted_rises : (candidates : List Candidate) → Rises cmp (sorted_by order candidates)
-  sorted_rises candidates = insert_all_rises [] candidates tt
+  cut_more : (count : Option ℕ) (kept more seen others : List ℕ)
+      → IsCut cmp count kept seen
+      → IsCut cmp count (kept ++ more) (seen ++ others)
+  cut_more count kept more seen others (most, is_most, enough, late) =
+      (most, is_most, grind (enough, length-append kept more),
+        λ last number some_asked at behind.
+          same_joined row_total same_row numbers_set count (number ∷ seen) others seen others
+            (late last number some_asked (sym (at_front kept more (most - 1) (grind (enough, some_asked))) ∙ at) behind) refl)
 
-  insert_all_reorders : (source sorted candidates : List Candidate)
-      → Reorders cmp source sorted
-      → Rises cmp sorted
-      → Reorders cmp (source ++ candidates) (insert_all order sorted candidates)
-  insert_all_reorders source sorted [] reorders _ = subst (λ it. Reorders cmp it sorted) (sym (append-nil source)) reorders
-  insert_all_reorders source sorted (candidate ∷ rest) reorders rises =
-      let put : Reorders cmp ((source ++ [ candidate ]) ++ rest) (insert_all order (insert cmp candidate sorted) rest) =
-        insert_all_reorders (source ++ [ candidate ]) (insert cmp candidate sorted) rest
-          (Reorders.in_turn (source ++ [ candidate ]) (sorted ++ [ candidate ]) (insert cmp candidate sorted)
-            (before_more laws source sorted [ candidate ] reorders) (put_in laws candidate sorted rises))
-          (stays_sorted laws candidate sorted rises) in
-      subst (λ it. Reorders cmp it (insert_all order (insert cmp candidate sorted) rest)) (append_assoc source [ candidate ] rest) put
+  cut_before : (count : Option ℕ) (kept seen before : List ℕ)
+      → IsCut cmp count kept seen
+      → IsCut cmp count kept (before ++ seen)
+  cut_before count kept seen before (most, is_most, enough, late) =
+      (most, is_most, enough,
+        λ last number some_asked at behind.
+          same_permuted row_total same_row numbers_set count (number ∷ (before ++ seen)) (before ++ number ∷ seen)
+              (perms.symm (lists.perm_middle before seen))
+          ∙ same_behind row_total same_row count before (number ∷ seen) seen (late last number some_asked at behind))
 
-  pub sorted_sorts : (candidates : List Candidate)
-      → Sorts cmp (record { old = candidates; new = sorted_by order candidates })
-  sorted_sorts candidates =
-      (sorts laws candidates (sorted_by order candidates)
-        (insert_all_reorders [] [] candidates (Reorders.stays []) tt) (sorted_rises candidates)).1
+  mod _ (count : Option ℕ) where
+    pub nothing_yet : (best : Best) → best.rows ≡ [] → best.is_cut ≡ false → IsBestOf order candidate count [] best
+    nothing_yet best is_empty not_cut = ([], is_empty, refl, λ e. absurd (grind (e, not_cut)))
+
+    pub pushed : (seen : List ℕ) (old new : Best) (number : ℕ)
+        → new.rows ≡ old.rows ++ [ candidate number ]
+        → new.is_cut ≡ old.is_cut
+        → IsBestOf order candidate count seen old
+        → IsBestOf order candidate count (seen ++ [ number ]) new
+    pushed seen old new number more still (kept, rows, first, cut) =
+        (kept ++ [ number ], more ∙ ap (◌++ [ candidate number ]) rows ∙ sym (map_append candidate kept [ number ]),
+          same_joined row_total same_row numbers_set count kept [ number ] seen [ number ] first refl,
+          λ e. cut_more count kept [ number ] seen [ number ] (cut (sym still ∙ e)))
+
+    pub passed_over : (seen : List ℕ) (best : Best) (number : ℕ)
+        → SameFirst cmp count (number ∷ seen) seen
+        → IsBestOf order candidate count seen best
+        → IsBestOf order candidate count (seen ++ [ number ]) best
+    passed_over seen best number late (kept, rows, first, cut) =
+        (kept, rows,
+          first ∙ sym late ∙ same_permuted row_total same_row numbers_set count (number ∷ seen) (seen ++ [ number ]) (swapped [ number ] seen),
+          λ e. subst (λ kept. IsCut cmp count kept (seen ++ [ number ])) (append-nil kept)
+            (cut_more count kept [] seen [ number ] (cut e)))
+
+    pub joined : (seen others : List ℕ) (one other both : Best)
+        → both.rows ≡ one.rows ++ other.rows
+        → both.is_cut ≡ false
+        → IsBestOf order candidate count seen one
+        → IsBestOf order candidate count others other
+        → IsBestOf order candidate count (seen ++ others) both
+    joined seen others one other both rows not_cut (kept, is_kept, first, _) (more, is_more, first_more, _) =
+        (kept ++ more, rows ∙ grind (is_kept, is_more) ∙ sym (map_append candidate kept more),
+          same_joined row_total same_row numbers_set count kept more seen others first first_more,
+          λ e. absurd (grind (e, not_cut)))
+
+    none_kept : (kept : List ℕ) → [] ≡ map candidate kept → kept ≡ []
+    none_kept [] _ = refl
+    none_kept (_ ∷ _) e = absurd (grind e)
+
+    pub one_alone : (seen others : List ℕ) (one other : Best)
+        → other.rows ≡ []
+        → IsBestOf order candidate count seen one
+        → IsBestOf order candidate count others other
+        → IsBestOf order candidate count (seen ++ others) one
+    one_alone seen others one other is_empty (kept, rows, first, cut) (more, is_more, first_more, _) =
+        let nothing : more ≡ [] = none_kept more (sym is_empty ∙ is_more) in
+        (kept, rows,
+          subst (λ kept. SameFirst cmp count kept (seen ++ others)) (append-nil kept)
+            (same_joined row_total same_row numbers_set count kept [] seen others first
+              (subst (λ more. SameFirst cmp count more others) nothing first_more)),
+          λ e. subst (λ kept. IsCut cmp count kept (seen ++ others)) (append-nil kept)
+            (cut_more count kept [] seen others (cut e)))
+
+    pub other_alone : (seen others : List ℕ) (one other : Best)
+        → one.rows ≡ []
+        → IsBestOf order candidate count seen one
+        → IsBestOf order candidate count others other
+        → IsBestOf order candidate count (seen ++ others) other
+    other_alone seen others one other is_empty (kept, is_kept, first, _) (more, rows, first_more, cut) =
+        let nothing : kept ≡ [] = none_kept kept (sym is_empty ∙ is_kept) in
+        (more, rows,
+          same_joined row_total same_row numbers_set count [] more seen others
+            (subst (λ kept. SameFirst cmp count kept seen) nothing first) first_more,
+          λ e. cut_before count more others seen (cut e))
+
+    -- What doesn't go before the last row that is needed isn't needed.
+    pub too_late : (seen : List ℕ) (best : Best) (most number : ℕ) (last : Candidate)
+        → count ≡ some most
+        → 0 < most
+        → best.is_cut ≡ true
+        → HasAt best.rows (most - 1) last
+        → is_less (by_candidate order (candidate number) last) ≡ false
+        → IsBestOf order candidate count seen best
+        → SameFirst cmp count (number ∷ seen) seen
+    too_late seen best most number last is_most some_asked is_cut at behind (kept, rows, first, cut) =
+        let (asked, is_asked, _, late) = cut is_cut in
+        let same : asked ≡ most = grind (is_asked, is_most) in
+        let (there, here, is) = from_map candidate kept (most - 1) last (sym (ap (λ rows. native.List.get_elem? rows (most - 1)) rows) ∙ at) in
+        late there number (grind (same, some_asked)) (grind (here, same)) (grind (behind, is))

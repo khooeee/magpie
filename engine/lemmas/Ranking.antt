@@ -1,0 +1,96 @@
+-- Items in order, where no two of them tie: it doesn't matter in which order they came, and only the first ones matter
+-- to the first ones.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool, by_ordering
+from Rattle.core.specs.Sequences.Slice use HasAt
+from Rattle.core.specs.Sequences.Sorting use Each, Rises
+from Rattle.core.specs.Traits.Cmp use Equal, Greater, IsAtMost, IsSorted, IsTotalOrder, Less, Ordering
+from Rattle.engine.specs.Best use IsCut, SameFirst, first_of, in_order
+from Rattle.engine.specs.Lemmas.Inserting use first_of_first, one_at, stays_sorted, through
+from Rattle.engine.specs.Sorting use insert, is_less
+from native.List use get_elem?, length, take
+from std.Bool use false, true
+from std.List use List, Perm, [], append-nil, perm_middle, ◌++◌, ◌∷◌
+use std.List.Perm as perms
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub swapped : {A : Type 0} (front back : List A) → Perm (front ++ back) (back ++ front)
+swapped [] back = subst (Perm back) (sym (append-nil back)) (perms.refl back)
+swapped (x ∷ front) back =
+    perms.trans (perms.cons x (swapped front back)) (perms.symm (perm_middle back front))
+
+mod _ {A : Type 0} {cmp : A → A → Ordering} (laws : IsTotalOrder cmp) (same : (x y : A) → cmp x y ≡ Equal → x ≡ y) where
+  -- ---- It doesn't matter in which order they came
+
+  pub either_first : (x y : A) (list : List A) → insert cmp x (insert cmp y list) ≡ insert cmp y (insert cmp x list)
+  either_first x y [] =
+      by_ordering (cmp x y) (λ e. grind (e, laws.antisymm x y)) (λ e. grind (same x y e)) λ e. grind (e, laws.antisymm x y)
+  either_first x y (z ∷ rest) =
+      by_ordering (cmp x y)
+        (λ e. grind (e, laws.antisymm x y, laws.antisymm y z, laws.antisymm x z, laws.trans x y z, laws.congr y z x, either_first x y rest))
+        (λ e. grind (same x y e))
+        λ e. grind (e, laws.antisymm x y, laws.antisymm y z, laws.antisymm x z, laws.trans y x z, laws.congr x z y, either_first x y rest)
+
+  stays_first : (x : A) (list : List A) → Each (IsAtMost cmp x) list → insert cmp x list ≡ x ∷ list
+  stays_first _ [] _ = refl
+  stays_first x (y ∷ rest) it =
+      by_ordering (cmp x y) (λ e. grind e) (λ e. grind (e, same x y e, stays_first x rest it.1)) λ e. absurd (it.0 e)
+
+  pub in_order_already : (list : List A) → Rises cmp list → in_order cmp list ≡ list
+  in_order_already [] _ = refl
+  in_order_already (x ∷ rest) it = ap (insert cmp x) (in_order_already rest it.1) ∙ stays_first x rest it.0
+
+  pub rises : (list : List A) → Rises cmp (in_order cmp list)
+  rises [] = tt
+  rises (x ∷ rest) = stays_sorted laws x (in_order cmp rest) (rises rest)
+
+  -- ---- Only the first ones matter
+
+  pub same_with : (count : Option ℕ) (x : A) (one other : List A)
+      → SameFirst cmp count one other
+      → SameFirst cmp count (x ∷ one) (x ∷ other)
+  same_with none x one other e = ap (insert cmp x) e
+  same_with (some count) x one other e =
+      sym (first_of_first laws count x (in_order cmp one))
+      ∙ ap (λ list. take count (insert cmp x list)) e
+      ∙ first_of_first laws count x (in_order cmp other)
+
+  pub same_behind : (count : Option ℕ) (front one other : List A)
+      → SameFirst cmp count one other
+      → SameFirst cmp count (front ++ one) (front ++ other)
+  same_behind _ [] _ _ e = e
+  same_behind count (x ∷ front) one other e =
+      same_with count x (front ++ one) (front ++ other) (same_behind count front one other e)
+
+  -- What goes behind some item goes behind the ones up to it.
+  pub behind_first : (list : List A) (place : ℕ) (last late : A)
+      → Rises cmp list
+      → HasAt list place last
+      → is_less (cmp late last) ≡ false
+      → take (suc place) (insert cmp late list) ≡ take (suc place) list
+  behind_first [] _ _ _ _ at _ = absurd (grind at)
+  behind_first (y ∷ rest) zero last late it at e = grind (at, e)
+  behind_first (y ∷ rest) (suc place) last late it at e =
+      let before : IsAtMost cmp y last = one_at laws (IsAtMost cmp y) rest place last it.0 at in
+      let behind : is_less (cmp late y) ≡ false =
+        grind (e, before, laws.antisymm late y, laws.antisymm late last, laws.antisymm y last, laws.trans late y last, laws.congr y last late) in
+      grind (behind, behind_first rest place last late it.1 at e)
+
+  mod _ (is_set : IsSet (List A)) where
+    pub any_order : (one other : List A) → Perm one other → in_order cmp one ≡ in_order cmp other
+    any_order one other it = perms.foldr-eq is_set (insert cmp) either_first it []
+
+    pub same_permuted : (count : Option ℕ) (one other : List A) → Perm one other → SameFirst cmp count one other
+    same_permuted count one other it = ap (first_of count) (any_order one other it)
+
+    pub same_joined : (count : Option ℕ) (one one_more other other_more : List A)
+        → SameFirst cmp count one other
+        → SameFirst cmp count one_more other_more
+        → SameFirst cmp count (one ++ one_more) (other ++ other_more)
+    same_joined count one one_more other other_more e more =
+        same_permuted count (one ++ one_more) (one_more ++ one) (swapped one one_more)
+        ∙ same_behind count one_more one other e
+        ∙ same_permuted count (one_more ++ other) (other ++ one_more) (swapped one_more other)
+        ∙ same_behind count other one_more other_more more
