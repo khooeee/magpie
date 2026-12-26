@@ -2,18 +2,16 @@
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌-◌, ◌<◌
 from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
-from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_take
-from Rattle.core.specs.Sequences.Search use SplitsAt
 from Rattle.core.specs.Sequences.Slice use HasAt
 from Rattle.core.specs.Sequences.Sort use IsStable, Sorts
 from Rattle.core.specs.Sequences.Sorting use Each, Reorders, Rises, behind, in_turn, passes, stays
 from Rattle.core.specs.Traits.Cmp use Equal, IsAtMost, IsSorted, IsTotalOrder, Less, Ordering
 from Rattle.engine.specs.Sorting use insert, is_less
-from native.List use drop, length, take
-from std.Bool use false, not, true
-from std.List use List, Perm, [], ◌++◌, ◌∷◌
+from native.List use take
+from std.Bool use false, true
+from std.List use List, Perm, [], ◌∷◌
 use std.List.Perm as perms
-from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from std.Path use ap, refl, subst, sym, ◌≡◌
 
 mod _ {A : Type 0} {cmp : A → A → Ordering} (laws : IsTotalOrder cmp) where
   less : (x y : A) → is_less (cmp x y) ≡ true → cmp x y ≡ Less
@@ -64,46 +62,7 @@ mod _ {A : Type 0} {cmp : A → A → Ordering} (laws : IsTotalOrder cmp) where
   is_sorted (x ∷ rest) it (suc i) zero _ _ less _ _ = absurd (grind less)
   is_sorted (x ∷ rest) it (suc i) (suc j) a b less at_a at_b = is_sorted rest it.1 i j a b (grind less) at_a at_b
 
-  pub first_sorted : (count : ℕ) (list : List A) → IsSorted cmp list → IsSorted cmp (take count list)
-  first_sorted count list it i j a b less at_a at_b = it i j a b less (within i a at_a) (within j b at_b)
-    where
-      within : (i : ℕ) (x : A) → HasAt (take count list) i x → HasAt list i x
-      within i x at =
-          let bound = at_bound (take count list) i at in
-          sym (at_take list count i (grind (bound, native.List.length-take count list))) ∙ at
-
   -- ---- Reordered
-
-  to_front : (x : A) (list : List A)
-      → Each (λ y. cmp x y ≡ Less) list
-      → Reorders cmp (list ++ [ x ]) (x ∷ list)
-  to_front x [] _ = stays [ x ]
-  to_front x (y ∷ rest) it =
-      in_turn _ (y ∷ x ∷ rest) _ (behind y (rest ++ [ x ]) (x ∷ rest) (to_front x rest it.1)) (passes y x rest it.0)
-
-  less_than_each : (x y : A) (list : List A) → cmp x y ≡ Less → Each (IsAtMost cmp y) list → Each (λ z. cmp x z ≡ Less) list
-  less_than_each _ _ [] _ _ = tt
-  less_than_each x y (z ∷ rest) p it =
-      (grind_qf (p, it.0, laws.antisymm x y, laws.antisymm y z, laws.antisymm x z, laws.trans x y z, laws.congr y z x),
-        less_than_each x y rest p it.1)
-
-  pub put_in : (x : A) (list : List A) → Rises cmp list → Reorders cmp (list ++ [ x ]) (insert cmp x list)
-  put_in x [] _ = stays [ x ]
-  put_in x (y ∷ rest) it =
-      by_bool (is_less (cmp x y))
-        (λ e. subst (Reorders cmp (y ∷ rest ++ [ x ]))
-          (sym (ap (λ test. std.Bool.cond test (x ∷ y ∷ rest) (y ∷ insert cmp x rest)) e))
-          (to_front x (y ∷ rest) (less x y e, less_than_each x y rest (less x y e) it.0)))
-        λ e. subst (Reorders cmp (y ∷ rest ++ [ x ]))
-          (sym (ap (λ test. std.Bool.cond test (x ∷ y ∷ rest) (y ∷ insert cmp x rest)) e))
-          (behind y (rest ++ [ x ]) (insert cmp x rest) (put_in x rest it.1))
-
-  pub before_more : (old new more : List A) → Reorders cmp old new → Reorders cmp (old ++ more) (new ++ more)
-  before_more _ _ more (stays list) = stays (list ++ more)
-  before_more _ _ more (behind x old new it) = behind x (old ++ more) (new ++ more) (before_more old new more it)
-  before_more _ _ more (passes x y rest e) = passes x y (rest ++ more) e
-  before_more _ _ more (in_turn a b c p q) =
-      in_turn (a ++ more) (b ++ more) (c ++ more) (before_more a b more p) (before_more b c more q)
 
   permutes : (old new : List A) → Reorders cmp old new → Perm old new
   permutes _ _ (stays list) = perms.refl list
@@ -191,45 +150,3 @@ mod _ {A : Type 0} {cmp : A → A → Ordering} (laws : IsTotalOrder cmp) where
 
   -- ---- Finding the place
 
-  abbrev pub stays_before : A → A → std.Bool.Bool
-  stays_before x other = not (is_less (cmp x other))
-
-  -- What the last item stays before, every item does.
-  pub not_last : (x last : A) (list : List A)
-      → IsSorted cmp list
-      → HasAt list (length list - 1) last
-      → stays_before x last ≡ true
-      → (i : ℕ) (y : A) → HasAt list i y → stays_before x y ≡ true
-  not_last x last list it at_last holds i y at =
-      by_bool (native.Bool.ltb i (length list - 1))
-        (λ e.
-          grind
-            (holds, through y last x (it i (length list - 1) y last (grind e) at at_last) (at_most x last (grind holds)),
-              laws.antisymm y x))
-        λ e.
-          let within = at_bound list i at in
-          let same : i ≡ length list - 1 = grind (e, within) in
-          grind (holds, at, at_last, same)
-
-  pub is_partitioned : (x : A) (list : List A)
-      → IsSorted cmp list
-      → Rattle.core.specs.Sequences.Search.IsPartitioned (stays_before x) list
-  is_partitioned x list it i j a b less at_a at_b e =
-      grind (e, through a b x (it i j a b less at_a at_b) (at_most x b (grind e)), laws.antisymm a x)
-
-  pub placed : (x : A) (list : List A) (place : ℕ)
-      → SplitsAt (stays_before x) list place
-      → take place list ++ (x ∷ drop place list) ≡ insert cmp x list
-  placed x [] zero _ = refl
-  placed x [] (suc _) _ = refl
-  placed x (y ∷ rest) zero it = grind (it.1 0 y omega refl)
-  placed x (y ∷ rest) (suc place) it =
-      grind
-        (it.0 0 y omega refl,
-          placed x rest place ((λ i z less at. it.0 (suc i) z (grind less) at), λ i z more at. it.1 (suc i) z (grind more) at))
-
-  pub at_the_end : (x : A) (list : List A)
-      → ((i : ℕ) (y : A) → HasAt list i y → stays_before x y ≡ true)
-      → insert cmp x list ≡ list ++ [ x ]
-  at_the_end _ [] _ = refl
-  at_the_end x (y ∷ rest) each = grind (each 0 y refl, at_the_end x rest λ i. each (suc i))

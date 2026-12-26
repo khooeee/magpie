@@ -1,29 +1,26 @@
 -- Each step on the best rows so far keeps the first ones.
 
-from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
-from Rattle.core.specs.Lemmas.Traits.Cmp use by_ordering, nat_total, then_total, total_on
-from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_front, at_take, same_elements
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌
+from Rattle.core.specs.Lemmas.Traits.Cmp use nat_total, then_total, total_on
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_front
 from Rattle.core.specs.Sequences.Slice use HasAt
-from Rattle.core.specs.Sequences.Sort use Sorts
-from Rattle.core.specs.Sequences.Sorting use Each, Rises
-from Rattle.core.specs.Traits.Cmp use Equal, IsAtMost, IsSorted, IsTotalOrder, Ordering, nat_cmp
-from Rattle.engine.specs.Best use
-    AreNumbered, IsBestOf, IsCut, IsSettled, SameFirst, by_candidate, by_row, first_of, in_order
+from Rattle.core.specs.Sequences.Sorting use Each
+from Rattle.core.specs.Traits.Cmp use Equal, IsTotalOrder, Ordering, nat_cmp
+from Rattle.engine.specs.Best use AreNumbered, IsBestOf, IsCut, SameFirst, by_candidate, by_row
 from Rattle.engine.specs.Lemmas.Indexing use from_map
-from Rattle.engine.specs.Lemmas.Lists use at_map, map_append
-from Rattle.engine.specs.Lemmas.Ranking use
-    behind_first, in_order_already, rises, same_behind, same_joined, same_permuted, swapped
+from Rattle.engine.specs.Lemmas.Lists use map_append
+from Rattle.engine.specs.Lemmas.Ranking use same_behind, same_joined, same_permuted, swapped
 from Rattle.engine.specs.Lemmas.Sorting use by_values_total
-from Rattle.engine.specs.Sorting use insert, is_less
+from Rattle.engine.specs.Sorting use is_less
 from Rattle.engine.types use best-Best as Best, best-Candidate as Candidate, plan-OrderKey as OrderKey
 from native.Decide use ℕ_discrete
-from native.List use length, length-append, take
+from native.List use length-append
 from std.Bool use false, true
 from std.HLevel use hedberg
 from std.List use List, Perm, [], append-nil, map, ◌++◌, ◌∷◌
 use std.List.Perm as perms
 use std.List as lists
-from std.Option use Option, none, some
+from std.Option use Option, some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 pub candidate_total : (order : List OrderKey) → IsTotalOrder (by_candidate order)
@@ -31,11 +28,11 @@ candidate_total order =
     then_total (total_on (λ candidate. candidate.keys) (by_values_total order))
       (total_on (λ candidate. candidate.first) nat_total)
 
-pub same_order : {candidate : ℕ → Candidate} {count : Option ℕ} {best : Best} (seen : List ℕ) (one other : List OrderKey)
+pub by_same_order : {candidate : ℕ → Candidate} {count : Option ℕ} {best : Best} (seen : List ℕ) (one other : List OrderKey)
     → one ≡ other
     → IsBestOf one candidate count seen best
     → IsBestOf other candidate count seen best
-same_order {candidate} {count} {best} seen _ _ = subst λ order. IsBestOf order candidate count seen best
+by_same_order {candidate} {count} {best} seen _ _ = subst λ order. IsBestOf order candidate count seen best
 
 mod _ (order : List OrderKey) (candidate : ℕ → Candidate) (numbered : AreNumbered candidate) where
   abbrev cmp : ℕ → ℕ → Ordering

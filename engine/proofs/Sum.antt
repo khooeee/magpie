@@ -6,9 +6,9 @@ mod Sum ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ◌+◌, ◌≤◌
 from Rattle.engine.crate.needs use
     sum-add_rows-loop-row-preserved-goal, sum-add_rows-returns-in-Some-clause-state-goal,
-    sum-add_up-loop-row-preserved-goal, sum-add_up_column-returns-in-Int16-goal, sum-add_up_column-returns-in-Int32-goal,
-    sum-add_up_column-returns-in-Int64-goal, sum-total_of-returns-in-Some-2-clause-total-goal,
-    sum-total_of-returns-in-Some-clause-total-goal
+    sum-add_up-loop-row-preserved-goal, sum-add_up_column-returns-in-Int16-goal,
+    sum-add_up_column-returns-in-Int32-goal, sum-add_up_column-returns-in-Int64-goal,
+    sum-total_of-returns-in-Some-2-clause-total-goal, sum-total_of-returns-in-Some-clause-total-goal
 from Rattle.engine.specs.Expressions use eval
 from Rattle.engine.specs.Lemmas.Aggregates use known_join
 from Rattle.engine.specs.Lemmas.Columns use one_more_whole, shifted_there, values_there

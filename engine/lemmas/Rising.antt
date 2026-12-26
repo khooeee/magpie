@@ -11,10 +11,10 @@ from Rattle.engine.specs.Scanning use numbers, scanned, stored
 from Rattle.engine.types use column-Table as Table, plan-Query as Query, row-Row as Row
 from RattleOwnership.References use RefValue
 from native.List use get_elem?
-from std.Bool use Bool, not, true
+from std.Bool use Bool
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Option use none, some
-from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
 from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
 
 mod _ {A : Type 0} where

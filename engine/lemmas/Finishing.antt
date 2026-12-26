@@ -5,7 +5,7 @@ from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
 from Rattle.core.specs.Sequences.Sorting use Each
 from Rattle.engine.specs.Aggregates use aggregate_known, distinct, keep
 from Rattle.engine.specs.Answer use
-    aggregates, built, group_row, grouped, groups_by_key, groups_with, has_key, meets, same_key, to_order
+    aggregates, built, group_row, groups_by_key, groups_with, has_key, meets, same_key, to_order
 from Rattle.engine.specs.Best use candidate_of
 from Rattle.engine.specs.Expressions use eval, eval_all
 from Rattle.engine.specs.Grouping use AreGroupsOf, HaveTaken, firsts_of, rows_like, values_in

@@ -5,15 +5,14 @@ mod Group ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ℕ, ◌-◌, ◌≤◌
 from Rattle.engine.crate.needs use
-    group-absorb_all-returns-goal, group-add_all-returns-goal, group-add_one-returns-goal, group-add_one-returns-in-Count-goal,
-    group-add_row-returns-goal, group-new_states-returns-goal, group-value_in-returns-goal,
-    group-value_in-returns-in-Some-2-goal, group-value_in-returns-in-Some-goal
+    group-absorb_all-returns-goal, group-add_all-returns-goal, group-add_one-returns-goal,
+    group-add_one-returns-in-Count-goal, group-add_row-returns-goal, group-new_states-returns-goal,
+    group-value_in-returns-goal, group-value_in-returns-in-Some-2-goal, group-value_in-returns-in-Some-goal
 from Rattle.engine.specs.Expressions use eval, eval_all
 from Rattle.engine.specs.Lemmas.Aggregates use known_join
 from Rattle.engine.specs.Lemmas.Lists use at_map, behind_all, in_front
 from Rattle.engine.specs.Progress use known, result_of
-from Rattle.engine.types use aggregate-Accumulator as Accumulator, expr-Expr as Expr, row-Row as Row,
-    value-Value as Value
+from Rattle.engine.types use expr-Expr as Expr, row-Row as Row, value-Value as Value
 from native.List use get_elem?, get_elem?-eq-none, length, length-append, length-map
 from std.List use List, [], append-nil, map, ◌++◌, ◌∷◌
 from std.Path use ap, refl, ◌∙◌, ◌≡◌

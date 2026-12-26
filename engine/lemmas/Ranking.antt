@@ -1,16 +1,16 @@
 -- Items in order, where no two of them tie: it doesn't matter in which order they came, and only the first ones matter
 -- to the first ones.
 
-from Prim.Native.Nat use suc, zero, ℕ, ◌-◌, ◌<◌, ◌≤◌
-from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool, by_ordering
+from Prim.Native.Nat use suc, zero, ℕ, ◌-◌
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_ordering
 from Rattle.core.specs.Sequences.Slice use HasAt
 from Rattle.core.specs.Sequences.Sorting use Each, Rises
-from Rattle.core.specs.Traits.Cmp use Equal, Greater, IsAtMost, IsSorted, IsTotalOrder, Less, Ordering
-from Rattle.engine.specs.Best use IsCut, SameFirst, first_of, in_order
-from Rattle.engine.specs.Lemmas.Inserting use first_of_first, one_at, stays_sorted, through
+from Rattle.core.specs.Traits.Cmp use Equal, IsAtMost, IsTotalOrder, Ordering
+from Rattle.engine.specs.Best use SameFirst, first_of, in_order
+from Rattle.engine.specs.Lemmas.Inserting use first_of_first, one_at, stays_sorted
 from Rattle.engine.specs.Sorting use insert, is_less
-from native.List use get_elem?, length, take
-from std.Bool use false, true
+from native.List use take
+from std.Bool use false
 from std.List use List, Perm, [], append-nil, perm_middle, ◌++◌, ◌∷◌
 use std.List.Perm as perms
 from std.Option use Option, none, some

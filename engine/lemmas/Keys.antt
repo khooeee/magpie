@@ -4,9 +4,9 @@ from Prim.Native.Nat use ℕ
 use Rattle.core.specs.Traits.Hash as hash
 from Rattle.core.specs.Lemmas.Traits.Cmp use equal_on, list_equal, ties
 from Rattle.core.specs.Lemmas.Traits.Hash use both
-from Rattle.core.specs.Traits.Cmp use IsEquivalence, list_eq
+from Rattle.core.specs.Traits.Cmp use IsEquivalence
 from Rattle.engine.specs.Answer use same_key
-from Rattle.engine.specs.Keys use Likeness, alike_by, hash_by, key_at, likeness
+from Rattle.engine.specs.Keys use Likeness, key_at, likeness
 use Rattle.engine.specs.Lemmas.Order as order
 from Rattle.engine.specs.Values use hash_of, same
 from Rattle.engine.types use column-Table as Table, expr-Expr as Expr, value-Value as Value

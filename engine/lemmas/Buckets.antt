@@ -10,7 +10,7 @@ from Rattle.engine.specs.Splitting use HavePieces, pieces_at
 from Rattle.engine.types use column-Table as Table, pieces-Piece as Piece, plan-Agg as Agg
 from RattleOwnership.References use RefValue
 from native.List use get_elem?, length, set
-from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.List use List, [], append-nil, ◌++◌, ◌∷◌
 from std.Logic use ◌≢◌
 from std.Option use none, some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌

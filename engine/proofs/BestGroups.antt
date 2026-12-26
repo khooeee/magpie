@@ -15,7 +15,7 @@ from Rattle.engine.specs.Answer use built
 from Rattle.engine.specs.Best use IsBestOf, SameFirst, by_row, candidate_of
 from Rattle.engine.specs.Grouping use firsts_of, values_in
 from Rattle.engine.specs.Keys use TellApart, likeness
-from Rattle.engine.specs.Lemmas.Best use nothing_yet, passed_over, same_order, seen_otherwise
+from Rattle.engine.specs.Lemmas.Best use nothing_yet, passed_over, by_same_order, seen_otherwise
 use Rattle.engine.specs.Lemmas.Finishing as finishing
 from Rattle.engine.specs.Lemmas.Keys use is_likeness
 from Rattle.engine.specs.Lemmas.Lists use at_last, in_back, in_front, keep_none, keep_one, map_append
@@ -25,9 +25,9 @@ from Rattle.engine.specs.Scanning use scanned
 from Rattle.engine.specs.Sharing use ArePiecesOf, HoldBuckets, rows_in
 from Rattle.engine.specs.Splitting use AreBestIn, in_buckets, is_wanted, wanted_in
 from Rattle.engine.types use group-Group as Group
-from native.List use drop, length, length-append, take, take-append-drop
+from native.List use length, length-append, take-append-drop
 from std.Bool use Bool, false, true
-from std.List use List, [], append-nil, append_assoc, map, ◌++◌, ◌∷◌
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Logic use inl, inr
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
@@ -101,9 +101,9 @@ split-offer_groups-loop-group-preserved-2 facts =
                 subst (IsBestOf query.order candidate count (seen ++ keep wanted (firsts_of (done ++ [ group ])))) (sym way.best-is)
                   (subst (λ rows. IsBestOf query.order candidate count rows way.borrow-offer-then-meets.new)
                     (one_wanted seen wanted done group (sym test ∙ way.if-meets.is))
-                    (same_order (so_far ++ [ group.first ]) way.deref-then-meets.result.now query.order grind
+                    (by_same_order (so_far ++ [ group.first ]) way.deref-then-meets.result.now query.order grind
                       (way.offer.ensures.value candidate so_far numbered (grind (is, values))
-                        (same_order so_far query.order way.deref-then-meets.result.now grind before))))
+                        (by_same_order so_far query.order way.deref-then-meets.result.now grind before))))
             | inr way ↦
                 subst (IsBestOf query.order candidate count (seen ++ keep wanted (firsts_of (done ++ [ group ])))) (sym way.best-is)
                   (subst (λ rows. IsBestOf query.order candidate count rows facts.loop-group.best)
@@ -186,9 +186,9 @@ split-best_in-returns facts candidate rows start numbered are hold =
     subst (λ rows. IsBestOf order candidate count rows facts.join_best.result)
       (sym (buckets_join (wanted_in query candidate like rows) start (length first) (length second))
         ∙ ap (of start) (sym (length-append first second) ∙ ap length both))
-      (same_order (front ++ back) sorted_by order grind
+      (by_same_order (front ++ back) sorted_by order grind
         (facts.join_best.ensures.value candidate front back numbered
-          (same_order front order sorted_by grind one) (same_order back order sorted_by grind other)))
+          (by_same_order front order sorted_by grind one) (by_same_order back order sorted_by grind other)))
 
 -- ---- All of them
 

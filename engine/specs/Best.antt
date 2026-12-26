@@ -9,13 +9,13 @@ from Rattle.engine.specs.Answer use IsOrdered, built, limited, meets, to_order
 from Rattle.engine.specs.Scanning use scanned, stored
 from Rattle.engine.specs.Sorting use by_values, insert, is_less, values_of
 from Rattle.engine.types use
-    best-Best as Best, best-Candidate as Candidate, column-Table as Table, plan-OrderKey as OrderKey, plan-Query as Query,
-    row-Row as Row, value-Value as Value
+    best-Best as Best, best-Candidate as Candidate, column-Table as Table, plan-OrderKey as OrderKey,
+    plan-Query as Query, row-Row as Row, value-Value as Value
 from RattleGenerated.Prelude use ⊤
 from RattleOwnership.References use RefValue
 from native.List use drop, length, take
 from std.Bool use false, true
-from std.List use List, [], foldr, map, ◌∷◌, ◌++◌
+from std.List use List, [], foldr, map, ◌∷◌
 from std.Option use Option, none, some
 from std.Path use ◌≡◌
 

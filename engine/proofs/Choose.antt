@@ -10,7 +10,7 @@ from Rattle.engine.crate.needs use
 from Rattle.engine.specs.Aggregates use keep
 from Rattle.engine.specs.Answer use meets
 from Rattle.engine.specs.Best use IsBestOf, chosen, stored_candidate
-from Rattle.engine.specs.Lemmas.Best use nothing_yet, same_order
+from Rattle.engine.specs.Lemmas.Best use nothing_yet, by_same_order
 from Rattle.engine.specs.Lemmas.Lists use keep_append, keep_none, keep_one
 from Rattle.engine.specs.Lemmas.Scanning use scanned_join
 from Rattle.engine.types use row-Row as Row
@@ -40,10 +40,10 @@ choose-best_rows-loop-number-preserved facts =
             subst (IsBestOf query.order candidate facts.args.count (keep test (done ++ [ number ]))) (sym way.best-is)
               (subst (λ rows. IsBestOf query.order candidate facts.args.count rows way.borrow-offer.new)
                 (sym (keep_one test done number (grind (way.if-meets.is, facts.meets.ensures.value))))
-                (same_order (keep test done ++ [ number ]) way.deref.result.now query.order grind
+                (by_same_order (keep test done ++ [ number ]) way.deref.result.now query.order grind
                   (way.offer.ensures.value candidate (keep test done) (λ _. refl)
                     (grind facts.new-then-to-lt20000.ensures.value)
-                    (same_order (keep test done) query.order way.deref.result.now grind best))))
+                    (by_same_order (keep test done) query.order way.deref.result.now grind best))))
         | inr way ↦
             subst (IsBestOf query.order candidate facts.args.count (keep test (done ++ [ number ]))) (sym way.best-is)
               (subst (λ rows. IsBestOf query.order candidate facts.args.count rows facts.loop-number.best)
@@ -72,7 +72,7 @@ choose-best_rows-returns facts =
     let all : first ++ second ≡ chosen query table args.from args.to =
       sym (keep_append test _ _) ∙ ap (keep test) (scanned_join query.filter table args.from facts.middle.result args.to low high) in
     subst (λ rows. IsBestOf query.order (stored_candidate query.order table) args.count rows facts.join_best.result) all
-      (same_order (first ++ second) facts.deref-2.result.now query.order grind
+      (by_same_order (first ++ second) facts.deref-2.result.now query.order grind
         (facts.join_best.ensures.value (stored_candidate query.order table) first second (λ _. refl)
-          (same_order first query.order facts.deref-2.result.now grind facts.join-first.ensures.value.0.lower)
-          (same_order second query.order facts.deref-2.result.now grind facts.join-first.ensures.value.1.lower)))
+          (by_same_order first query.order facts.deref-2.result.now grind facts.join-first.ensures.value.0.lower)
+          (by_same_order second query.order facts.deref-2.result.now grind facts.join-first.ensures.value.1.lower)))

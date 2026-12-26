@@ -7,8 +7,7 @@ from Rattle.core.specs.Sequences.Slice use HasAt
 from Rattle.core.specs.Sequences.Sort use Sorts
 from Rattle.core.specs.Sequences.Sorting use Each, Rises
 from Rattle.core.specs.Traits.Cmp use IsAtMost, IsSorted, IsTotalOrder, Ordering
-from Rattle.engine.specs.Best use
-    AreNumbered, IsBestOf, IsCut, IsSettled, SameFirst, by_candidate, by_row, first_of, in_order
+from Rattle.engine.specs.Best use AreNumbered, IsBestOf, IsSettled, SameFirst, by_candidate, by_row, first_of, in_order
 from Rattle.engine.specs.Lemmas.Best use row_total, same_row
 from Rattle.engine.specs.Lemmas.Indexing use from_map
 from Rattle.engine.specs.Lemmas.Ranking use any_order, behind_first, in_order_already, rises, same_with
@@ -18,7 +17,7 @@ from native.Decide use ℕ_discrete
 from native.List use length, length-take, map-take, take, take-take
 from std.Bool use false, true
 from std.HLevel use hedberg
-from std.List use List, Perm, [], map, ◌++◌, ◌∷◌
+from std.List use List, Perm, [], map, ◌∷◌
 use std.List.Perm as perms
 use std.List as lists
 from std.Option use Option, none, some

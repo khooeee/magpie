@@ -4,10 +4,9 @@ from RattleGenerated.Prelude use ThisTarget
 mod Keys ⦃this_target : ThisTarget⦄ where
 
 from Rattle.engine.crate.needs use keys-deciding-loop-key-preserved-goal, keys-deciding-returns-goal
-from Rattle.engine.specs.Lemmas.Deciding use IsDecided, all_decided, key_decided, key_found
+from Rattle.engine.specs.Lemmas.Deciding use all_decided, key_decided, key_found
 from std.List use [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Logic use inl, inr
-from std.Path use ap, subst, sym, ◌∙◌
 
 pub keys-deciding-loop-key-preserved {𝓁} : keys-deciding-loop-key-preserved-goal {𝓁}
 keys-deciding-loop-key-preserved facts =

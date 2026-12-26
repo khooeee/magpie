@@ -1,7 +1,7 @@
 -- What the state of an aggregate says of the rows that it took in. Contracts between the engine's own functions use
 -- these words, and the definition of the answer doesn't.
 
-from Prim.Native.Nat use ℕ, ◌-◌
+from Prim.Native.Nat use ◌-◌
 from Rattle.engine.specs.Aggregates use best, distinct, greater, keep, lesser, total
 from Rattle.engine.specs.Expressions use eval
 from Rattle.engine.specs.Values use is_null, same

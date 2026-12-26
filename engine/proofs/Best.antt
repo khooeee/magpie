@@ -3,7 +3,7 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Best ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ℕ
+from Prim.Native.Nat use ◌+◌, ◌-◌, ℕ
 from Rattle.core.specs.Lemmas.Traits.Calls use each_call
 from Rattle.core.specs.Sequences.Sort use Sorts
 from Rattle.core.specs.Traits.Cmp use Less
@@ -15,13 +15,13 @@ from Rattle.engine.crate.needs use
 from Rattle.engine.specs.Best use IsBestOf, IsSettled, by_candidate, by_row, in_order
 from Rattle.engine.specs.Lemmas.Best use candidate_total, joined, one_alone, other_alone, passed_over, pushed, too_late
 from Rattle.engine.specs.Lemmas.Settling use length_in_order, settled_all, settled_cut, sorted_kept
-from Rattle.engine.types use best-Best as Best, best-Candidate as Candidate
-from native.List use length, length-map, take
+from Rattle.engine.types use best-Best as Best
+from native.List use length, length-map
 from std.Bool use false
-from std.List use List, Perm, [], map, ◌++◌, ◌∷◌
+from std.List use List, Perm, [], map, ◌++◌
 from std.Logic use inl, inr, ◌↔◌
-from std.Option use Option, none, some
-from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from std.Option use some
+from std.Path use refl, subst, sym, ◌∙◌, ◌≡◌
 
 pub best-is_late-returns {𝓁} : best-is_late-returns-goal {𝓁}
 best-is_late-returns facts is_true candidate seen numbered same_keys it =

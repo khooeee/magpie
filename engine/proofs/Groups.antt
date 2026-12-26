@@ -10,9 +10,9 @@ from Rattle.engine.crate.needs use
     groups-find-loop-left-init-goal, groups-find-loop-left-preserved-goal, groups-find-returns-goal,
     groups-find-returns-then-have_same_key-goal, groups-grow-loop-place-init-goal,
     groups-grow-loop-place-preserved-goal, groups-grow-returns-clause-linked-goal,
-    groups-link-returns-clause-linked-goal, groups-no_groups-returns-clause-linked-goal, groups-take_group-returns-goal,
-    groups-take_group-returns-in-None-goal, groups-take_group-returns-in-Some-goal, groups-take_row-returns-goal,
-    groups-take_row-returns-in-None-goal, groups-take_row-returns-in-Some-goal
+    groups-link-returns-clause-linked-goal, groups-no_groups-returns-clause-linked-goal,
+    groups-take_group-returns-goal, groups-take_group-returns-in-None-goal, groups-take_group-returns-in-Some-goal,
+    groups-take_row-returns-goal, groups-take_row-returns-in-None-goal, groups-take_row-returns-in-Some-goal
 from Rattle.engine.specs.Grouping use AreGathered, AreLinked, IsLeft, IsTakenIn, bare, firsts_of, links_of, slot_in
 from Rattle.engine.specs.Keys use likeness
 from Rattle.engine.specs.Lemmas.Feeding use part_kept

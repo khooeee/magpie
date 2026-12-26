@@ -2,18 +2,17 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
-from Rattle.core.specs.Sequences.Sorting use Reorders, Rises
 from Rattle.core.specs.Traits.Iterator.Counted use firsts
 use Rattle.engine.crate.given {𝓁} as given
 from Rattle.engine.specs use
-    AgreeOn, AreBestIn, AreGathered, AreGroupsOf, AreLinked, ArePiecesOf, AreStatesOf, HasTotal, HaveGroups, HavePieces, HaveRows, IsBestOf, IsIndexed,
-    IsLeft, IsSetOf, IsStateOf, TakeGroups, alike_by, at, bare, built, by_values, eval, eval_all, find, firsts_of, from_anywhere,
-    going_back, has_run, hash_of, hashed, holds_at, in_ranges, is_among, keep, key_at, known, likeness, links_of, matches,
-    meets, most, no_piece, numbers, passes_at, reach, reach_after, result_of, scanned, skip_character, stored,
-    stored_candidate, values_in, values_of
+    AgreeOn, AreBestIn, AreGathered, AreGroupsOf, AreLinked, ArePiecesOf, AreStatesOf, HasTotal, HaveGroups,
+    HavePieces, HaveRows, IsBestOf, IsIndexed, IsLeft, IsSetOf, IsStateOf, TakeGroups, alike_by, at, bare, built,
+    by_values, eval, eval_all, find, firsts_of, from_anywhere, going_back, has_run, hash_of, hashed, holds_at,
+    in_ranges, is_among, keep, key_at, known, likeness, links_of, matches, meets, most, no_piece, numbers, passes_at,
+    reach, reach_after, result_of, scanned, skip_character, stored, stored_candidate, values_in, values_of
 from Rattle.engine.types use
     aggregate-Accumulator as Accumulator, best-Candidate as Candidate, expr-Expr as Expr, group-Group as Group,
-    like-Tok as Tok, pieces-Piece as Piece, plan-Agg as Agg, plan-Grouping as Grouping, row-Row as Row, value-Value as Value
+    like-Tok as Tok, pieces-Piece as Piece, plan-Agg as Agg, row-Row as Row, value-Value as Value
 from Rattle.core.specs.Traits.Hash use each, folding, seed
 from Rattle.engine.specs.Lemmas.Deciding use IsDecided
 from Rattle.engine.specs.Lemmas.Keys use is_likeness
@@ -22,7 +21,7 @@ from RattleOwnership.References use RefValue
 from native.List use get_elem?, drop, length, take
 from std.Bool use ◌||◌
 from std.List use List, [], map, ◌++◌, ◌∷◌
-from std.Option use none, some
+from std.Option use some
 from std.Path use ◌≡◌
 
 abbrev pub like-skip_character : given.like-skip_character-given

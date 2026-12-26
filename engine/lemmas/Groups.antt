@@ -1,6 +1,6 @@
 -- Where a row's like is among the first rows of the groups.
 
-from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌<◌
 from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
 from Rattle.core.specs.Traits.Cmp use IsEquivalence
 from Rattle.engine.specs.Grouping use AreApart, place_of
@@ -8,11 +8,11 @@ from Rattle.engine.specs.Lemmas.Distinct use among_same
 from Rattle.engine.specs.Progress use among
 from Rattle.std.specs.Lemmas.Hashed use by_option
 from native.List use get_elem?, length
-from std.Bool use Bool, cond, false, true
-from std.List use List, [], ◌++◌, ◌∷◌
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌∷◌
 from std.Logic use inl, inr
 from std.Option use none, some
-from std.Path use refl, ◌∙◌, ◌≡◌
+from std.Path use refl, ◌≡◌
 
 mod _ (alike : ℕ → ℕ → Bool) where
   pub absent : (row : ℕ) (rows : List ℕ) → place_of alike row rows ≡ none → among alike row rows ≡ false

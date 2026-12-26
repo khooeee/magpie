@@ -1,9 +1,9 @@
 -- Rows that are put in order by their numbers, where they tie, are in the order that `ORDER BY` asks for.
 
-from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌
-from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool, by_ordering
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
 from Rattle.core.specs.Sequences.Sorting use Each, Reorders, Rises, behind, in_turn, passes, stays
-from Rattle.core.specs.Traits.Cmp use Equal, Greater, IsAtMost, IsTotalOrder, Less, Ordering, nat_cmp
+from Rattle.core.specs.Traits.Cmp use IsAtMost, IsTotalOrder, Less, Ordering
 from Rattle.engine.specs.Answer use IsOrdered, by_keys, limited
 from Rattle.engine.specs.Best use IsEnough, IsRising, by_row, candidate_of, first_of, in_order, page_of
 from Rattle.engine.specs.Lemmas.Best use row_total, same_row
@@ -11,10 +11,11 @@ from Rattle.engine.specs.Lemmas.Inserting use each_with, sorts
 from Rattle.engine.specs.Lemmas.Ranking use rises
 from Rattle.engine.specs.Lemmas.Settling use first_of_map
 from Rattle.engine.specs.Lemmas.Sorting use by_values_total, same_order
-from Rattle.engine.specs.Sorting use by_values, insert, is_less, values_of
-from Rattle.engine.types use best-Candidate as Candidate, plan-OrderKey as OrderKey, row-Row as Row, value-Value as Value
+from Rattle.engine.specs.Sorting use insert, is_less, values_of
+from Rattle.engine.types use
+    best-Candidate as Candidate, plan-OrderKey as OrderKey, row-Row as Row, value-Value as Value
 from native.List use drop, drop-take, map-drop, take
-from std.Bool use false, true
+from std.Bool use false
 from std.List use List, [], map, ◌∷◌
 from std.Option use Option, none, some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌

@@ -8,18 +8,17 @@ from Rattle.engine.specs.Expressions use eval, eval_all
 from Rattle.engine.specs.Keys use AgreeOn, Decide, alike_by
 from Rattle.engine.specs.Lemmas.Keys use key_laws
 use Rattle.engine.specs.Lemmas.Order as order
-from Rattle.engine.specs.Tables use cell, slot, start_of, text_at, text_between
+from Rattle.engine.specs.Tables use cell, slot
 from Rattle.engine.specs.Values use same
 from Rattle.engine.types use
     column-Column as Column, column-Table as Table, expr-Expr as Expr, row-Row as Row, value-Value as Value
 from Rattle.std.specs.Lemmas.Hashed use by_option
-from RattleGenerated.Prelude use ⊤
 from RattleOwnership.References use RefValue
 from native.List use get_elem?
 from std.Bool use Bool, false, true, ◌&&◌
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use inl, inr
-from std.Option use none, some
+from std.Option use some
 from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 
 -- ---- Values in a column

@@ -3,7 +3,7 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Split ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use ◌+◌, ◌≤◌, ℕ
+from Prim.Native.Nat use ◌+◌, ◌≤◌
 from Rattle.core.specs.Sequences.Slice use LendsAt
 from Rattle.engine.crate.needs use
     split-add_pieces-loop-pieces-init-goal, split-add_pieces-loop-pieces-preserved-goal, split-add_pieces-returns-goal,
@@ -11,8 +11,7 @@ from Rattle.engine.crate.needs use
     split-share_rows-returns-clause-pieces-goal, split-share_rows-returns-then-to-lt20000-clause-length-goal,
     split-share_rows-returns-then-to-lt20000-clause-pieces-goal
 from Rattle.engine.specs.Keys use likeness
-from Rattle.engine.specs.Lemmas.Buckets use
-    hold_more, no_more_buckets, no_pieces_yet, one_more_bucket, one_piece_alone
+from Rattle.engine.specs.Lemmas.Buckets use hold_more, no_more_buckets, no_pieces_yet, one_more_bucket, one_piece_alone
 from Rattle.engine.specs.Lemmas.Indexing use from_map
 from Rattle.engine.specs.Lemmas.Lists use map_append
 from Rattle.engine.specs.Lemmas.Scanning use scanned_join, stored_scanned_join

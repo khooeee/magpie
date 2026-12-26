@@ -9,14 +9,14 @@ from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_at, has_some
 from Rattle.engine.crate.needs use
     like-has_run-loop-i-preserved-goal, like-has_run-returns-goal, like-is_like-returns-then-not-has_run-goal,
     like-matches-returns-in-None-goal
-from Rattle.engine.specs.Like use from_anywhere, has_run, matches
+from Rattle.engine.specs.Like use has_run, matches
 from Rattle.engine.types use like-Tok as Tok
 from native.Bool use eqb
 from native.List use drop, get_elem?, length, length-drop
 from std.Bool use false, true, ◌&&◌, ◌||◌
 from std.List use List, [], ◌∷◌
 from std.Option use some
-from std.Path use ap, refl, ◌∙◌, ◌≡◌
+from std.Path use refl, ◌≡◌
 
 -- A final `%` lets anything follow.
 anything : (text : List ℕ) → matches [ Tok.Any ] text ≡ true

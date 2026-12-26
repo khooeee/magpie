@@ -15,7 +15,7 @@ from Rattle.engine.specs.Scanning use stored
 from Rattle.engine.types use
     column-Table as Table, group-Group as Group, groups-Groups as Groups, plan-Agg as Agg, row-Row as Row
 from RattleOwnership.References use RefValue
-from std.Bool use Bool, cond, false, true, ◌||◌
+from std.Bool use cond, false, true, ◌||◌
 from std.List use List, [], append-nil, append_assoc, map, ◌++◌, ◌∷◌
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 

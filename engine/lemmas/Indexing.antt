@@ -1,6 +1,6 @@
 -- The group of a row is found if it is there.
 
-from Prim.Native.Nat use suc, zero, ℕ, ◌<◌, ◌≤◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌≤◌
 from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
 from Rattle.engine.specs.Grouping use
@@ -11,11 +11,10 @@ from Rattle.engine.specs.Lemmas.Feeding use part_kept, same_firsts, same_hashes
 from Rattle.engine.specs.Lemmas.Groups use absent, nowhere, place_here
 from Rattle.engine.specs.Lemmas.Keys use IsLikeness
 from Rattle.engine.specs.Lemmas.Lists use at_map, map_append
-from Rattle.engine.types use
-    aggregate-Accumulator as Accumulator, group-Group as Group, groups-Groups as Groups
+from Rattle.engine.types use aggregate-Accumulator as Accumulator, group-Group as Group, groups-Groups as Groups
 from native.Bool use eqb, ltb
 from native.List use get_elem?, length, length-map, set
-from std.Bool use Bool, false, true
+from std.Bool use false, true
 from std.List use List, [], map, ◌++◌, ◌∷◌
 from std.Option use none, some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌

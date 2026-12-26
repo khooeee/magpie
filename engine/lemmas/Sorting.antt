@@ -1,20 +1,16 @@
--- Rows are sorted by what their keys come to, which are worked out once for each row.
+-- Comparing what the keys of two rows come to is comparing the rows.
 
-from Prim.Native.Nat use suc, zero, ℕ, ◌<◌
 from Rattle.core.specs.Lemmas.Traits.Cmp use all_tied, then_total, total_on
-from Rattle.core.specs.Sequences.Slice use HasAt
-from Rattle.core.specs.Sequences.Sort use Sorts
-from Rattle.core.specs.Traits.Cmp use Equal, Greater, IsSorted, IsTotalOrder, reversed
-from Rattle.engine.specs.Answer use IsOrdered, by_keys, directed
+from Rattle.core.specs.Traits.Cmp use IsTotalOrder, reversed
+from Rattle.engine.specs.Answer use by_keys, directed
 use Rattle.engine.specs.Lemmas.Order as order
-from Rattle.engine.specs.Sorting use after_first, by_pairs, by_values, first_or_null, values_of
+from Rattle.engine.specs.Sorting use after_first, by_values, first_or_null, values_of
 from Rattle.engine.specs.Values use compare
-from Rattle.engine.types use plan-OrderKey as OrderKey, row-Row as Row, value-Value as Value
+from Rattle.engine.types use plan-OrderKey as OrderKey, row-Row as Row
 from std.Bool use Bool, false, true
-from std.List use List, Perm, [], map, ◌∷◌
+from std.List use List, [], ◌∷◌
 use std.List.Perm as perms
-from std.Logic use ◌≢◌
-from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from std.Path use ap, refl, ◌≡◌
 
 directed_total : (descending : Bool) → IsTotalOrder λ a b. directed descending (compare a b)
 directed_total false = order.total
@@ -34,73 +30,3 @@ by_values_total (key ∷ rest) =
 pub same_order : (keys : List OrderKey) (a b : Row) → by_values keys (values_of keys a) (values_of keys b) ≡ by_keys keys a b
 same_order [] _ _ = refl
 same_order (key ∷ rest) a b = grind (same_order rest a b)
-
-abbrev pub rows_of : List (List Value × Row) → List Row
-rows_of = map λ pair. pair.1
-
-mod _ (keys : List OrderKey) where
-  -- A row beside what its keys come to.
-  abbrev pub keyed : Row → List Value × Row
-  keyed row = (values_of keys row, row)
-
-  pub pairs_total : IsTotalOrder (by_pairs keys)
-  pairs_total = total_on (λ pair. pair.0) (by_values_total keys)
-
-  pub back : (rows : List Row) → rows_of (map keyed rows) ≡ rows
-  back [] = refl
-  back (row ∷ rest) = ap (row ∷◌) (back rest)
-
-  row_at : (pairs : List (List Value × Row)) (i : ℕ) (row : Row)
-      → HasAt (rows_of pairs) i row
-      → (values : List Value) × HasAt pairs i (values, row)
-  row_at [] _ _ found = absurd (grind found)
-  row_at (pair ∷ rest) zero row found = (pair.0, grind found)
-  row_at (pair ∷ rest) (suc i) row found = row_at rest i row found
-
-  keyed_at : (rows : List Row) (i : ℕ) (pair : List Value × Row)
-      → HasAt (map keyed rows) i pair
-      → HasAt rows i pair.1 × (pair.0 ≡ values_of keys pair.1)
-  keyed_at [] _ _ found = absurd (grind found)
-  keyed_at (row ∷ rest) zero pair found = (grind found, grind found)
-  keyed_at (row ∷ rest) (suc i) pair found = keyed_at rest i pair found
-
-  pub ordered : (rows : List Row) (pairs : List (List Value × Row))
-      → Perm (map keyed rows) pairs
-      → Sorts (by_pairs keys) (record { old = map keyed rows; new = pairs })
-      → IsOrdered keys rows (rows_of pairs)
-  ordered rows pairs permutes sorts =
-      (subst (λ before. Perm before (rows_of pairs)) (back rows) (perms.map (λ pair. pair.1) permutes),
-        (sorted, (source, comes, stays)))
-    where
-      source : ℕ → ℕ
-      source = sorts.1.0
-
-      -- Each pair still holds what its row's keys come to.
-      found : (i : ℕ) (row : Row)
-          → HasAt (rows_of pairs) i row
-          → HasAt pairs i (values_of keys row, row) × HasAt rows (source i) row
-      found i row at =
-          let (values, here) = row_at pairs i row at in
-          let there = keyed_at rows (source i) (values, row) (sorts.1.1 i (values, row) here) in
-          (subst (λ it. HasAt pairs i (it, row)) there.1 here, there.0)
-
-      sorted : IsSorted (by_keys keys) (rows_of pairs)
-      sorted i j a b less at_a at_b =
-          subst (λ it. it ≢ Greater) (same_order keys a b)
-            (sorts.0 i j (keyed a) (keyed b) less (found i a at_a).0 (found j b at_b).0)
-
-      comes : (i : ℕ) (row : Row) → HasAt (rows_of pairs) i row → HasAt rows (source i) row
-      comes i row at = (found i row at).1
-
-      stays : (i j : ℕ) (a b : Row)
-          → i < j
-          → HasAt (rows_of pairs) i a
-          → HasAt (rows_of pairs) j b
-          → by_keys keys a b ≡ Equal
-          → source i < source j
-      stays i j a b less at_a at_b tie =
-          sorts.1.2 i j (keyed a) (keyed b) less (found i a at_a).0 (found j b at_b).0 (same_order keys a b ∙ tie)
-
--- With nothing to order by, the rows stay as they are.
-pub unordered : (rows : List Row) → IsOrdered [] rows rows
-unordered rows = (perms.refl rows, ((λ _ _ _ _ _ _ _ e. absurd (grind e)), ((λ i. i), (λ _ _ at. at), λ _ _ _ _ less _ _ _. less)))

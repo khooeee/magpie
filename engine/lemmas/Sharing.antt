@@ -3,22 +3,21 @@
 from Prim.Native.Nat use ℕ
 from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool, equals_itself, nat_total
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set_other, at_set_same, same_or_not
-from Rattle.core.specs.Traits.Cmp use is_eq, nat_cmp
-from Rattle.engine.specs.Aggregates use keep
+from Rattle.core.specs.Traits.Cmp use is_eq
 from Rattle.engine.specs.Grouping use AreGathered, AreGroupsOf, HaveTaken, firsts_of, hashes_of, rows_like
 from Rattle.engine.specs.Keys use Likeness
 from Rattle.engine.specs.Lemmas.Distinct use distinct_keep
 from Rattle.engine.specs.Lemmas.Keys use IsLikeness
 from Rattle.engine.specs.Lemmas.Lists use keep_append, keep_keep, keep_same, map_append
-from Rattle.engine.specs.Lemmas.Merging use same_taken
 from Rattle.engine.specs.Progress use AreStatesOf
 from Rattle.engine.specs.Scanning use stored
 from Rattle.engine.specs.Sharing use
     ArePiecesOf, IsPieceOf, HaveGroups, HaveRows, bucket_of, goes_in, groups_in, hashed, rows_in
-from Rattle.engine.types use column-Table as Table, group-Group as Group, groups-Groups as Groups, pieces-Piece as Piece, plan-Agg as Agg
+from Rattle.engine.types use
+    column-Table as Table, group-Group as Group, groups-Groups as Groups, pieces-Piece as Piece, plan-Agg as Agg
 from RattleOwnership.References use RefValue
 from native.List use get_elem?, length, length-set, set
-from std.Bool use Bool, false, true, ◌&&◌
+from std.Bool use false, true, ◌&&◌
 from std.List use List, [], append-nil, append_assoc, map, ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌≢◌
 from std.Option use none, some
