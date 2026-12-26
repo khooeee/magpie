@@ -5,23 +5,25 @@ mod Groups ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use suc, ℕ
 from Rattle.core.specs.Sequences.Slice use LendsAt
+use Rattle.core.specs.Traits.Clone as clones
 from Rattle.engine.crate.needs use
-    groups-add_group-returns-clause-linked-goal, groups-add_group-returns-clause-list-goal,
+    groups-add_group-returns-clause-keys-goal, groups-add_group-returns-clause-linked-goal, groups-add_group-returns-clause-list-goal,
     groups-find-loop-left-init-goal, groups-find-loop-left-preserved-goal, groups-find-returns-goal,
-    groups-find-returns-then-have_same_key-goal, groups-grow-loop-place-init-goal,
+    groups-find-returns-then-has_key-goal, groups-grow-loop-place-init-goal,
     groups-grow-loop-place-preserved-goal, groups-grow-returns-clause-linked-goal,
     groups-link-returns-clause-linked-goal, groups-no_groups-returns-clause-linked-goal,
     groups-take_group-returns-goal, groups-take_group-returns-in-None-goal, groups-take_group-returns-in-Some-goal,
     groups-take_row-returns-goal, groups-take_row-returns-in-None-goal, groups-take_row-returns-in-Some-goal
 from Rattle.engine.specs.Grouping use AreGathered, AreLinked, IsLeft, IsTakenIn, bare, firsts_of, links_of, slot_in
 from Rattle.engine.specs.Keys use likeness
-from Rattle.engine.specs.Lemmas.Feeding use part_kept
+from Rattle.engine.specs.Lemmas.Feeding use part_kept, same_firsts
 from Rattle.engine.specs.Lemmas.Gathering use group_absorbed, group_added, row_fed, row_new
 from Rattle.engine.specs.Lemmas.Groups use place_in
 from Rattle.engine.specs.Lemmas.Indexing use changed_at, found, from_head, from_next, none_left, other_hash, with_states
 from Rattle.engine.specs.Lemmas.Keys use is_likeness
 from Rattle.engine.specs.Lemmas.Linking use linked, none_linked, one_more_link, slot_fits
-from Rattle.engine.specs.Lemmas.Lists use map_append
+from Rattle.engine.specs.Lemmas.Lists use at_map, map_append
+from Rattle.engine.specs.Lemmas.Storing use no_more_keys, one_more_key
 from Rattle.engine.types use group-Group as Group
 from native.List use get_elem?, length, length-map, length-take, set, take, take_of_length-le
 from std.List use List, [], map, ◌++◌, ◌∷◌
@@ -35,7 +37,7 @@ groups-no_groups-returns-clause-linked facts = grind (none_linked facts.loop-slo
 -- ---- Finding a group
 
 pub groups-find-loop-left-init {𝓁} : groups-find-loop-left-init-goal {𝓁}
-groups-find-loop-left-init facts indexed is_hash =
+groups-find-loop-left-init facts indexed is_hash is_key =
     let groups = facts.args.groups.now in
     let hash = facts.args.hash in
     let is_like = is_likeness facts.args.keys.now facts.args.table in
@@ -44,39 +46,44 @@ groups-find-loop-left-init facts indexed is_hash =
       | inr way ↦ absurd (grind (slot_fits hash (length groups.heads) indexed.2.0))
     ]
 
-pub groups-find-returns-then-have_same_key {𝓁} : groups-find-returns-then-have_same_key-goal {𝓁}
-groups-find-returns-then-have_same_key facts indexed is_hash =
+pub groups-find-returns-then-has_key {𝓁} : groups-find-returns-then-has_key-goal {𝓁}
+groups-find-returns-then-has_key facts indexed is_hash is_key =
     let is_like = is_likeness facts.args.keys.now facts.args.table in
+    let groups = facts.args.groups.now in
+    let group = facts.in-Some-get.field-0.now in
+    let at : get_elem? groups.list facts.place.result ≡ some group = grind in
     grind
-      (found is_like facts.args.groups.now facts.args.hash facts.args.row indexed is_hash facts.place.result
-        facts.in-Some-get.field-0.now grind grind)
+      (found is_like groups facts.args.hash facts.args.row indexed is_hash facts.place.result group at
+        (grind (facts.has_key.ensures.value indexed.3 is_key (at_map (λ (it : Group). it.first) groups.list facts.place.result group at))))
 
 pub groups-find-loop-left-preserved {𝓁} : groups-find-loop-left-preserved-goal {𝓁}
-groups-find-loop-left-preserved facts indexed is_hash =
+groups-find-loop-left-preserved facts indexed is_hash is_key =
     let groups = facts.args.groups.now in
     let is_like = is_likeness facts.args.keys.now facts.args.table in
     let place = facts.place.result in
     let group = facts.in-Some-get.field-0.now in
     let before : IsLeft (likeness facts.args.keys.now facts.args.table) groups facts.args.hash facts.args.row (suc place) =
       subst (IsLeft (likeness facts.args.keys.now facts.args.table) groups facts.args.hash facts.args.row) grind
-        (facts.loop-left.invariant indexed is_hash) in
+        (facts.loop-left.invariant indexed is_hash is_key) in
     from_next is_like groups facts.args.hash facts.args.row indexed is_hash place group before grind
       (elim facts.not-then-hash-hash.branch [
         | inl way ↦
             other_hash is_like groups facts.args.hash facts.args.row indexed is_hash place group grind
               λ same. absurd (grind (way.if-hash-hash.is, same))
         | inr way ↦
-            is_like.laws.symm facts.args.row group.first ∙ grind (way.have_same_key.ensures.value, way.if-have_same_key.is)
+            is_like.laws.symm facts.args.row group.first ∙ 
+              grind (way.has_key.ensures.value indexed.3 is_key (at_map (λ (it : Group). it.first) groups.list place group grind),
+                way.if-has_key.is)
       ])
 
 pub groups-find-returns {𝓁} : groups-find-returns-goal {𝓁}
-groups-find-returns facts indexed is_hash =
+groups-find-returns facts indexed is_hash is_key =
     let is_like = is_likeness facts.args.keys.now facts.args.table in
     let nothing : facts.loop-left.left ≡ 0 = grind in
     grind
       (none_left is_like facts.args.groups.now facts.args.hash facts.args.row indexed is_hash
         (subst (IsLeft (likeness facts.args.keys.now facts.args.table) facts.args.groups.now facts.args.hash facts.args.row)
-          nothing (facts.loop-left.invariant indexed is_hash)))
+          nothing (facts.loop-left.invariant indexed is_hash is_key)))
 
 -- ---- Linking
 
@@ -158,10 +165,37 @@ groups-add_group-returns-clause-linked facts before =
     subst (AreLinked facts.args.groups.new.heads) (sym list)
       (grind (facts.link.ensures.linked (links_of room) (grind (count_links room)) ready))
 
+pub groups-add_group-returns-clause-keys {𝓁} : groups-add_group-returns-clause-keys-goal {𝓁}
+groups-add_group-returns-clause-keys facts like before is_key =
+    let old = facts.args.groups.old in
+    let new = facts.args.groups.new in
+    let group = facts.args.group in
+    let room = facts.if-len-len.groups-list in
+    let same_keys : facts.if-len-len.groups-keys ≡ old.keys =
+      elim facts.if-len-len.branch [ | inl way ↦ grind way.grow.ensures.keys | inr way ↦ grind ] in
+    let same_count : length room ≡ length old.list =
+      elim facts.if-len-len.branch [
+        | inl way ↦
+            let same : map bare room ≡ map bare old.list = grind way.grow.ensures.list in
+            sym (length-map room bare) ∙ ap length same ∙ length-map old.list bare
+        | inr way ↦ grind
+      ] in
+    let firsts : firsts_of new.list ≡ firsts_of old.list ++ [ group.first ] =
+      same_firsts new.list (old.list ++ [ group ]) (groups-add_group-returns-clause-list facts)
+      ∙ map_append (λ (it : Group). it.first) old.list [ group ] in
+    elim facts.after-if-not-is_empty.branch [
+      | inl way ↦
+          let copy = clones.all_equal clones.same _ _ way.clone.ensures.value in
+          one_more_key like old new group.first before firsts facts.args.key.now
+            (grind (way.if-len-len-then-not-is_empty.is, same_keys, same_count)) (grind (way.push.ensures.value, same_keys, copy))
+            (is_key λ is_none. absurd (grind (facts.is_empty.ensures.value, way.if-not-is_empty.is, is_none)))
+      | inr way ↦ no_more_keys like old new group.first before firsts (grind (way.groups-keys-is, same_keys))
+    ]
+
 -- ---- A row
 
 pub groups-take_row-returns-in-Some {𝓁} : groups-take_row-returns-in-Some-goal {𝓁}
-groups-take_row-returns-in-Some facts rows is_hash before =
+groups-take_row-returns-in-Some facts rows is_hash is_key before =
     let keys = facts.args.keys.now in
     let table = facts.args.table in
     let place = facts.in-Some.field-0 in
@@ -172,28 +206,29 @@ groups-take_row-returns-in-Some facts rows is_hash before =
     let new : facts.args.groups.new ≡ changed_at facts.args.groups.old place (with_states group.old states) = grind lent in
     subst (AreGathered (likeness keys table) facts.args.grouping.now.aggs table (rows ++ [ facts.args.row ])) (sym new)
       (row_fed (is_likeness keys table) facts.args.grouping.now.aggs table rows facts.args.row facts.args.groups.old place
-        group.old states before (grind (facts.find.ensures.value before.2 is_hash)) there
+        group.old states before (grind (facts.find.ensures.value before.2 is_hash (grind is_key))) there
         (λ taken its_states. grind (facts.add_row.ensures.value taken grind)))
 
 pub groups-take_row-returns-in-None {𝓁} : groups-take_row-returns-in-None-goal {𝓁}
-groups-take_row-returns-in-None facts rows is_hash before =
+groups-take_row-returns-in-None facts rows is_hash is_key before =
     let place = facts.in-Some.field-0 in
     absurd (grind (place_in (likeness facts.args.keys.now facts.args.table).alike facts.args.row
-      (firsts_of facts.args.groups.old.list) place (grind (facts.find.ensures.value before.2 is_hash)),
+      (firsts_of facts.args.groups.old.list) place (grind (facts.find.ensures.value before.2 is_hash (grind is_key))),
       length-map facts.args.groups.old.list (λ (it : Group). it.first)))
 
 pub groups-take_row-returns {𝓁} : groups-take_row-returns-goal {𝓁}
-groups-take_row-returns facts rows is_hash before =
+groups-take_row-returns facts rows is_hash is_key before =
     let keys = facts.args.keys.now in
     let table = facts.args.table in
     row_new (is_likeness keys table) facts.args.grouping.now.aggs table rows facts.args.row facts.args.groups.old
-      facts.args.groups.new _ before (grind (facts.find.ensures.value before.2 is_hash)) facts.add_group.ensures.list
+      facts.args.groups.new _ before (grind (facts.find.ensures.value before.2 is_hash (grind is_key))) facts.add_group.ensures.list
       refl is_hash (grind (facts.add_row-2.ensures.value [] grind)) (facts.add_group.ensures.linked before.2.2)
+      (facts.add_group.ensures.keys (likeness keys table) before.2.3 is_key)
 
 -- ---- A group of later rows
 
 pub groups-take_group-returns-in-Some {𝓁} : groups-take_group-returns-in-Some-goal {𝓁}
-groups-take_group-returns-in-Some facts indexed is_hash =
+groups-take_group-returns-in-Some facts is_key indexed is_hash =
     let keys = facts.args.keys.now in
     let table = facts.args.table in
     let place = facts.in-Some.field-0 in
@@ -204,20 +239,21 @@ groups-take_group-returns-in-Some facts indexed is_hash =
     let new : facts.args.groups.new ≡ changed_at facts.args.groups.old place (with_states earlier.old states) = grind lent in
     subst (IsTakenIn (likeness keys table) facts.args.groups.old facts.args.group) (sym new)
       (group_absorbed (is_likeness keys table) facts.args.groups.old facts.args.group indexed place earlier.old states
-        (grind (facts.find.ensures.value indexed is_hash)) there
+        (grind (facts.find.ensures.value indexed is_hash (grind is_key))) there
         (λ aggs rows more its_states later_states. grind (facts.absorb_all.ensures.value aggs rows more grind grind)))
 
 pub groups-take_group-returns-in-None {𝓁} : groups-take_group-returns-in-None-goal {𝓁}
-groups-take_group-returns-in-None facts indexed is_hash =
+groups-take_group-returns-in-None facts is_key indexed is_hash =
     let place = facts.in-Some.field-0 in
     absurd (grind (place_in (likeness facts.args.keys.now facts.args.table).alike facts.args.group.first
-      (firsts_of facts.args.groups.old.list) place (grind (facts.find.ensures.value indexed is_hash)),
+      (firsts_of facts.args.groups.old.list) place (grind (facts.find.ensures.value indexed is_hash (grind is_key))),
       length-map facts.args.groups.old.list (λ (it : Group). it.first)))
 
 pub groups-take_group-returns {𝓁} : groups-take_group-returns-goal {𝓁}
-groups-take_group-returns facts indexed is_hash =
+groups-take_group-returns facts is_key indexed is_hash =
     let keys = facts.args.keys.now in
     let table = facts.args.table in
     group_added (is_likeness keys table) facts.args.groups.old facts.args.group indexed facts.args.groups.new
-      (grind (facts.find.ensures.value indexed is_hash)) is_hash facts.add_group.ensures.list
+      (grind (facts.find.ensures.value indexed is_hash (grind is_key))) is_hash facts.add_group.ensures.list
       (facts.add_group.ensures.linked indexed.2)
+      (facts.add_group.ensures.keys (likeness keys table) indexed.3 is_key)

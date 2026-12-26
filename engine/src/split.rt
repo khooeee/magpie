@@ -63,7 +63,7 @@ fn add_pieces<'a>(buckets: &mut Vec<Vec<Piece<'a>>>, later: Vec<Vec<Piece<'a>>>)
 
 /// Each bucket's pieces, from the first rows to the last.
 fn share_rows<'a>(
-    query: &'a Query, grouping: &'a Grouping, keys: &[&Expr], table: &'a Table, from: usize, to: usize, parts: usize,
+    query: &'a Query, grouping: &'a Grouping, keys: &[&'a Expr], table: &'a Table, from: usize, to: usize, parts: usize,
 ) -> Vec<Vec<Piece<'a>>>
     requires { from ≤ to }
     ensures length { length result ≡ 256 }
@@ -120,7 +120,7 @@ fn offer_groups<'a>(
 
 /// The best of the groups in some buckets.
 fn best_in<'a>(
-    query: &'a Query, grouping: &'a Grouping, keys: &[&Expr], table: &'a Table, mut buckets: Vec<Vec<Piece<'a>>>,
+    query: &'a Query, grouping: &'a Grouping, keys: &[&'a Expr], table: &'a Table, mut buckets: Vec<Vec<Piece<'a>>>,
     count: Option<usize>, parts: usize,
 ) -> Best<'a>
     ensures { specs.AreBestIn query.now grouping.now (specs.likeness keys.now table) table count buckets result }

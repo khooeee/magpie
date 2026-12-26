@@ -70,7 +70,7 @@ fn spread_rows<'a>(pieces: &mut Vec<Piece<'a>>, keys: &[&Expr], table: &Table, r
 
 /// A piece for each bucket. If most rows of a trial have keys of their own, the rest aren't grouped yet, since each
 /// would only make a group that is then taken into another.
-pub fn share_out<'a>(grouping: &'a Grouping, keys: &[&Expr], table: &'a Table, rows: &[usize]) -> Vec<Piece<'a>>
+pub fn share_out<'a>(grouping: &'a Grouping, keys: &[&'a Expr], table: &'a Table, rows: &[usize]) -> Vec<Piece<'a>>
     ensures length { length result ≡ 256 }
     ensures pieces {
         let like = specs.likeness keys.now table in
@@ -88,7 +88,7 @@ pub fn share_out<'a>(grouping: &'a Grouping, keys: &[&Expr], table: &'a Table, r
     } else {
         gather(grouping, keys, table, &mut groups, rest);
     }
-    let Groups { list, heads: _ } = groups;
+    let Groups { list, heads: _, keys: _ } = groups;
     spread_groups(&mut pieces, list);
     pieces
 }
@@ -103,7 +103,9 @@ fn most_groups(pieces: &[Piece<'_>]) -> usize {
 }
 
 /// All the groups of a bucket.
-pub fn put_together<'a>(grouping: &'a Grouping, keys: &[&Expr], table: &'a Table, pieces: Vec<Piece<'a>>) -> Vec<Group<'a>>
+pub fn put_together<'a>(
+    grouping: &'a Grouping, keys: &[&'a Expr], table: &'a Table, pieces: Vec<Piece<'a>>,
+) -> Vec<Group<'a>>
     ensures {
         let like = specs.likeness keys.now table in
         (rows : List ℕ)
@@ -117,6 +119,6 @@ pub fn put_together<'a>(grouping: &'a Grouping, keys: &[&Expr], table: &'a Table
         merge(keys, table, &mut groups, later);
         gather_hashed(grouping, keys, table, &mut groups, rows);
     }
-    let Groups { list, heads: _ } = groups;
+    let Groups { list, heads: _, keys: _ } = groups;
     list
 }

@@ -4,7 +4,7 @@ from Prim.Native.Nat use suc, zero, ℕ, ◌≤◌
 from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
 from Rattle.engine.specs.Grouping use
-    AreApart, AreLinked, IsIndexed, IsLast, IsLeft, bare, firsts_of, hashes_of, links_of, place_of, slot_in
+    AreApart, AreLinked, IsIndexed, IsLast, IsLeft, HaveKeys, bare, firsts_of, hashes_of, links_of, place_of, slot_in
 from Rattle.engine.specs.Keys use Likeness
 from Rattle.engine.specs.Lemmas.Distinct use apart_append
 from Rattle.engine.specs.Lemmas.Feeding use part_kept, same_firsts, same_hashes
@@ -13,7 +13,7 @@ from Rattle.engine.specs.Lemmas.Keys use IsLikeness
 from Rattle.engine.specs.Lemmas.Lists use at_map, map_append
 from Rattle.engine.types use aggregate-Accumulator as Accumulator, group-Group as Group, groups-Groups as Groups
 from native.Bool use eqb, ltb
-from native.List use get_elem?, length, length-map, set
+from native.List use get_elem?, length, length-map, length-set, set
 from std.Bool use false, true
 from std.List use List, [], map, ◌++◌, ◌∷◌
 from std.Option use none, some
@@ -124,15 +124,16 @@ mod _ {like : Likeness} (is_like : IsLikeness like) where
       → place_of like.alike group.first (firsts_of old.list) ≡ none
       → map bare new.list ≡ map bare (old.list ++ [ group ])
       → AreLinked new.heads (links_of new.list)
+      → HaveKeys like new
       → IsIndexed like new
-  one_more_indexed old new group before is_hash lacks list linked =
+  one_more_indexed old new group before is_hash lacks list linked keys =
       (subst (AreApart like.alike) (sym firsts)
           (apart_append is_like.laws (firsts_of old.list) group.first before.0
             (absent like.alike group.first (firsts_of old.list) lacks)),
         hashes ∙ ap (◌++ [ group.hash ]) before.1
           ∙ ap (λ it. map like.hash (firsts_of old.list) ++ [ it ]) is_hash
           ∙ sym (ap (map like.hash) firsts ∙ map_append like.hash (firsts_of old.list) [ group.first ]),
-        linked)
+        linked, keys)
     where
       firsts : firsts_of new.list ≡ firsts_of old.list ++ [ group.first ]
       firsts = same_firsts new.list (old.list ++ [ group ]) list ∙ map_append (λ (it : Group). it.first) old.list [ group ]
@@ -144,7 +145,7 @@ with_states group states =
     record { hash = group.hash; first = group.first; next = group.next; states = states }
 
 abbrev pub changed_at : Groups → ℕ → Group → Groups
-changed_at groups place group = record { list = set groups.list place group; heads = groups.heads }
+changed_at groups place group = record { list = set groups.list place group; heads = groups.heads; keys = groups.keys }
 
 pub firsts_stay : (groups : Groups) (place : ℕ) (group : Group) (states : List Accumulator)
     → get_elem? groups.list place ≡ some group
@@ -162,4 +163,6 @@ stays_indexed {like} groups place group states at before =
     let links = part_kept (λ (it : Group). (it.hash, it.next)) groups.list place group (with_states group states) at refl in
     (subst (AreApart like.alike) (sym firsts) before.0,
       hashes ∙ before.1 ∙ sym (ap (map like.hash) firsts),
-      subst (AreLinked groups.heads) (sym links) before.2)
+      subst (AreLinked groups.heads) (sym links) before.2,
+      (grind (before.3.0, length-set groups.list place (with_states group states)),
+        λ i first key at there. before.3.1 i first key at (grind (there, firsts))))

@@ -1,0 +1,57 @@
+-- The stored keys are still those of the first groups once a group is added.
+
+from Prim.Native.Nat use ℕ, ◌+◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from Rattle.engine.specs.Grouping use HaveKeys, firsts_of
+from Rattle.engine.specs.Keys use Likeness
+from Rattle.engine.specs.Lemmas.Linking use or_last
+from Rattle.engine.types use group-Group as Group, groups-Groups as Groups, value-Value as Value
+from native.List use get_elem?, length, length-append, length-map
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use some
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+count_firsts : (groups : List Group) → length (firsts_of groups) ≡ length groups
+count_firsts groups = length-map groups (λ group. group.first)
+
+mod _ (like : Likeness) (old new : Groups) (first : ℕ) (before : HaveKeys like old)
+    (firsts : firsts_of new.list ≡ firsts_of old.list ++ [ first ]) where
+  one_more : length new.list ≡ length old.list + 1
+  one_more =
+      sym (count_firsts new.list) ∙ ap length firsts ∙ length-append (firsts_of old.list) [ first ]
+      ∙ ap (◌+ 1) (count_firsts old.list)
+
+  -- The key of an old group.
+  still : (place its_first : ℕ) (key : List Value)
+      → get_elem? old.keys place ≡ some key
+      → get_elem? (firsts_of new.list) place ≡ some its_first
+      → key ≡ like.key its_first
+  still place its_first key at there =
+      elim (or_last (firsts_of old.list) first place its_first (ap (λ firsts. get_elem? firsts place) (sym firsts) ∙ there)) [
+        | inl it ↦ before.1 place its_first key at it.1
+        | inr it ↦ absurd (omega only (at_bound old.keys place at, before.0, it.0, count_firsts old.list))
+      ]
+
+  pub no_more_keys : new.keys ≡ old.keys → HaveKeys like new
+  no_more_keys keys =
+      (omega only (ap length keys, before.0, one_more),
+        λ place its_first key at. still place its_first key (ap (λ keys. get_elem? keys place) (sym keys) ∙ at))
+
+  pub one_more_key : (key : List Value)
+      → length old.keys ≡ length old.list
+      → new.keys ≡ old.keys ++ [ key ]
+      → key ≡ like.key first
+      → HaveKeys like new
+  one_more_key key all keys is_key =
+      (omega only (ap length keys ∙ length-append old.keys [ key ], all, one_more),
+        λ place its_first its_key at there.
+          elim (or_last old.keys key place its_key (ap (λ keys. get_elem? keys place) (sym keys) ∙ at)) [
+            | inl it ↦ still place its_first its_key it.1 there
+            | inr it ↦
+                elim (or_last (firsts_of old.list) first place its_first
+                  (ap (λ firsts. get_elem? firsts place) (sym firsts) ∙ there)) [
+                  | inl other ↦ absurd (omega only (it.0, other.0, all, count_firsts old.list))
+                  | inr other ↦ it.1 ∙ is_key ∙ ap like.key (sym other.1)
+                ]
+          ])

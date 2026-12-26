@@ -86,6 +86,16 @@ class ManyRows(Database):
         self.expect(f"SELECT Page, {first}, COUNT(*) FROM events GROUP BY 1, 2 ORDER BY 1 LIMIT 9",
                     [(page, page[6], n) for page, n in sorted(pages.items())[:9]])
 
+        # So many groups that threads group most rows only after they are shared out.
+        both = {}
+        for number, kind, _, page in self.rows:
+            both.setdefault((page[6], kind), []).append(number)
+        self.assertGreater(len(both), 20000)
+        self.expect(f"SELECT {first}, Kind, COUNT(*), MAX(Id) FROM events GROUP BY 1, 2",
+                    [(k, kind, len(of), max(of)) for (k, kind), of in both.items()])
+        self.expect(f"SELECT Kind, {first}, COUNT(*) AS n FROM events GROUP BY 1, 2 ORDER BY n DESC LIMIT 9 OFFSET 20",
+                    [(kind, k, len(of)) for (k, kind), of in sorted(both.items(), key=lambda it: -len(it[1]))[20:29]])
+
     def test_columns_that_are_only_shown(self):
         by_id = sorted(self.rows)
         self.assertEqual(by_id[0], self.rows[0])

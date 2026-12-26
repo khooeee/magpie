@@ -1,0 +1,68 @@
+//! Keys of `GROUP BY` that are slow to work out. A row's key is then worked out once and stored with its group.
+
+use crate::column::Table;
+use crate::eval::value_of;
+use crate::expr::Expr;
+use crate::keys::hash_row;
+use crate::row::Row;
+use crate::value::Value;
+use std::hash::{FoldHasher, Hash, Hasher};
+
+/// Is any of the keys a part of a text that has to be found first?
+pub fn are_slow(keys: &[&Expr]) -> bool {
+    for key in keys {
+        let key: &Expr = *key;
+        match key {
+            Expr::KeepPart(_, _) => return true,
+            _ => {}
+        }
+    }
+    false
+}
+
+/// Puts a row's key where the last row's was. It stays empty if the keys aren't slow.
+pub fn set_key<'a>(key: &mut Vec<Value<'a>>, keys: &[&'a Expr], table: &'a Table, row: usize, are_slow: bool)
+    ensures { specs.IsKeyIfAny (specs.likeness keys.now table) row key.new }
+{
+    key.clear();
+    if are_slow {
+        for expr in keys {
+            key.push(value_of(*expr, Row::Stored(table, row)));
+        }
+    }
+}
+
+/// The hash of a row's key.
+pub fn hash_key(key: &[Value<'_>], keys: &[&Expr], table: &Table, row: usize) -> u64
+    ensures {
+        let like = specs.likeness keys.now table in
+        specs.IsKeyIfAny like row key.now → result ≡ like.hash row
+    }
+{
+    if key.is_empty() {
+        return hash_row(keys, table, row);
+    }
+    let mut hasher = FoldHasher::default();
+    for value in key {
+        value.hash(&mut hasher);
+    }
+    hasher.finish()
+}
+
+pub fn are_same(mut one: &[Value<'_>], mut other: &[Value<'_>]) -> bool
+    ensures { result ≡ specs.same_key one.now other.now }
+{
+    while let Some((first, rest)) = one.split_first() {
+        match other.split_first() {
+            Some((second, others)) => {
+                if *first != *second {
+                    return false;
+                }
+                one = rest;
+                other = others;
+            }
+            None => return false,
+        }
+    }
+    other.is_empty()
+}

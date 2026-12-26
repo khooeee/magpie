@@ -9,6 +9,7 @@ pub mod Deciding
 pub mod Groups
 pub mod Feeding
 pub mod Linking
+pub mod Storing
 pub mod Indexing
 pub mod Gathering
 pub mod Merging

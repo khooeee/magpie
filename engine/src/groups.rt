@@ -1,4 +1,6 @@
 //! The groups of `GROUP BY` for some of the rows, and where to find a row's group.
+//!
+//! A `key` here is what the keys come to on a row. If they aren't slow to work out, it is empty instead.
 
 use crate::column::Table;
 use crate::expr::Expr;
@@ -6,9 +8,12 @@ use crate::group::{Group, absorb_all, add_row, new_states};
 use crate::keys::have_same_key;
 use crate::plan::Grouping;
 use crate::row::Row;
+use crate::slow::are_same;
+use crate::value::Value;
 
 ghost { from std.List use map };
-ghost { from native.List use length };
+ghost { from native.List use get_elem?, length };
+ghost { from std.Option use some };
 
 /// The groups in the order in which their keys first appear.
 #[derive(Drop)]
@@ -17,18 +22,21 @@ pub struct Groups<'a> {
     /// The low bits of a hash pick a slot. This has one more than the place of the last group in each slot, or 0.
     /// From there each group leads to the one before it.
     pub heads: Vec<usize>,
+    /// The groups' keys in the same order, if they are slow to work out.
+    pub keys: Vec<Vec<Value<'a>>>,
 }
 
 /// No groups yet, and slots for so many.
 pub fn no_groups<'a>(count: usize) -> Groups<'a>
     ensures list { result.list ≡ [] }
     ensures linked { specs.AreLinked result.heads [] }
+    ensures keys { result.keys ≡ [] }
 {
     let mut slots: usize = 16;
     while slots < count {
         slots = slots.saturating_mul(2);
     }
-    Groups { list: Vec::new(), heads: vec![0; slots] }
+    Groups { list: Vec::new(), heads: vec![0; slots], keys: Vec::new() }
 }
 
 fn slot_of(hash: u64, slots: usize) -> usize
@@ -37,12 +45,36 @@ fn slot_of(hash: u64, slots: usize) -> usize
     hash as usize & slots.saturating_sub(1)
 }
 
+/// Does the group in this place, whose first row this is, have the row's key?
+fn has_key<'a>(
+    keys: &[&Expr], table: &Table, groups: &Groups<'a>, place: usize, first: usize, row: usize, key: &[Value<'_>],
+) -> bool
+    ensures {
+        let like = specs.likeness keys.now table in
+        specs.HaveKeys like groups.now
+        → specs.IsKeyIfAny like row key.now
+        → get_elem? (specs.firsts_of groups.now.list) place ≡ some first
+        → result ≡ like.alike first row
+    }
+{
+    if !key.is_empty() {
+        match groups.keys.get(place) {
+            Some(its_key) => return are_same(its_key, key),
+            None => {}
+        }
+    }
+    have_same_key(keys, table, first, row)
+}
+
 /// Where the group with this row's key is.
-fn find<'a>(keys: &[&Expr], table: &Table, groups: &Groups<'a>, hash: u64, row: usize) -> Option<usize>
+fn find<'a>(
+    keys: &[&Expr], table: &Table, groups: &Groups<'a>, hash: u64, row: usize, key: &[Value<'_>],
+) -> Option<usize>
     ensures {
         let like = specs.likeness keys.now table in
         specs.IsIndexed like groups.now
         → hash ≡ like.hash row
+        → specs.IsKeyIfAny like row key.now
         → result ≡ specs.place_of like.alike row (specs.firsts_of groups.now.list)
     }
 {
@@ -54,7 +86,7 @@ fn find<'a>(keys: &[&Expr], table: &Table, groups: &Groups<'a>, hash: u64, row: 
         let place = left - 1;
         match groups.list.get(place) {
             Some(group) => {
-                if group.hash == hash && have_same_key(keys, table, group.first, row) {
+                if group.hash == hash && has_key(keys, table, groups, place, group.first, row, key) {
                     return Some(place);
                 }
                 left = group.next;
@@ -88,6 +120,7 @@ fn link<'a>(heads: &mut Vec<usize>, group: &mut Group<'a>, head: usize)
 /// Doubles the slots.
 fn grow<'a>(groups: &mut Groups<'a>)
     ensures list { map specs.bare groups.new.list ≡ map specs.bare groups.old.list }
+    ensures keys { groups.new.keys ≡ groups.old.keys }
     ensures linked { 0 < length groups.old.heads → specs.AreLinked groups.new.heads (specs.links_of groups.new.list) }
 {
     let mut heads = vec![0; groups.heads.len().saturating_mul(2)];
@@ -103,33 +136,44 @@ fn grow<'a>(groups: &mut Groups<'a>)
 }
 
 /// Adds a group whose key is new.
-fn add_group<'a>(groups: &mut Groups<'a>, mut group: Group<'a>)
+fn add_group<'a>(groups: &mut Groups<'a>, mut group: Group<'a>, key: &Vec<Value<'a>>)
     ensures list { map specs.bare groups.new.list ≡ map specs.bare (groups.old.list ++ [ group ]) }
     ensures linked {
         specs.AreLinked groups.old.heads (specs.links_of groups.old.list)
         → specs.AreLinked groups.new.heads (specs.links_of groups.new.list)
+    }
+    ensures keys {
+        (like : specs.Likeness)
+        → specs.HaveKeys like groups.old
+        → specs.IsKeyIfAny like group.first key.now
+        → specs.HaveKeys like groups.new
     }
 {
     if groups.list.len() >= groups.heads.len() {
         grow(groups);
     }
     link(&mut groups.heads, &mut group, groups.list.len() + 1);
+    if !key.is_empty() && groups.keys.len() == groups.list.len() {
+        groups.keys.push(key.clone());
+    }
     groups.list.push(group);
 }
 
 /// Feeds a row to the group that has its key, which is a new one if there was none.
 pub fn take_row<'a>(
     grouping: &'a Grouping, keys: &[&Expr], table: &'a Table, groups: &mut Groups<'a>, hash: u64, row: usize,
+    key: &Vec<Value<'a>>,
 )
     ensures {
         let like = specs.likeness keys.now table in
         (rows : List ℕ)
         → hash ≡ like.hash row
+        → specs.IsKeyIfAny like row key.now
         → specs.AreGathered like grouping.now.aggs table rows groups.old
         → specs.AreGathered like grouping.now.aggs table (rows ++ [ row ]) groups.new
     }
 {
-    match find(keys, table, groups, hash, row) {
+    match find(keys, table, groups, hash, row, key) {
         Some(place) => match groups.list.get_mut(place) {
             Some(group) => return add_row(&grouping.aggs, &mut group.states, Row::Stored(table, row)),
             None => return,
@@ -138,19 +182,24 @@ pub fn take_row<'a>(
     }
     let mut states = new_states(&grouping.aggs);
     add_row(&grouping.aggs, &mut states, Row::Stored(table, row));
-    add_group(groups, Group { hash, first: row, next: 0, states });
+    add_group(groups, Group { hash, first: row, next: 0, states }, key);
 }
 
 /// Takes in a group of later rows, whose key may have a group already.
-pub fn take_group<'a>(keys: &[&Expr], table: &'a Table, groups: &mut Groups<'a>, group: Group<'a>)
-    ensures { specs.TakesIn (specs.likeness keys.now table) groups.old group groups.new }
+pub fn take_group<'a>(
+    keys: &[&Expr], table: &'a Table, groups: &mut Groups<'a>, group: Group<'a>, key: &Vec<Value<'a>>,
+)
+    ensures {
+        let like = specs.likeness keys.now table in
+        specs.IsKeyIfAny like group.first key.now → specs.TakesIn like groups.old group groups.new
+    }
 {
-    match find(keys, table, groups, group.hash, group.first) {
+    match find(keys, table, groups, group.hash, group.first, key) {
         Some(place) => match groups.list.get_mut(place) {
             Some(earlier) => return absorb_all(&mut earlier.states, &group.states),
             None => return,
         },
         None => {}
     }
-    add_group(groups, group);
+    add_group(groups, group, key);
 }

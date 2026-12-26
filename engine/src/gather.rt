@@ -4,11 +4,13 @@ use crate::column::Table;
 use crate::expr::Expr;
 use crate::group::Group;
 use crate::groups::{Groups, take_group, take_row};
-use crate::keys::hash_row;
 use crate::plan::Grouping;
+use crate::slow::{are_slow, hash_key, set_key};
 
 /// Takes in rows.
-pub fn gather<'a>(grouping: &'a Grouping, keys: &[&Expr], table: &'a Table, groups: &mut Groups<'a>, rows: &[usize])
+pub fn gather<'a>(
+    grouping: &'a Grouping, keys: &[&'a Expr], table: &'a Table, groups: &mut Groups<'a>, rows: &[usize],
+)
     ensures {
         let like = specs.likeness keys.now table in
         (before : List ℕ)
@@ -16,14 +18,16 @@ pub fn gather<'a>(grouping: &'a Grouping, keys: &[&Expr], table: &'a Table, grou
         → specs.AreGathered like grouping.now.aggs table (before ++ rows.now) groups.new
     }
 {
+    let (slow, mut key) = (are_slow(keys), Vec::new());
     for row in rows {
-        take_row(grouping, keys, table, groups, hash_row(keys, table, *row), *row);
+        set_key(&mut key, keys, table, *row, slow);
+        take_row(grouping, keys, table, groups, hash_key(&key, keys, table, *row), *row, &key);
     }
 }
 
 /// Takes in rows that each come after their hash.
 pub fn gather_hashed<'a>(
-    grouping: &'a Grouping, keys: &[&Expr], table: &'a Table, groups: &mut Groups<'a>, rows: Vec<(u64, usize)>,
+    grouping: &'a Grouping, keys: &[&'a Expr], table: &'a Table, groups: &mut Groups<'a>, rows: Vec<(u64, usize)>,
 )
     ensures {
         let like = specs.likeness keys.now table in
@@ -33,13 +37,15 @@ pub fn gather_hashed<'a>(
         → specs.AreGathered like grouping.now.aggs table (before ++ more) groups.new
     }
 {
+    let (slow, mut key) = (are_slow(keys), Vec::new());
     for (hash, row) in rows {
-        take_row(grouping, keys, table, groups, hash, row);
+        set_key(&mut key, keys, table, row, slow);
+        take_row(grouping, keys, table, groups, hash, row, &key);
     }
 }
 
 /// Takes in the groups of later rows.
-pub fn merge<'a>(keys: &[&Expr], table: &'a Table, groups: &mut Groups<'a>, later: Vec<Group<'a>>)
+pub fn merge<'a>(keys: &[&'a Expr], table: &'a Table, groups: &mut Groups<'a>, later: Vec<Group<'a>>)
     ensures {
         let like = specs.likeness keys.now table in
         (aggs : List types.plan-Agg) (rows more : List ℕ)
@@ -48,7 +54,9 @@ pub fn merge<'a>(keys: &[&Expr], table: &'a Table, groups: &mut Groups<'a>, late
         → specs.AreGathered like aggs table (rows ++ more) groups.new
     }
 {
+    let (slow, mut key) = (are_slow(keys), Vec::new());
     for group in later {
-        take_group(keys, table, groups, group);
+        set_key(&mut key, keys, table, group.first, slow);
+        take_group(keys, table, groups, group, &key);
     }
 }
