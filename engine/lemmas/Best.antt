@@ -31,6 +31,12 @@ candidate_total order =
     then_total (total_on (λ candidate. candidate.keys) (by_values_total order))
       (total_on (λ candidate. candidate.first) nat_total)
 
+pub same_order : {candidate : ℕ → Candidate} {count : Option ℕ} {best : Best} (seen : List ℕ) (one other : List OrderKey)
+    → one ≡ other
+    → IsBestOf one candidate count seen best
+    → IsBestOf other candidate count seen best
+same_order {candidate} {count} {best} seen _ _ = subst λ order. IsBestOf order candidate count seen best
+
 mod _ (order : List OrderKey) (candidate : ℕ → Candidate) (numbered : AreNumbered candidate) where
   abbrev cmp : ℕ → ℕ → Ordering
   cmp = by_row order candidate
@@ -133,6 +139,21 @@ mod _ (order : List OrderKey) (candidate : ℕ → Candidate) (numbered : AreNum
           same_joined row_total same_row numbers_set count [] more seen others
             (subst (λ kept. SameFirst cmp count kept seen) nothing first) first_more,
           λ e. cut_before count more others seen (cut e))
+
+    -- The best rows are the same in whatever order the rows were seen.
+    pub seen_otherwise : (seen others : List ℕ) (best : Best)
+        → Perm seen others
+        → IsBestOf order candidate count seen best
+        → IsBestOf order candidate count others best
+    seen_otherwise seen others best it (kept, rows, first, cut) =
+        let same = same_permuted row_total same_row numbers_set count in
+        (kept, rows, first ∙ same seen others it,
+          λ e.
+            let (most, is_most, enough, late) = cut e in
+            (most, is_most, enough,
+              λ last number some_asked at behind.
+                same (number ∷ others) (number ∷ seen) (perms.cons number (perms.symm it))
+                ∙ late last number some_asked at behind ∙ same seen others it))
 
     -- What doesn't go before the last row that is needed isn't needed.
     pub too_late : (seen : List ℕ) (best : Best) (most number : ℕ) (last : Candidate)

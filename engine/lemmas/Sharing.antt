@@ -108,20 +108,20 @@ mod _ (like : Likeness) (aggs : List Agg) (table : RefValue Table) where
 
 -- ---- Putting rows and groups in their pieces, one at a time
 
--- What each piece is once it changed.
-abbrev pub AreChanged : (change : (bucket : ℕ) → Piece → Piece) → (old new : List Piece) → Type 0
-AreChanged change old new =
+-- What each item is once it changed.
+abbrev pub AreChanged : {A : Type 0} → (change : (bucket : ℕ) → A → A) → (old new : List A) → Type 0
+AreChanged {A} change old new =
     (length new ≡ length old)
-    × ((bucket : ℕ) (piece : Piece)
+    × ((bucket : ℕ) (piece : A)
       → get_elem? old bucket ≡ some piece
       → get_elem? new bucket ≡ some (change bucket piece))
 
-mod _ (before after : ℕ → Piece → Piece) (target : ℕ)
-    (others : (bucket : ℕ) (piece : Piece) → bucket ≢ target → after bucket piece ≡ before bucket piece)
-    (old now : List Piece) (it : AreChanged before old now) where
-  one_change : (piece new : Piece)
+mod _ {A : Type 0} (before after : ℕ → A → A) (target : ℕ)
+    (others : (bucket : ℕ) (piece : A) → bucket ≢ target → after bucket piece ≡ before bucket piece)
+    (old now : List A) (it : AreChanged before old now) where
+  pub one_change : (piece new : A)
       → get_elem? now target ≡ some piece
-      → ((first : Piece) → before target first ≡ piece → after target first ≡ new)
+      → ((first : A) → before target first ≡ piece → after target first ≡ new)
       → AreChanged after old (set now target new)
   one_change piece new at step =
       (length-set now target new ∙ it.0,
@@ -137,7 +137,7 @@ mod _ (before after : ℕ → Piece → Piece) (target : ℕ)
                 ∙ ap some (sym (others bucket first differs))
           ])
 
-  no_change : get_elem? now target ≡ none → AreChanged after old now
+  pub no_change : get_elem? now target ≡ none → AreChanged after old now
   no_change lacks =
       (it.0,
         λ bucket first here.

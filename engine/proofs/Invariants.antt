@@ -6,8 +6,8 @@ from Rattle.core.specs.Sequences.Sorting use Reorders, Rises
 from Rattle.core.specs.Traits.Iterator.Counted use firsts
 use Rattle.engine.crate.given {𝓁} as given
 from Rattle.engine.specs use
-    AgreeOn, AreGathered, AreGroupsOf, AreLinked, ArePiecesOf, AreStatesOf, HasTotal, HaveGroups, HaveRows, IsBestOf, IsIndexed,
-    IsLeft, IsSetOf, IsStateOf, alike_by, at, bare, built, by_values, eval, eval_all, find, firsts_of, from_anywhere,
+    AgreeOn, AreBestIn, AreGathered, AreGroupsOf, AreLinked, ArePiecesOf, AreStatesOf, HasTotal, HaveGroups, HavePieces, HaveRows, IsBestOf, IsIndexed,
+    IsLeft, IsSetOf, IsStateOf, TakeGroups, alike_by, at, bare, built, by_values, eval, eval_all, find, firsts_of, from_anywhere,
     going_back, has_run, hash_of, hashed, holds_at, in_ranges, is_among, keep, key_at, known, likeness, links_of, matches,
     meets, most, no_piece, numbers, passes_at, reach, reach_after, result_of, scanned, skip_character, stored,
     stored_candidate, values_in, values_of
@@ -245,7 +245,33 @@ split-add_pieces = record {
   loop-pieces = λ now.
       (done : List (List Piece))
       × (now.args.later ≡ done ++ now.pieces-iterator)
-      × (now.i ≡ length done);
+      × (now.i ≡ length done)
+      × HavePieces done now.args.buckets.old now.buckets.old;
+}
+
+abbrev pub split-share_rows : given.split-share_rows-given
+split-share_rows = record {
+  loop-piece = λ now.
+      (done : List Piece)
+      × (now.piece-iterator-initial ≡ done ++ now.piece-iterator)
+      × (now.buckets ≡ map (λ piece. [ piece ]) done);
+}
+
+abbrev pub split-offer_groups : given.split-offer_groups-given
+split-offer_groups = record {
+  loop-group = λ now.
+      (done : List Group)
+      × (now.args.groups.now ≡ done ++ now.group-iterator)
+      × TakeGroups now.args.query.now now.args.grouping.now now.args.table now.args.count done now.args.best.old now.best.old;
+}
+
+abbrev pub split-best_in : given.split-best_in-given
+split-best_in = record {
+  loop-pieces = λ now.
+      let like = likeness now.args.keys.now now.args.table in
+      (done : List (List Piece))
+      × (now.args.buckets ≡ done ++ now.pieces-iterator)
+      × AreBestIn now.args.query.now now.args.grouping.now like now.args.table now.args.count done now.best;
 }
 
 abbrev pub select-pick : (g : _) → given.select-pick-given g

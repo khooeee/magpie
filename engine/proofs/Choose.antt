@@ -10,22 +10,14 @@ from Rattle.engine.crate.needs use
 from Rattle.engine.specs.Aggregates use keep
 from Rattle.engine.specs.Answer use meets
 from Rattle.engine.specs.Best use IsBestOf, chosen, stored_candidate
-from Rattle.engine.specs.Lemmas.Best use nothing_yet
+from Rattle.engine.specs.Lemmas.Best use nothing_yet, same_order
 from Rattle.engine.specs.Lemmas.Lists use keep_append, keep_none, keep_one
 from Rattle.engine.specs.Lemmas.Scanning use scanned_join
-from Rattle.engine.types use
-    best-Best as Best, best-Candidate as Candidate, plan-OrderKey as OrderKey, row-Row as Row
+from Rattle.engine.types use row-Row as Row
 from std.Bool use Bool
-from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.List use [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Logic use inl, inr
-from std.Option use Option
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
-
-same_order : {candidate : ℕ → Candidate} {count : Option ℕ} {best : Best} (seen : List ℕ) (one other : List OrderKey)
-    → one ≡ other
-    → IsBestOf one candidate count seen best
-    → IsBestOf other candidate count seen best
-same_order {candidate} {count} {best} seen _ _ = subst λ order. IsBestOf order candidate count seen best
 
 pub choose-best_rows-loop-number-init {𝓁} : choose-best_rows-loop-number-init-goal {𝓁}
 choose-best_rows-loop-number-init facts =

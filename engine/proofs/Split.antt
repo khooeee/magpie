@@ -3,11 +3,26 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Split ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use ◌≤◌
-from Rattle.engine.crate.needs use split-add_pieces-loop-pieces-preserved-goal, split-group_all-returns-goal
-from Rattle.engine.specs.Lemmas.Scanning use stored_scanned_join
-from native.List use lengths
-from std.List use append_assoc, [], ◌++◌, ◌∷◌
+from Prim.Native.Nat use ◌+◌, ◌≤◌, ℕ
+from Rattle.core.specs.Sequences.Slice use LendsAt
+from Rattle.engine.crate.needs use
+    split-add_pieces-loop-pieces-init-goal, split-add_pieces-loop-pieces-preserved-goal, split-add_pieces-returns-goal,
+    split-group_all-returns-goal, split-share_rows-loop-piece-init-goal, split-share_rows-loop-piece-preserved-goal,
+    split-share_rows-returns-clause-pieces-goal, split-share_rows-returns-then-to-lt20000-clause-length-goal,
+    split-share_rows-returns-then-to-lt20000-clause-pieces-goal
+from Rattle.engine.specs.Keys use likeness
+from Rattle.engine.specs.Lemmas.Buckets use
+    hold_more, no_more_buckets, no_pieces_yet, one_more_bucket, one_piece_alone
+from Rattle.engine.specs.Lemmas.Indexing use from_map
+from Rattle.engine.specs.Lemmas.Lists use map_append
+from Rattle.engine.specs.Lemmas.Scanning use scanned_join, stored_scanned_join
+from Rattle.engine.specs.Scanning use scanned
+from Rattle.engine.specs.Sharing use ArePiecesOf, HoldBuckets, rows_in
+from Rattle.engine.types use pieces-Piece as Piece
+from native.List use get_elem?-eq-none, length, length-map, lengths
+from std.List use append-nil, append_assoc, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Path use subst, sym, ◌∙◌, ◌≡◌
 
 pub split-group_all-returns {𝓁} : split-group_all-returns-goal {𝓁}
 split-group_all-returns facts =
@@ -17,7 +32,74 @@ split-group_all-returns facts =
     grind (stored_scanned_join args.filter.now args.table args.from facts.middle.result args.to low high,
       facts.join-first.ensures.value, facts.absorb_all.ensures.value)
 
+-- ---- Pieces
+
+pub split-add_pieces-loop-pieces-init {𝓁} : split-add_pieces-loop-pieces-init-goal {𝓁}
+split-add_pieces-loop-pieces-init facts = ([], grind, grind, no_pieces_yet facts.args.buckets.old)
+
 pub split-add_pieces-loop-pieces-preserved {𝓁} : split-add_pieces-loop-pieces-preserved-goal {𝓁}
 split-add_pieces-loop-pieces-preserved facts =
-    let (done, split, is_i) = facts.loop-pieces.invariant in
-    (done ++ [ facts.in-Some.field-0 ], grind (split, append_assoc done [ facts.in-Some.field-0 ] facts.borrow-next.new), grind (is_i, lengths))
+    let (done, split, is_i, have) = facts.loop-pieces.invariant in
+    let more = facts.in-Some.field-0 in
+    let old = facts.args.buckets.old in
+    let now = facts.loop-pieces.buckets in
+    (done ++ [ more ], grind (split, append_assoc done [ more ] facts.borrow-next.new), grind (is_i, lengths),
+      elim facts.match-get_mut.branch [
+        | inl way ↦
+            let bucket = way.in-Some-get_mut.field-0 in
+            let lent : LendsAt facts.deref_mut.result (length done) bucket = grind is_i in
+            grind (one_more_bucket more done old now have bucket.old (grind lent), lent, way.append.ensures.elements)
+        | inr way ↦ grind (no_more_buckets more done old now have (get_elem?-eq-none now (grind is_i)))
+      ])
+
+pub split-add_pieces-returns {𝓁} : split-add_pieces-returns-goal {𝓁}
+split-add_pieces-returns facts =
+    let (done, split, _, have) = facts.loop-pieces.invariant in
+    let all : done ≡ facts.args.later = grind (split, append-nil done) in
+    grind (have, all)
+
+pub split-share_rows-loop-piece-init {𝓁} : split-share_rows-loop-piece-init-goal {𝓁}
+split-share_rows-loop-piece-init facts = ([], grind, grind)
+
+pub split-share_rows-loop-piece-preserved {𝓁} : split-share_rows-loop-piece-preserved-goal {𝓁}
+split-share_rows-loop-piece-preserved facts =
+    let (done, split, buckets) = facts.loop-piece.invariant in
+    let piece = facts.in-Some.field-0 in
+    (done ++ [ piece ], grind (split, append_assoc done [ piece ] facts.borrow-next.new),
+      grind (buckets, map_append (λ (piece : Piece). [ piece ]) done [ piece ]))
+
+pub split-share_rows-returns-then-to-lt20000-clause-length {𝓁} : split-share_rows-returns-then-to-lt20000-clause-length-goal {𝓁}
+split-share_rows-returns-then-to-lt20000-clause-length facts =
+    let (done, split, buckets) = facts.loop-piece.invariant in
+    grind (split, append-nil done, buckets, length-map done (λ (piece : Piece). [ piece ]), facts.share_out.ensures.length)
+
+pub split-share_rows-returns-then-to-lt20000-clause-pieces {𝓁} : split-share_rows-returns-then-to-lt20000-clause-pieces-goal {𝓁}
+split-share_rows-returns-then-to-lt20000-clause-pieces facts i pieces at =
+    let like = likeness facts.args.keys.now facts.args.table in
+    let aggs = facts.args.grouping.now.aggs in
+    let table = facts.args.table in
+    let rows = scanned facts.args.query.now.filter table facts.args.from facts.args.to in
+    let (done, split, buckets) = facts.loop-piece.invariant in
+    let all : done ≡ facts.share_out.result = grind (split, append-nil done) in
+    let (piece, there, is) = from_map (λ (piece : Piece). [ piece ]) done i pieces (grind (at, buckets)) in
+    let is_piece = facts.share_out.ensures.pieces i piece (grind (there, all)) in
+    subst (ArePiecesOf like aggs table (rows_in like (0 + i) rows)) is
+      (one_piece_alone like aggs table (rows_in like (0 + i) rows) piece (grind is_piece))
+
+pub split-share_rows-returns-clause-pieces {𝓁} : split-share_rows-returns-clause-pieces-goal {𝓁}
+split-share_rows-returns-clause-pieces facts =
+    let args = facts.args in
+    let like = likeness args.keys.now args.table in
+    let aggs = args.grouping.now.aggs in
+    let filter = args.query.now.filter in
+    let middle = facts.middle.result in
+    let low : args.from ≤ middle = grind in
+    let high : middle ≤ args.to = grind in
+    let (first, second) = facts.join-first.result in
+    let one = facts.join-first.ensures.value.0.lower in
+    let other = facts.join-first.ensures.value.1.lower in
+    subst (λ rows. HoldBuckets like aggs args.table rows 0 facts.borrow-add_pieces.new)
+      (scanned_join filter args.table args.from middle args.to low high)
+      (hold_more like aggs args.table (scanned filter args.table args.from middle) (scanned filter args.table middle args.to) 0
+        second first facts.borrow-add_pieces.new (one.length ∙ sym other.length) one.pieces other.pieces
+        facts.add_pieces.ensures.value)

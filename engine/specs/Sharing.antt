@@ -1,6 +1,6 @@
 -- Rows and groups shared out in buckets by the hash of their key.
 
-from Prim.Native.Nat use ℕ, ◌+◌, ◌/◌, ◌^◌
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌/◌, ◌^◌
 from Rattle.core.specs.Traits.Cmp use is_eq, nat_cmp
 from Rattle.engine.specs.Aggregates use keep
 from Rattle.engine.specs.Grouping use AreGroupsOf
@@ -16,7 +16,7 @@ from std.Path use ◌≡◌
 
 -- The highest 8 bits of a hash pick its bucket.
 abbrev pub bucket_of : (hash : ℕ) → ℕ
-bucket_of hash = hash / 2 ^ 56
+bucket_of hash = (hash / 2 ^ 56) % 256
 
 abbrev pub goes_in : (bucket hash : ℕ) → Bool
 goes_in bucket hash = is_eq (nat_cmp (bucket_of hash) bucket)
