@@ -52,6 +52,10 @@ mod _ {A : Type 0} where
   in_front (_ ∷ _) _ zero _ at = at
   in_front (_ ∷ rest) ys (suc i) x at = in_front rest ys i x at
 
+  pub at_last : (xs : List A) (x : A) → get_elem? (xs ++ [ x ]) (length xs) ≡ some x
+  at_last [] _ = refl
+  at_last (_ ∷ rest) x = at_last rest x
+
   pub behind_all : (xs ys : List A) (i : ℕ) → get_elem? xs i ≡ none → get_elem? (xs ++ ys) i ≡ get_elem? ys (i - length xs)
   behind_all [] ys i _ = ap (get_elem? ys) omega
   behind_all (_ ∷ _) _ zero lacks = absurd (grind lacks)

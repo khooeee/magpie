@@ -10,9 +10,10 @@ from Rattle.engine.specs.Answer use meets, to_order
 from Rattle.engine.specs.Scanning use numbers, scanned, stored
 from Rattle.engine.types use column-Table as Table, plan-Query as Query, row-Row as Row
 from RattleOwnership.References use RefValue
+from native.List use get_elem?
 from std.Bool use Bool, not, true
 from std.List use List, [], ◌++◌, ◌∷◌
-from std.Option use none
+from std.Option use none, some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
 
@@ -24,10 +25,15 @@ mod _ {A : Type 0} where
         (λ e. subst (Each P) {x = x ∷ keep test rest} (grind e) (it.0, each_kept P test rest it.1))
         λ e. subst (Each P) {x = keep test rest} (grind e) (each_kept P test rest it.1)
 
-  each_distinct : (P : A → Type 0) (alike : A → A → Bool) (list : List A) → Each P list → Each P (distinct alike list)
+  pub each_distinct : (P : A → Type 0) (alike : A → A → Bool) (list : List A) → Each P list → Each P (distinct alike list)
   each_distinct _ _ [] _ = tt
   each_distinct P alike (x ∷ rest) it =
       (it.0, each_kept P _ (distinct alike rest) (each_distinct P alike rest it.1))
+
+  pub each_there : (P : A → Type 0) (list : List A) (i : ℕ) (x : A) → Each P list → get_elem? list i ≡ some x → P x
+  each_there _ [] _ _ _ at = absurd (grind at)
+  each_there P (y ∷ rest) zero x it at = subst P (grind at) it.0
+  each_there P (y ∷ rest) (suc i) x it at = each_there P rest i x it.1 at
 
   each_added : (P : A → Type 0) (list : List A) (x : A) → Each P list → P x → Each P (list ++ [ x ])
   each_added _ [] _ _ is = (is, tt)

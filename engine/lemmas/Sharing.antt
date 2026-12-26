@@ -30,7 +30,7 @@ pub gathered_groups : (like : Likeness) (aggs : List Agg) (table : RefValue Tabl
 gathered_groups _ _ _ _ _ it = (it.0, it.2.1, it.1)
 
 mod _ {like : Likeness} (is_like : IsLikeness like) (aggs : List Agg) (table : RefValue Table) (bucket : ℕ) where
-  rows_still : (rows : List ℕ) (first : ℕ)
+  pub rows_still : (rows : List ℕ) (first : ℕ)
       → goes_in bucket (like.hash first) ≡ true
       → rows_like like table rows first ≡ rows_like like table (rows_in like bucket rows) first
   rows_still rows first e =
