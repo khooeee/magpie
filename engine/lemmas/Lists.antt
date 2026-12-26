@@ -3,8 +3,8 @@
 from Prim.Native.Nat use suc, zero, ℕ, ◌-◌
 from Rattle.engine.specs.Aggregates use keep
 from native.List use get_elem?, length
-from std.Bool use Bool, true, ◌&&◌
-from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Bool use Bool, false, true, ◌&&◌
+from std.List use List, [], append-nil, map, ◌++◌, ◌∷◌
 from std.Option use none, some
 from std.Path use ap, refl, ◌∙◌, ◌≡◌
 
@@ -12,6 +12,12 @@ mod _ {A : Type 0} where
   pub keep_append : (test : A → Bool) (xs ys : List A) → keep test (xs ++ ys) ≡ keep test xs ++ keep test ys
   keep_append _ [] _ = refl
   keep_append test (x ∷ rest) ys = grind (keep_append test rest ys)
+
+  pub keep_one : (test : A → Bool) (xs : List A) (x : A) → test x ≡ true → keep test (xs ++ [ x ]) ≡ keep test xs ++ [ x ]
+  keep_one test xs x e = grind (keep_append test xs [ x ], e)
+
+  pub keep_none : (test : A → Bool) (xs : List A) (x : A) → test x ≡ false → keep test (xs ++ [ x ]) ≡ keep test xs
+  keep_none test xs x e = grind (keep_append test xs [ x ], e, append-nil (keep test xs))
 
   pub keep_same : (one other : A → Bool) → ((x : A) → one x ≡ other x) → (xs : List A) → keep one xs ≡ keep other xs
   keep_same _ _ _ [] = refl

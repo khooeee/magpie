@@ -13,6 +13,10 @@ pub fn best_rows<'a>(
     query: &'a Query, table: &'a Table, from: usize, to: usize, count: Option<usize>, parts: usize,
 ) -> Best<'a>
     requires { from ≤ to }
+    ensures {
+        specs.IsBestOf query.now.order (specs.stored_candidate query.now.order table) count
+          (specs.chosen query.now table from to) result
+    }
 {
     if parts < 2 || to - from < FEWEST {
         let (mut best, mut keys, values) = (none_yet(), Vec::new(), Vec::new());
@@ -26,14 +30,26 @@ pub fn best_rows<'a>(
     }
     let middle = from + (to - from) / 2;
     let (first, second) = join(
-        move || requires { from ≤ middle } { best_rows(query, table, from, middle, count, parts / 2) },
-        move || requires { middle ≤ to } { best_rows(query, table, middle, to, count, parts / 2) },
+        move || requires { from ≤ middle }
+        ensures {
+            specs.IsBestOf query.now.order (specs.stored_candidate query.now.order table) count
+              (specs.chosen query.now table from middle) result
+        }
+        { best_rows(query, table, from, middle, count, parts / 2) },
+        move || requires { middle ≤ to }
+        ensures {
+            specs.IsBestOf query.now.order (specs.stored_candidate query.now.order table) count
+              (specs.chosen query.now table middle to) result
+        }
+        { best_rows(query, table, middle, to, count, parts / 2) },
     );
     join_best(&query.order, first, second, count)
 }
 
 /// Is the condition true, if there is one?
-pub fn meets<'a>(condition: &'a Option<crate::expr::Expr>, row: Row<'a, '_>) -> bool {
+pub fn meets<'a>(condition: &'a Option<crate::expr::Expr>, row: Row<'a, '_>) -> bool
+    ensures { result ≡ specs.meets condition.now row }
+{
     match condition {
         Some(condition) => holds(condition, row),
         None => true,

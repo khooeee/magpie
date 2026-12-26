@@ -3,9 +3,14 @@
 from Prim.Native.Nat use ℕ, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.core.specs.Sequences.Slice use HasAt
 from Rattle.core.specs.Traits.Cmp use Ordering, and_then, nat_cmp
+from Rattle.engine.specs.Aggregates use keep
+from Rattle.engine.specs.Answer use meets
+from Rattle.engine.specs.Scanning use scanned
 from Rattle.engine.specs.Sorting use by_values, insert, is_less, values_of
 from Rattle.engine.types use
-    best-Best as Best, best-Candidate as Candidate, plan-OrderKey as OrderKey, row-Row as Row, value-Value as Value
+    best-Best as Best, best-Candidate as Candidate, column-Table as Table, plan-OrderKey as OrderKey, plan-Query as Query,
+    row-Row as Row, value-Value as Value
+from RattleOwnership.References use RefValue
 from native.List use length, take
 from std.Bool use false, true
 from std.List use List, [], foldr, map, ◌∷◌, ◌++◌
@@ -34,6 +39,13 @@ by_candidate order a b = and_then (by_values order a.keys b.keys) (nat_cmp a.fir
 abbrev pub candidate_of : List OrderKey → (row_for : ℕ → Row) → (values_for : ℕ → List Value) → ℕ → Candidate
 candidate_of order row_for values_for number =
     record { keys = values_of order (row_for number); first = number; values = values_for number }
+
+abbrev pub stored_candidate : List OrderKey → RefValue Table → ℕ → Candidate
+stored_candidate order table = candidate_of order (Row.Stored table) λ _. []
+
+-- The rows from `from` up to `to` that answer a query without groups, before `ORDER BY`.
+abbrev pub chosen : Query → RefValue Table → (from to : ℕ) → List ℕ
+chosen query table from to = keep (λ row. meets query.having (Row.Stored table row)) (scanned query.filter table from to)
 
 abbrev pub AreNumbered : (candidate : ℕ → Candidate) → Type 0
 AreNumbered candidate = (number : ℕ) → (candidate number).first ≡ number

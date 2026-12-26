@@ -6,10 +6,11 @@ from Rattle.core.specs.Sequences.Sorting use Reorders, Rises
 from Rattle.core.specs.Traits.Iterator.Counted use firsts
 use Rattle.engine.crate.given {𝓁} as given
 from Rattle.engine.specs use
-    AgreeOn, AreGathered, AreGroupsOf, AreLinked, ArePiecesOf, AreStatesOf, HasTotal, HaveGroups, HaveRows, IsIndexed,
+    AgreeOn, AreGathered, AreGroupsOf, AreLinked, ArePiecesOf, AreStatesOf, HasTotal, HaveGroups, HaveRows, IsBestOf, IsIndexed,
     IsLeft, IsSetOf, IsStateOf, alike_by, at, bare, built, by_values, eval, eval_all, find, firsts_of, from_anywhere,
     going_back, has_run, hash_of, hashed, holds_at, in_ranges, is_among, keep, key_at, known, likeness, links_of, matches,
-    meets, most, no_piece, numbers, passes_at, reach, reach_after, result_of, skip_character, stored, values_in, values_of
+    meets, most, no_piece, numbers, passes_at, reach, reach_after, result_of, scanned, skip_character, stored,
+    stored_candidate, values_in, values_of
 from Rattle.engine.types use
     aggregate-Accumulator as Accumulator, expr-Expr as Expr, group-Group as Group, like-Tok as Tok, pieces-Piece as Piece, plan-Agg as Agg,
     plan-Grouping as Grouping, row-Row as Row, value-Value as Value
@@ -297,3 +298,13 @@ order-set_keys = record {
       values_of now.args.order.now now.args.row ≡ now.keys.old ++ values_of now.key-iterator now.args.row;
 }
 
+abbrev pub choose-best_rows : given.choose-best_rows-given
+choose-best_rows = record {
+  loop-number = λ now.
+      let query = now.args.query.now in
+      let table = now.args.table in
+      (done : List ℕ)
+      × (scanned query.filter table now.args.from now.args.to ≡ done ++ now.number-iterator)
+      × IsBestOf query.order (stored_candidate query.order table) now.args.count
+        (keep (λ row. meets query.having (Row.Stored table row)) done) now.best;
+}
