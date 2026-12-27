@@ -36,6 +36,13 @@ fn add_slots(expr: &Expr, slots: &mut Vec<usize>) {
     }
 }
 
+/// The columns that an expression reads.
+pub fn slots_in(expr: &Expr) -> Vec<usize> {
+    let mut slots = Vec::new();
+    add_slots(expr, &mut slots);
+    slots
+}
+
 /// The columns that decide which rows are in the answer, and for `GROUP BY` all that the query reads. These may repeat.
 /// If one were missing, the engine would stop when it reads that column.
 pub fn slots_of(query: &Query) -> Vec<usize> {

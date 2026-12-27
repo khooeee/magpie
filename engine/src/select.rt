@@ -1,6 +1,6 @@
 //! `WHERE`, a condition at a time over the rows that are left.
 
-use crate::column::{Column, Table};
+use crate::column::{Column, Table, text_at};
 use crate::eval::holds;
 use crate::expr::{CmpOp, Expr, Literal};
 use crate::logic::passes;
@@ -15,6 +15,21 @@ fn pick<T: Whole>(op: CmpOp, items: &[T], n: i128, rows: Vec<usize>) -> Vec<usiz
     for row in rows {
         if let Some(item) = items.get(row) {
             if passes(op, item.widen().cmp(&n)) {
+                kept.push(row);
+            }
+        }
+    }
+    kept
+}
+
+/// The rows whose text compares like that with `other`.
+fn pick_texts(op: CmpOp, bytes: &[u8], ends: &[u64], other: &[u8], rows: Vec<usize>) -> Vec<usize>
+    ensures { result ≡ specs.keep (specs.text_passes_at op bytes.now ends.now other.now) rows }
+{
+    let mut kept = Vec::new();
+    for row in rows {
+        if let Some(text) = text_at(bytes, ends, row) {
+            if passes(op, text.cmp(other)) {
                 kept.push(row);
             }
         }
@@ -48,6 +63,9 @@ pub fn select(condition: &Expr, table: &Table, rows: Vec<usize>) -> Vec<usize>
                     (Some(Column::Int32(items)), Literal::Int(n)) => return pick(*op, items, *n, rows),
                     (Some(Column::Int64(items)), Literal::Int(n)) => return pick(*op, items, *n, rows),
                     (Some(Column::Date(items)), Literal::Date(n)) => return pick(*op, items, *n as i128, rows),
+                    (Some(Column::Text(bytes, ends)), Literal::Text(text)) => {
+                        return pick_texts(*op, bytes, ends, text, rows);
+                    }
                     _ => {}
                 },
                 _ => {}

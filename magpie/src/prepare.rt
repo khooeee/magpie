@@ -1,7 +1,7 @@
 //! Gets a query ready to run.
 
-use engine::{Table, Value, choose, run, show, shown_slots, slots_of};
-use sql::{Plan, parse_select, plan};
+use engine::{Query, Table, Value, choose, possible_rows, quick_slots, run, show, shown_slots, slots_of};
+use sql::{ColType, Plan, parse_select, plan};
 use storage::{StoredTable, open_table};
 
 /// A planned query with the columns that it reads.
@@ -30,6 +30,25 @@ fn prepare_rows(stored: &StoredTable, plan: Plan) -> Result<Prepared, String> {
     Ok(Prepared { plan, table, chosen: Some((0..rows.len()).collect()) })
 }
 
+/// It is faster to read whole columns unless fewer than one row in so many is needed.
+const SOME: usize = 8;
+
+/// The rows that `WHERE` may be true on, if columns of numbers alone rule out most of the others.
+fn rows_needed(stored: &StoredTable, query: &Query) -> Result<Option<Vec<usize>>, String> {
+    let filter = match &query.filter {
+        Some(filter) => filter,
+        None => return Ok(None),
+    };
+    let quick: Vec<bool> = stored.schema.columns.iter().map(|column| column.kind != ColType::Text).collect();
+    let slots = quick_slots(filter, &quick);
+    if slots.is_empty() {
+        return Ok(None);
+    }
+    let table = stored.read_table(&slots)?;
+    let rows = possible_rows(filter, &quick, &table, 0, table.rows, shares());
+    Ok(if rows.len() < stored.rows / SOME { Some(rows) } else { None })
+}
+
 pub fn prepare(db: &str, sql: &str) -> Result<Prepared, String> {
     let select = parse_select(sql)?;
     let stored = open_table(db, &select.table)?;
@@ -37,7 +56,11 @@ pub fn prepare(db: &str, sql: &str) -> Result<Prepared, String> {
     if plan.query.grouping.is_none() {
         return prepare_rows(&stored, plan);
     }
-    let table = stored.read_table(&slots_of(&plan.query))?;
+    let slots = slots_of(&plan.query);
+    let table = match rows_needed(&stored, &plan.query)? {
+        Some(rows) => stored.read_rows(&slots, &rows)?,
+        None => stored.read_table(&slots)?,
+    };
     Ok(Prepared { plan, table, chosen: None })
 }
 

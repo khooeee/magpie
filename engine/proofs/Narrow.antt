@@ -1,0 +1,38 @@
+-- The quick conditions rule out only rows on which the filter is false.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Narrow ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌≤◌
+from Rattle.engine.crate.needs use
+    narrow-possible_rows-returns-goal, narrow-possible_rows-returns-then-to-lt20000-goal, narrow-rule_out-returns-goal,
+    narrow-rule_out-returns-then-is_quick-goal
+from Rattle.engine.specs.Lemmas.Narrowing use all_scanned_once, keep_twice, narrowed_join, ruled_out_by_both
+from Rattle.engine.specs.Scanning use holds_at
+from std.Logic use inl, inr
+
+pub narrow-rule_out-returns-then-is_quick {𝓁} : narrow-rule_out-returns-then-is_quick-goal {𝓁}
+narrow-rule_out-returns-then-is_quick facts =
+    grind (keep_twice (holds_at facts.args.filter.now facts.args.table) facts.args.rows, facts.select.ensures.value)
+
+pub narrow-rule_out-returns {𝓁} : narrow-rule_out-returns-goal {𝓁}
+narrow-rule_out-returns facts =
+    elim facts.match-filter.branch [
+      | inl way ↦
+          grind (ruled_out_by_both way.in-And.field-0 way.in-And.field-1 facts.args.table facts.args.rows way.rule_out.result
+              way.rule_out-in-And.result, way.rule_out.ensures.value, way.rule_out-in-And.ensures.value)
+      | inr way ↦ grind
+    ]
+
+pub narrow-possible_rows-returns-then-to-lt20000 {𝓁} : narrow-possible_rows-returns-then-to-lt20000-goal {𝓁}
+narrow-possible_rows-returns-then-to-lt20000 facts =
+    let args = facts.args in
+    grind (all_scanned_once args.filter.now args.table args.from args.to, facts.rule_out.ensures.value, facts.scan.ensures.value)
+
+pub narrow-possible_rows-returns {𝓁} : narrow-possible_rows-returns-goal {𝓁}
+narrow-possible_rows-returns facts =
+    let args = facts.args in
+    let low : args.from ≤ facts.middle.result = grind in
+    let high : facts.middle.result ≤ args.to = grind in
+    grind (narrowed_join args.filter.now args.table args.from facts.middle.result args.to facts.join-first.result.0
+        facts.join-first.result.1 low high, facts.join-first.ensures.value, facts.append.ensures)

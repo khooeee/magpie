@@ -112,9 +112,42 @@ class ManyRows(Database):
         self.expect("SELECT Page, Id FROM events WHERE Kind < 3000", [(row[3], row[0]) for row in many])
         self.expect("SELECT * FROM events WHERE Kind < 0", [])
 
+    def test_rows_that_numbers_rule_out(self):
+        def pages(rows):
+            counts = {}
+            for row in rows:
+                counts[row[3]] = counts.get(row[3], 0) + 1
+            return list(counts.items())
+
+        # Rows in short runs, from the first row on, and rows that are far apart.
+        runs = [row for row in self.rows if row[2] < -45]
+        self.assertEqual(runs[:6], self.rows[:5] + [self.rows[100]])
+        apart = [row for row in self.rows if row[1] < 3000]
+        for some in (runs, apart):
+            self.assertLess(len(some), len(self.rows) / 8)
+        by_page = "SELECT Page, COUNT(*) FROM events WHERE {} GROUP BY Page"
+        self.expect(by_page.format("Size < -45"), pages(runs))
+        self.expect(by_page.format("Kind < 3000"), pages(apart))
+        self.expect(by_page.format("Page LIKE '/page/7%' AND Size < -45 AND Page <> '/page/7'"),
+                    pages(row for row in runs if row[3].startswith("/page/7")))
+        self.expect(by_page.format("Size < -45 AND (Kind < 3000 OR Page LIKE '/page/7%')"),
+                    pages(row for row in runs if row[1] < 3000 or row[3].startswith("/page/7")))
+        self.expect(by_page.format("Kind < 0"), [])
+        self.expect("SELECT COUNT(*), SUM(Id), MIN(Page) FROM events WHERE Kind < 3000",
+                    [(len(apart), sum(row[0] for row in apart), min(row[3] for row in apart))])
+        self.expect("SELECT COUNT(*) FROM events WHERE Kind < 0", [(0,)])
+
+        # Here text alone rules out rows, or numbers rule out too few.
+        for op, test in (("<", str.__lt__), (">=", str.__ge__), ("=", str.__eq__)):
+            page = self.rows[77][3]
+            self.expect(by_page.format(f"Page {op} '{page}'"), pages(row for row in self.rows if test(row[3], page)))
+        self.expect(by_page.format("Size > -45 AND Page < '/page/2'"),
+                    pages(row for row in self.rows if row[2] > -45 and row[3] < "/page/2"))
+
     def test_damage(self):
         with (self.db / "events" / "3.ends").open("r+b") as file:
             file.write(b"\xff" * 8)
         self.command("query", "SELECT COUNT(*) FROM events WHERE Page LIKE '%x'", error="is damaged")
         self.command("query", "SELECT Page FROM events LIMIT 1", error="is damaged")
+        self.command("query", "SELECT Page, COUNT(*) FROM events WHERE Size < -45 GROUP BY Page", error="is damaged")
         self.expect("SELECT Page FROM events LIMIT 1 OFFSET 5", [self.rows[5][3:]])

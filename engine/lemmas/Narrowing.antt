@@ -1,0 +1,51 @@
+-- Ruling out rows on which a filter is false doesn't change which rows it keeps.
+
+from Prim.Native.Nat use ℕ, ◌-◌, ◌≤◌
+from Rattle.engine.specs.Aggregates use keep
+from Rattle.engine.specs.Lemmas.Lists use keep_all, keep_append, keep_keep, keep_same
+from Rattle.engine.specs.Lemmas.Scanning use kept_by_both, scanned_join
+from Rattle.engine.specs.Scanning use holds_at, numbers, scanned
+from Rattle.engine.types use column-Table as Table, expr-Expr as Expr
+from RattleOwnership.References use RefValue
+from std.Bool use Bool, ◌&&◌
+from std.List use List, ◌++◌
+from std.Option use none, some
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+keep_swap : (one other : ℕ → Bool) (rows : List ℕ) → keep one (keep other rows) ≡ keep other (keep one rows)
+keep_swap one other rows =
+    keep_keep one other rows
+    ∙ keep_same (λ row. other row && one row) (λ row. one row && other row) (λ row. grind) rows
+    ∙ sym (keep_keep other one rows)
+
+pub keep_twice : (test : ℕ → Bool) (rows : List ℕ) → keep test (keep test rows) ≡ keep test rows
+keep_twice test rows = keep_keep test test rows ∙ keep_same (λ row. test row && test row) test (λ row. grind) rows
+
+pub ruled_out_by_both : (a b : Expr) (table : RefValue Table) (rows first second : List ℕ)
+    → keep (holds_at a table) first ≡ keep (holds_at a table) rows
+    → keep (holds_at b table) second ≡ keep (holds_at b table) first
+    → keep (holds_at (Expr.And a b) table) second ≡ keep (holds_at (Expr.And a b) table) rows
+ruled_out_by_both a b table rows first second by_a by_b =
+    sym (kept_by_both a b table second)
+    ∙ keep_swap (holds_at b table) (holds_at a table) second
+    ∙ ap (keep (holds_at a table)) by_b
+    ∙ keep_swap (holds_at a table) (holds_at b table) first
+    ∙ ap (keep (holds_at b table)) by_a
+    ∙ kept_by_both a b table rows
+
+pub narrowed_join : (filter : Expr) (table : RefValue Table) (from middle to : ℕ) (first second : List ℕ)
+    → from ≤ middle
+    → middle ≤ to
+    → keep (holds_at filter table) first ≡ scanned (some filter) table from middle
+    → keep (holds_at filter table) second ≡ scanned (some filter) table middle to
+    → keep (holds_at filter table) (first ++ second) ≡ scanned (some filter) table from to
+narrowed_join filter table from middle to first second low high one other =
+    keep_append (holds_at filter table) first second
+    ∙ ap (◌++ keep (holds_at filter table) second) one
+    ∙ ap (scanned (some filter) table from middle ++◌) other
+    ∙ scanned_join (some filter) table from middle to low high
+
+-- Without a filter all the rows are scanned.
+pub all_scanned_once : (filter : Expr) (table : RefValue Table) (from to : ℕ)
+    → keep (holds_at filter table) (scanned none table from to) ≡ scanned (some filter) table from to
+all_scanned_once filter table from to = ap (keep (holds_at filter table)) (keep_all (numbers from (to - from)))
