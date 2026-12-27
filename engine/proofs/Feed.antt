@@ -1,0 +1,195 @@
+-- Groups take in the values of many rows.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Feed ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ
+from Rattle.alloc.specs.Lemmas.Rules use set_again
+from Rattle.core.specs.Sequences.Slice use LendsAt
+from Rattle.engine.crate.needs use
+    feed-add_rows-loop-it-preserved-goal, feed-count_rows-loop-it-preserved-goal, feed-feed-returns-goal,
+    feed-sum_rows-loop-it-preserved-goal, feed-sum_whole-loop-it-preserved-goal
+from Rattle.engine.specs.Expressions use eval
+from Rattle.engine.specs.Lemmas.Aggregates use total_join
+from Rattle.engine.specs.Lemmas.Tallies use fed_all, none_fed, one_fed, out_fed
+from Rattle.engine.specs.Progress use IsStateOf
+from Rattle.engine.specs.Tables use at
+from Rattle.engine.specs.Tallies use HasRoom, IsCount, IsSum, IsTallyOf
+from Rattle.engine.specs.Values use is_null
+from Rattle.engine.types use row-Row as Row, tally-Tally as Tally, value-Value as Value
+from Rattle.std.specs.Lemmas.Hashed use by_option
+from RattleIntegers.Proofs.Integer use integers
+from native.List use get_elem?, get_elem?-eq-none, length, length-append, length-set
+from std.Bool use false
+from std.List use List, [], append_assoc, map, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use none
+from std.Path use subst, ◌≡◌
+
+pub feed-count_rows-loop-it-preserved {𝓁} : feed-count_rows-loop-it-preserved-goal {𝓁}
+feed-count_rows-loop-it-preserved facts =
+    let (done, split, count, before) = facts.loop-it.invariant in
+    let it = facts.in-Some.field-0.now in
+    let old = facts.args.counts.old in
+    let now = facts.loop-it.counts in
+    let source : ℕ → List Value = λ row. [ eval facts.args.argument.now (Row.Stored facts.args.table row) ] in
+    let value = eval facts.args.argument.now (Row.Stored facts.args.table it.0) in
+    let done_now : facts.args.placed.now ≡ (done ++ [ it ]) ++ facts.borrow-next.new =
+      grind (split, append_assoc done [ it ] facts.borrow-next.new) in
+    elim facts.after-if-counts_all.branch [
+      | inl way ↦
+          let is_known : is_null value ≡ false =
+            elim way.after-if-counts_all-2.branch [
+              | inl all ↦ elim facts.after-match-argument.branch [ | inl number ↦ grind | inr other ↦ absurd grind ]
+              | inr some_rows ↦ grind
+            ] in
+          elim way.match-get_mut.branch [
+            | inl here ↦
+                let item = here.in-Some-get_mut.field-0 in
+                let lent : LendsAt way.deref_mut.result it.1 item = grind in
+                (done ++ [ it ], done_now, grind (lent, count, length-set now it.1 item.new),
+                  grind
+                    (one_fed IsCount source done it old now count before item.old item.new (grind lent)
+                        (λ values is. grind (is, is_known, length-append values [ value ])),
+                      lent))
+            | inr lacks ↦
+                (done ++ [ it ], done_now, grind,
+                  out_fed IsCount source done it old now count before (get_elem?-eq-none now grind) facts.after-if-counts_all.counts)
+          ]
+      | inr way ↦
+          (done ++ [ it ], done_now, grind,
+            grind (none_fed IsCount source done it old now count before grind))
+    ]
+
+pub feed-sum_whole-loop-it-preserved {𝓁} : feed-sum_whole-loop-it-preserved-goal {𝓁}
+feed-sum_whole-loop-it-preserved g facts =
+    let (done, split, count, before) = facts.loop-it.invariant in
+    let it = facts.in-Some.field-0.now in
+    let old = facts.args.sums.old in
+    let now = facts.loop-it.sums in
+    let items = facts.args.items.now in
+    let source : ℕ → List Value = λ row. [ at (λ item. Value.Int (g.T-Whole.whole item)) items row ] in
+    let done_now : facts.args.placed.now ≡ (done ++ [ it ]) ++ facts.borrow-next.new =
+      grind (split, append_assoc done [ it ] facts.borrow-next.new) in
+    elim facts.after-match.branch [
+      | inl way ↦
+          let number = way.in-Some-2.field-0.now in
+          let item = way.in-Some-3.field-0 in
+          let lent : LendsAt facts.deref_mut.result it.1 item = grind in
+          let value : source it.0 ≡ [ Value.Int (g.T-Whole.whole number) ] = grind in
+          (done ++ [ it ], done_now, grind (lent, count, length-set now it.1 item.new),
+            grind
+              (one_fed IsSum source done it old now count before item.old item.new (grind lent)
+                  (λ values is.
+                    grind (is, value, length-append values (source it.0), total_join values (source it.0), integers)),
+                lent))
+      | inr way ↦
+          elim way.not-in-Some.branch [
+            | inl lacks ↦
+                let nothing : get_elem? items it.0 ≡ none = get_elem?-eq-none items grind in
+                let same : facts.borrow-deref_mut.new ≡ now =
+                  elim (by_option facts.get_mut.result) [
+                    | inl none' ↦ grind
+                    | inr (item, is) ↦
+                        let lent : LendsAt facts.deref_mut.result it.1 item = grind in
+                        grind (lent, set_again now it.1 item.old (grind lent))
+                  ] in
+                (done ++ [ it ], done_now, grind (same, count),
+                  grind (none_fed IsSum source done it old now count before (grind nothing), same))
+            | inr lacks ↦
+                (done ++ [ it ], done_now, grind,
+                  out_fed IsSum source done it old now count before (get_elem?-eq-none now grind) facts.borrow-deref_mut.new)
+          ]
+    ]
+
+pub feed-sum_rows-loop-it-preserved {𝓁} : feed-sum_rows-loop-it-preserved-goal {𝓁}
+feed-sum_rows-loop-it-preserved facts =
+    let (done, split, count, before) = facts.loop-it.invariant in
+    let it = facts.in-Some-next.field-0.now in
+    let old = facts.args.sums.old in
+    let now = facts.loop-it.sums in
+    let source : ℕ → List Value = λ row. [ eval facts.args.argument.now (Row.Stored facts.args.table row) ] in
+    let value = eval facts.args.argument.now (Row.Stored facts.args.table it.0) in
+    let done_now : facts.args.placed.now ≡ (done ++ [ it ]) ++ facts.borrow-next.new =
+      grind (split, append_assoc done [ it ] facts.borrow-next.new) in
+    elim facts.if-not-is_null.branch [
+      | inl way ↦
+          elim way.match-get_mut.branch [
+            | inl here ↦
+                let item = here.in-Some-get_mut.field-0 in
+                let lent : LendsAt way.deref_mut.result it.1 item = grind in
+                (done ++ [ it ], done_now, grind (lent, count, length-set now it.1 item.new),
+                  grind
+                    (one_fed IsSum source done it old now count before item.old item.new (grind lent)
+                        (λ values is. grind (is, length-append values [ value ], total_join values [ value ], integers)),
+                      lent))
+            | inr lacks ↦
+                (done ++ [ it ], done_now, grind,
+                  out_fed IsSum source done it old now count before (get_elem?-eq-none now grind) facts.if-not-is_null.sums)
+          ]
+      | inr way ↦
+          (done ++ [ it ], done_now, grind,
+            grind (none_fed IsSum source done it old now count before grind))
+    ]
+
+pub feed-add_rows-loop-it-preserved {𝓁} : feed-add_rows-loop-it-preserved-goal {𝓁}
+feed-add_rows-loop-it-preserved facts =
+    let (done, split, count, before) = facts.loop-it.invariant in
+    let it = facts.in-Some.field-0.now in
+    let old = facts.args.states.old in
+    let now = facts.loop-it.states in
+    let source : ℕ → List Value = λ row. [ eval facts.args.argument.now (Row.Stored facts.args.table row) ] in
+    let done_now : facts.args.placed.now ≡ (done ++ [ it ]) ++ facts.borrow-next.new =
+      grind (split, append_assoc done [ it ] facts.borrow-next.new) in
+    elim facts.match-get_mut.branch [
+      | inl way ↦
+          let item = way.in-Some-get_mut.field-0 in
+          let lent : LendsAt facts.deref_mut.result it.1 item = grind in
+          (done ++ [ it ], done_now, grind (lent, count, length-set now it.1 item.new),
+            λ function.
+              grind
+                (one_fed (IsStateOf function) source done it old now count (before function) item.old item.new (grind lent)
+                    (λ values is. grind (way.add.ensures.value function values is)),
+                  lent))
+      | inr lacks ↦
+          (done ++ [ it ], done_now, grind,
+            λ function.
+              out_fed (IsStateOf function) source done it old now count (before function) (get_elem?-eq-none now grind)
+                facts.borrow-deref_mut.new)
+    ]
+
+pub feed-feed-returns {𝓁} : feed-feed-returns-goal {𝓁}
+feed-feed-returns facts rows_for within before =
+    let agg = facts.args.agg.now in
+    let argument = eval agg.argument in
+    let placed = facts.args.placed.now in
+    let count = facts.args.count in
+    let source : ℕ → List Row = λ row. [ Row.Stored facts.args.table row ] in
+    let values_for : ℕ → List Value = λ place. map argument (rows_for place) in
+    let (ready, room) = facts.make_room.ensures.value values_for before in
+    elim facts.match-tally.branch [
+      | inl way ↦
+          let old = way.in-Counts.field-0 in
+          let new = way.borrow-counts.new in
+          let is = subst (IsTallyOf agg.function values_for) {y = Tally.Counts old} grind ready in
+          grind
+            (is.0,
+              fed_all IsCount argument rows_for source placed count old new
+                (subst (HasRoom count) {y = Tally.Counts old} grind room) within way.count_rows.ensures.value is.1)
+      | inr (inl way) ↦
+          let old = way.in-Sums.field-1 in
+          let new = way.borrow-sums.new in
+          let is = subst (IsTallyOf agg.function values_for) {y = Tally.Sums way.in-Sums.field-0 old} grind ready in
+          grind
+            (is.0,
+              fed_all IsSum argument rows_for source placed count old new
+                (subst (HasRoom count) {y = Tally.Sums way.in-Sums.field-0 old} grind room) within way.sum_rows.ensures.value is.1)
+      | inr (inr way) ↦
+          let old = way.in-States.field-0 in
+          let new = way.borrow-states.new in
+          let is = subst (IsTallyOf agg.function values_for) {y = Tally.States old} grind ready in
+          grind
+            (is.0,
+              fed_all (IsStateOf agg.function) argument rows_for source placed count old new
+                (subst (HasRoom count) {y = Tally.States old} grind room) within (way.add_rows.ensures.value agg.function) is.1)
+    ]

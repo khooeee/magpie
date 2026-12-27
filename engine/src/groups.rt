@@ -4,10 +4,7 @@
 
 use crate::column::Table;
 use crate::expr::Expr;
-use crate::group::{Group, absorb_all, add_row, new_states};
 use crate::keys::have_same_key;
-use crate::plan::Grouping;
-use crate::row::Row;
 use crate::slow::are_same;
 use crate::value::Value;
 
@@ -15,10 +12,20 @@ ghost { from std.List use map };
 ghost { from native.List use get_elem?, length };
 ghost { from std.Option use some };
 
+#[derive(Drop)]
+pub struct Group {
+    /// The hash of the key.
+    pub hash: u64,
+    /// The first row that has the key.
+    pub first: usize,
+    /// One more than the place of the group before it in its slot, or 0.
+    pub next: usize,
+}
+
 /// The groups in the order in which their keys first appear.
 #[derive(Drop)]
 pub struct Groups<'a> {
-    pub list: Vec<Group<'a>>,
+    pub list: Vec<Group>,
     /// The low bits of a hash pick a slot. This has one more than the place of the last group in each slot, or 0.
     /// From there each group leads to the one before it.
     pub heads: Vec<usize>,
@@ -39,6 +46,7 @@ pub fn no_groups<'a>(count: usize) -> Groups<'a>
     Groups { list: Vec::new(), heads: vec![0; slots], keys: Vec::new() }
 }
 
+#[inline]
 fn slot_of(hash: u64, slots: usize) -> usize
     ensures { result ≡ specs.slot_in hash slots }
 {
@@ -46,6 +54,7 @@ fn slot_of(hash: u64, slots: usize) -> usize
 }
 
 /// Does the group in this place, whose first row this is, have the row's key?
+#[inline]
 fn has_key<'a>(
     keys: &[&Expr], table: &Table, groups: &Groups<'a>, place: usize, first: usize, row: usize, key: &[Value<'_>],
 ) -> bool
@@ -67,6 +76,7 @@ fn has_key<'a>(
 }
 
 /// Where the group with this row's key is.
+#[inline]
 fn find<'a>(
     keys: &[&Expr], table: &Table, groups: &Groups<'a>, hash: u64, row: usize, key: &[Value<'_>],
 ) -> Option<usize>
@@ -98,7 +108,8 @@ fn find<'a>(
 }
 
 /// Puts a group at the head of its slot, where `head` is one more than the group's place.
-fn link<'a>(heads: &mut Vec<usize>, group: &mut Group<'a>, head: usize)
+#[inline]
+fn link(heads: &mut Vec<usize>, group: &mut Group, head: usize)
     ensures group { specs.bare group.new ≡ specs.bare group.old }
     ensures linked {
         (links : List (ℕ × ℕ))
@@ -136,7 +147,8 @@ fn grow<'a>(groups: &mut Groups<'a>)
 }
 
 /// Adds a group whose key is new.
-fn add_group<'a>(groups: &mut Groups<'a>, mut group: Group<'a>, key: &Vec<Value<'a>>)
+#[inline]
+fn add_group<'a>(groups: &mut Groups<'a>, mut group: Group, key: &Vec<Value<'a>>)
     ensures list { map specs.bare groups.new.list ≡ map specs.bare (groups.old.list ++ [ group ]) }
     ensures linked {
         specs.AreLinked groups.old.heads (specs.links_of groups.old.list)
@@ -159,47 +171,26 @@ fn add_group<'a>(groups: &mut Groups<'a>, mut group: Group<'a>, key: &Vec<Value<
     groups.list.push(group);
 }
 
-/// Feeds a row to the group that has its key, which is a new one if there was none.
-pub fn take_row<'a>(
-    grouping: &'a Grouping, keys: &[&Expr], table: &'a Table, groups: &mut Groups<'a>, hash: u64, row: usize,
-    key: &Vec<Value<'a>>,
-)
+/// The place of the group with this row's key, which is a new one if there was none.
+#[inline]
+pub fn place_row<'a>(
+    keys: &[&Expr], table: &Table, groups: &mut Groups<'a>, hash: u64, row: usize, key: &Vec<Value<'a>>,
+) -> usize
     ensures {
         let like = specs.likeness keys.now table in
-        (rows : List ℕ)
-        → hash ≡ like.hash row
+        hash ≡ like.hash row
         → specs.IsKeyIfAny like row key.now
-        → specs.AreGathered like grouping.now.aggs table rows groups.old
-        → specs.AreGathered like grouping.now.aggs table (rows ++ [ row ]) groups.new
+        → (rows : List ℕ)
+        → specs.AreFound like rows groups.old
+        → specs.AreFound like (rows ++ [ row ]) groups.new
+          × (specs.place_of like.alike row (specs.firsts_of groups.new.list) ≡ some result)
     }
 {
     match find(keys, table, groups, hash, row, key) {
-        Some(place) => match groups.list.get_mut(place) {
-            Some(group) => return add_row(&grouping.aggs, &mut group.states, Row::Stored(table, row)),
-            None => return,
-        },
+        Some(place) => return place,
         None => {}
     }
-    let mut states = new_states(&grouping.aggs);
-    add_row(&grouping.aggs, &mut states, Row::Stored(table, row));
-    add_group(groups, Group { hash, first: row, next: 0, states }, key);
-}
-
-/// Takes in a group of later rows, whose key may have a group already.
-pub fn take_group<'a>(
-    keys: &[&Expr], table: &'a Table, groups: &mut Groups<'a>, group: Group<'a>, key: &Vec<Value<'a>>,
-)
-    ensures {
-        let like = specs.likeness keys.now table in
-        specs.IsKeyIfAny like group.first key.now → specs.TakesIn like groups.old group groups.new
-    }
-{
-    match find(keys, table, groups, group.hash, group.first, key) {
-        Some(place) => match groups.list.get_mut(place) {
-            Some(earlier) => return absorb_all(&mut earlier.states, &group.states),
-            None => return,
-        },
-        None => {}
-    }
-    add_group(groups, group, key);
+    let place = groups.list.len();
+    add_group(groups, Group { hash, first: row, next: 0 }, key);
+    place
 }

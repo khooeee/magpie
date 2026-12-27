@@ -7,6 +7,7 @@ from Rattle.core.specs.Lemmas.Traits.Hash use same_bool, same_int, same_text
 from Rattle.core.specs.Traits.Cmp use
     Equal, Greater, IsTotalOrder, Less, Ordering, and_then, bool_cmp, by_tests, int_cmp, is_eq, nat_cmp, reversed,
     text_cmp
+from Rattle.engine.specs.Keys use word_of
 from Rattle.engine.specs.Values use compare, divisor, hash_of, rank, same
 from Rattle.engine.types use value-Value as Value
 from RattleIntegers.Integer use floor_div, negative, negsuc, pos, ℤ, ◌*ℤ◌, ◌<ℤ◌
@@ -141,6 +142,13 @@ same_ratio (x, m) (y, n) e = same_whole x y m n (same_int (x *ℤ divisor n) (y 
 
 pub same_hash : (x y : Value) → same x y ≡ true → (state : hash.State) → hash_of x state ≡ hash_of y state
 same_hash x y e state =
+    grind_qf
+      (e, same_bool (bool_part x) (bool_part y), same_int (int_part x) (int_part y),
+        same_ratio (ratio_part x) (ratio_part y), same_text (text_part x) (text_part y))
+
+-- So they add the same word to a hash.
+pub same_word : (x y : Value) → same x y ≡ true → word_of x ≡ word_of y
+same_word x y e =
     grind_qf
       (e, same_bool (bool_part x) (bool_part y), same_int (int_part x) (int_part y),
         same_ratio (ratio_part x) (ratio_part y), same_text (text_part x) (text_part y))

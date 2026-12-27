@@ -1,30 +1,15 @@
-//! One group of `GROUP BY`: its first row, and the state of each aggregate.
+//! All the rows as one group, for a query without keys: the state of each aggregate.
 
-use crate::aggregate::{Accumulator, one_more};
+use crate::aggregate::Accumulator;
 use crate::column::Table;
-use crate::eval::value_of;
-use crate::expr::{Expr, Literal};
-use crate::plan::{Agg, Grouping, OrderKey};
-use crate::row::Row;
+use crate::expr::Expr;
+use crate::plan::{Agg, Grouping};
+use crate::scan::{FEWEST, scan};
 use crate::sum::{Known, add_rows};
-use crate::value::Value;
-
-ghost { from std.List use map };
-ghost { from native.List use get_elem? };
-
-#[derive(Drop)]
-pub struct Group<'a> {
-    /// The hash of the key.
-    pub hash: u64,
-    /// The first row that has the key.
-    pub first: usize,
-    /// One more than the place of the group before it in its slot, or 0.
-    pub next: usize,
-    pub states: Vec<Accumulator<'a>>,
-}
+use std::thread::join;
 
 /// The states of the aggregates of no rows.
-pub fn new_states<'a>(aggs: &[Agg]) -> Vec<Accumulator<'a>>
+fn new_states<'a>(aggs: &[Agg]) -> Vec<Accumulator<'a>>
     ensures { specs.AreStatesOf aggs.now [] result }
 {
     let mut states = Vec::with_capacity(aggs.len());
@@ -34,43 +19,8 @@ pub fn new_states<'a>(aggs: &[Agg]) -> Vec<Accumulator<'a>>
     states
 }
 
-/// Feeds a row to an aggregate. `COUNT(*)` takes in every row, whatever is in it.
-fn add_one<'a>(agg: &'a Agg, state: &mut Accumulator<'a>, row: Row<'a, '_>)
-    ensures {
-        (rows : List types.row-Row)
-        → specs.IsStateOf agg.now.function (specs.known (map (specs.eval agg.now.argument) rows)) state.old
-        → specs.IsStateOf agg.now.function (specs.known (map (specs.eval agg.now.argument) (rows ++ [ row ]))) state.new
-    }
-{
-    match (&agg.argument, &mut *state) {
-        (Expr::Constant(Literal::Int(_)), Accumulator::Count(count)) => {
-            *count = one_more(*count);
-            return;
-        }
-        _ => {}
-    }
-    state.add(value_of(&agg.argument, row));
-}
-
-/// Feeds a row to every aggregate.
-pub fn add_row<'a>(aggs: &'a [Agg], states: &mut [Accumulator<'a>], row: Row<'a, '_>)
-    ensures {
-        (rows : List types.row-Row)
-        → specs.AreStatesOf aggs.now rows states.old
-        → specs.AreStatesOf aggs.now (rows ++ [ row ]) states.new
-    }
-{
-    match (aggs.split_first(), states.split_first_mut()) {
-        (Some((agg, later_aggs)), Some((state, later_states))) => {
-            add_one(agg, state, row);
-            add_row(later_aggs, later_states, row);
-        }
-        _ => {}
-    }
-}
-
 /// Feeds many rows to every aggregate, an aggregate at a time.
-pub fn add_all<'a>(aggs: &'a [Agg], states: &mut [Accumulator<'a>], table: &'a Table, rows: &[usize], known: &mut Known)
+fn add_all<'a>(aggs: &'a [Agg], states: &mut [Accumulator<'a>], table: &'a Table, rows: &[usize], known: &mut Known)
     ensures {
         (before : List types.row-Row)
         → specs.IsKnown table rows.now known.old
@@ -88,7 +38,7 @@ pub fn add_all<'a>(aggs: &'a [Agg], states: &mut [Accumulator<'a>], table: &'a T
 }
 
 /// Takes in the states that some later rows give.
-pub fn absorb_all<'a>(states: &mut [Accumulator<'a>], later: &[Accumulator<'a>])
+fn absorb_states<'a>(states: &mut [Accumulator<'a>], later: &[Accumulator<'a>])
     ensures {
         (aggs : List types.plan-Agg) (rows more : List types.row-Row)
         → specs.AreStatesOf aggs rows states.old
@@ -99,56 +49,37 @@ pub fn absorb_all<'a>(states: &mut [Accumulator<'a>], later: &[Accumulator<'a>])
     match (states.split_first_mut(), later.split_first()) {
         (Some((state, others)), Some((first, rest))) => {
             state.absorb(first);
-            absorb_all(others, rest);
+            absorb_states(others, rest);
         }
         _ => {}
     }
 }
 
-/// Puts the group's key and then its aggregates where the last group's were.
-pub fn set_values<'a>(values: &mut Vec<Value<'a>>, grouping: &'a Grouping, table: &'a Table, group: &Group<'a>)
-    ensures { values.new ≡ specs.values_in grouping.now table group.now }
+/// All the rows as one group.
+pub fn group_all<'a>(
+    grouping: &'a Grouping, filter: &'a Option<Expr>, table: &'a Table, from: usize, to: usize, parts: usize,
+) -> Vec<Accumulator<'a>>
+    requires { from ≤ to }
+    ensures { specs.AreStatesOf grouping.now.aggs (specs.stored table (specs.scanned filter.now table from to)) result }
 {
-    values.clear();
-    for key in &grouping.keys {
-        values.push(value_of(key, Row::Stored(table, group.first)));
+    if parts < 2 || to - from < FEWEST {
+        let mut states = new_states(&grouping.aggs);
+        add_all(&grouping.aggs, &mut states, table, &scan(filter, table, from, to), &mut Known::Nothing);
+        return states;
     }
-    for state in &group.states {
-        values.push(state.result());
-    }
-}
-
-/// One of those values, without the others. There is none past the end.
-fn value_in<'a>(slot: usize, grouping: &'a Grouping, table: &'a Table, group: &Group<'a>) -> Option<Value<'a>>
-    ensures { result ≡ get_elem? (specs.values_in grouping.now table group.now) slot }
-{
-    match grouping.keys.get(slot) {
-        Some(key) => return Some(value_of(key, Row::Stored(table, group.first))),
-        None => {}
-    }
-    match group.states.get(slot - grouping.keys.len()) {
-        Some(state) => return Some(state.result()),
-        None => {}
-    }
-    None
-}
-
-/// Puts what the keys of `ORDER BY` come to where the last group's were, without the rest of the group's row. It is
-/// false for an expression that this doesn't handle.
-pub fn set_order<'a>(
-    keys: &mut Vec<Value<'a>>, order: &[OrderKey], grouping: &'a Grouping, table: &'a Table, group: &Group<'a>,
-) -> bool
-    ensures { result ≡ true → keys.new ≡ specs.values_of order.now (specs.built (specs.values_in grouping.now table group.now)) }
-{
-    keys.clear();
-    for key in order {
-        match &key.expr {
-            Expr::Slot(slot) => match value_in(*slot, grouping, table, group) {
-                Some(value) => keys.push(value),
-                None => return false,
-            },
-            _ => return false,
+    let middle = from + (to - from) / 2;
+    let (mut first, second) = join(
+        move || requires { from ≤ middle }
+        ensures {
+            specs.AreStatesOf grouping.now.aggs (specs.stored table (specs.scanned filter.now table from middle)) result
         }
-    }
-    true
+        { group_all(grouping, filter, table, from, middle, parts / 2) },
+        move || requires { middle ≤ to }
+        ensures {
+            specs.AreStatesOf grouping.now.aggs (specs.stored table (specs.scanned filter.now table middle to)) result
+        }
+        { group_all(grouping, filter, table, middle, to, parts / 2) },
+    );
+    absorb_states(&mut first, &second);
+    first
 }

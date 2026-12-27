@@ -1,0 +1,56 @@
+-- One more row has a group, which may be new.
+
+from Prim.Native.Nat use ℕ
+from Rattle.engine.specs.Grouping use AreFound, AreLinked, HaveKeys, bare, firsts_of, links_of, place_of
+from Rattle.engine.specs.Keys use Likeness
+from Rattle.engine.specs.Lemmas.Bare use same_firsts
+from Rattle.engine.specs.Lemmas.Distinct use among_distinct, distinct_append
+from Rattle.engine.specs.Lemmas.Groups use absent, place_last, present
+from Rattle.engine.specs.Lemmas.Indexing use one_more_indexed
+from Rattle.engine.specs.Lemmas.Keys use IsLikeness
+from Rattle.engine.specs.Lemmas.Lists use map_append
+from Rattle.engine.specs.Progress use among
+from Rattle.engine.types use groups-Group as Group, groups-Groups as Groups
+from native.List use length, length-map
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Option use none, some
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+mod _ {like : Likeness} (is_like : IsLikeness like) (rows : List ℕ) (row : ℕ) where
+  among_rows : (groups : Groups)
+      → AreFound like rows groups
+      → among like.alike row rows ≡ among like.alike row (firsts_of groups.list)
+  among_rows groups before = sym (ap (among like.alike row) before.0 ∙ among_distinct is_like.laws row rows)
+
+  pub row_known : (groups : Groups) (place : ℕ)
+      → AreFound like rows groups
+      → place_of like.alike row (firsts_of groups.list) ≡ some place
+      → AreFound like (rows ++ [ row ]) groups
+  row_known groups place before there =
+      (before.0
+          ∙ sym (distinct_append is_like.laws rows row
+            ∙ grind (among_rows groups before, present like.alike row (firsts_of groups.list) place there)),
+        before.1)
+
+  pub row_new : (old new : Groups) (hash : ℕ)
+      → AreFound like rows old
+      → hash ≡ like.hash row
+      → place_of like.alike row (firsts_of old.list) ≡ none
+      → map bare new.list ≡ map bare (old.list ++ [ record { hash = hash; first = row; next = 0 } ])
+      → AreLinked new.heads (links_of new.list)
+      → HaveKeys like new
+      → AreFound like (rows ++ [ row ]) new × (place_of like.alike row (firsts_of new.list) ≡ some (length old.list))
+  row_new old new hash before is_hash lacks list linked keys =
+      ((firsts ∙ ap (◌++ [ row ]) before.0
+            ∙ sym (distinct_append is_like.laws rows row
+              ∙ grind (among_rows old before, absent like.alike row (firsts_of old.list) lacks)),
+          one_more_indexed is_like old new group before.1 is_hash lacks list linked keys),
+        ap (place_of like.alike row) firsts
+        ∙ place_last like.alike row (firsts_of old.list) lacks (is_like.laws.refl row)
+        ∙ ap some (length-map old.list λ (it : Group). it.first))
+    where
+      group : Group
+      group = record { hash = hash; first = row; next = 0 }
+
+      firsts : firsts_of new.list ≡ firsts_of old.list ++ [ row ]
+      firsts = same_firsts new.list (old.list ++ [ group ]) list ∙ map_append (λ (it : Group). it.first) old.list [ group ]

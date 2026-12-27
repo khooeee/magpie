@@ -1,18 +1,69 @@
 -- Which rows have the same key. The rows are known by their numbers.
 
-from Prim.Native.Nat use ℕ
+from Prim.Native.Nat use bit_xor, ℕ, ◌%◌, ◌*◌, ◌/◌, ◌^◌
 use Rattle.core.specs.Traits.Hash as hash
 from Rattle.engine.specs.Answer use same_key
 from Rattle.engine.specs.Expressions use eval, eval_all
-from Rattle.engine.specs.Tables use slot
-from Rattle.engine.specs.Values use hash_of
+from Rattle.engine.specs.Tables use at, slot
+from Rattle.engine.specs.Values use hash_of, same
 from Rattle.engine.types use column-Table as Table, expr-Expr as Expr, row-Row as Row, value-Value as Value
 from RattleGenerated.Prelude use ⊤
+from RattleIntegers.Integer use modulo, ℤ
 from RattleOwnership.References use RefValue
+from native.List use get_elem?
 from std.Bool use Bool
 from std.List use List, [], map, ◌∷◌
 from std.Logic use ◌≢◌
+from std.Option use none, some
 from std.Path use ◌≡◌
+
+-- ---- Hashes
+
+-- The hash of a key without any values.
+abbrev pub no_hash : ℕ
+no_hash = 2611923443488327891
+
+-- Mixes a word into a hash.
+abbrev pub mix : (hash word : ℕ) → ℕ
+mix hash word =
+    let product = (bit_xor hash word * 11400714819323198485) % 2 ^ 64 in
+    bit_xor product (product / 2 ^ 32)
+
+-- The lowest 64 bits of a whole number.
+abbrev pub low_word : ℤ → ℕ
+low_word n = modulo n (2 ^ 128) % 2 ^ 64
+
+-- What a value adds to the hash of its key.
+abbrev pub word_of : Value → ℕ
+word_of (Value.Int n) = low_word n
+word_of (Value.Date days) = low_word days
+word_of (Value.Timestamp seconds) = low_word seconds
+word_of value = (hash_of value hash.seed).word
+
+abbrev pub mix_all : (hash : ℕ) → List Value → ℕ
+mix_all hash [] = hash
+mix_all hash (value ∷ rest) = mix_all (mix hash (word_of value)) rest
+
+abbrev pub hash_of_key : List Value → ℕ
+hash_of_key = mix_all no_hash
+
+-- Mixes the words that some rows have into the hashes that they come after.
+abbrev pub mixed : (word_for : ℕ → ℕ) → ℕ × ℕ → ℕ × ℕ
+mixed word_for it = (mix it.0 (word_for it.1), it.1)
+
+abbrev pub word_on : Expr → RefValue Table → ℕ → ℕ
+word_on key table row = word_of (eval key (Row.Stored table row))
+
+-- The word of a number in a column. There is null past the end.
+abbrev pub word_at : {A : Type 0} → (whole : A → ℤ) → List A → ℕ → ℕ
+word_at whole items row = elim (get_elem? items row) [ none ↦ word_of Value.Null | some item ↦ low_word (whole item) ]
+
+-- ---- Likeness
+
+-- Are the numbers of two rows the same?
+abbrev pub is_same_at : {A : Type 0} → (whole : A → ℤ) → List A → (one other : ℕ) → Bool
+is_same_at whole items one other =
+    same (at (λ item. Value.Int (whole item)) items one) (at (λ item. Value.Int (whole item)) items other)
 
 -- Tells apart the rows that go to different groups. Rows that are alike have the same hash.
 pub record Likeness : Type 0 where
@@ -27,7 +78,7 @@ abbrev pub alike_by : List (RefValue Expr) → RefValue Table → ℕ → ℕ �
 alike_by keys table one other = same_key (key_at keys table one) (key_at keys table other)
 
 abbrev pub hash_by : List (RefValue Expr) → RefValue Table → ℕ → ℕ
-hash_by keys table row = (hash.each hash_of (key_at keys table row) hash.seed).word
+hash_by keys table row = hash_of_key (key_at keys table row)
 
 abbrev pub likeness : List (RefValue Expr) → RefValue Table → Likeness
 likeness keys table = record { alike = alike_by keys table; hash = hash_by keys table; key = key_at keys table }

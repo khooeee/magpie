@@ -1,0 +1,120 @@
+//! Offers the groups for the answer.
+
+use crate::aggregate::Accumulator;
+use crate::best::{Best, is_late, offer};
+use crate::choose::meets;
+use crate::column::Table;
+use crate::eval::value_of;
+use crate::expr::Expr;
+use crate::gather::Gathered;
+use crate::plan::{Grouping, OrderKey, Query};
+use crate::row::Row;
+use crate::tally::{Tally, result_at};
+use crate::value::Value;
+
+ghost { from native.List use get_elem? };
+ghost { from std.List use map };
+
+/// Puts the group's key, which its first row has, and then its aggregates where the last group's were.
+fn set_values<'a>(
+    values: &mut Vec<Value<'a>>, grouping: &'a Grouping, table: &'a Table, tallies: &[Tally<'a>], place: usize, first: usize,
+)
+    ensures { values.new ≡ specs.values_in grouping.now table tallies.now place first }
+{
+    values.clear();
+    for key in &grouping.keys {
+        values.push(value_of(key, Row::Stored(table, first)));
+    }
+    for tally in tallies {
+        values.push(result_at(tally, place));
+    }
+}
+
+/// One of those values, without the others. There is none past the end.
+fn value_in<'a>(
+    slot: usize, grouping: &'a Grouping, table: &'a Table, tallies: &[Tally<'a>], place: usize, first: usize,
+) -> Option<Value<'a>>
+    ensures { result ≡ get_elem? (specs.values_in grouping.now table tallies.now place first) slot }
+{
+    match grouping.keys.get(slot) {
+        Some(key) => return Some(value_of(key, Row::Stored(table, first))),
+        None => {}
+    }
+    match tallies.get(slot - grouping.keys.len()) {
+        Some(tally) => return Some(result_at(tally, place)),
+        None => {}
+    }
+    None
+}
+
+/// Puts what the keys of `ORDER BY` come to where the last group's were, without the rest of the group's row. It is
+/// false for an expression that this doesn't handle.
+fn set_order<'a>(
+    keys: &mut Vec<Value<'a>>, order: &[OrderKey], grouping: &'a Grouping, table: &'a Table, tallies: &[Tally<'a>],
+    place: usize, first: usize,
+) -> bool
+    ensures {
+        result ≡ true
+        → keys.new ≡ specs.values_of order.now (specs.built (specs.values_in grouping.now table tallies.now place first))
+    }
+{
+    keys.clear();
+    for key in order {
+        match &key.expr {
+            Expr::Slot(slot) => match value_in(*slot, grouping, table, tallies, place, first) {
+                Some(value) => keys.push(value),
+                None => return false,
+            },
+            _ => return false,
+        }
+    }
+    true
+}
+
+pub fn offer_groups<'a>(
+    query: &'a Query, grouping: &'a Grouping, table: &'a Table, best: &mut Best<'a>, gathered: &Gathered<'a>,
+    count: Option<usize>,
+)
+    ensures {
+        specs.TakeGroups query.now grouping.now table count (specs.firsts_of gathered.now.groups.list) gathered.now.tallies
+          best.old best.new
+    }
+{
+    let (mut values, mut keys) = (Vec::new(), Vec::new());
+    let mut next = 0;
+    for group in &gathered.groups.list {
+        let place = next;
+        next += 1;
+        if set_order(&mut keys, &query.order, grouping, table, &gathered.tallies, place, group.first)
+            && is_late(&query.order, best, count, &keys, group.first)
+        {
+            continue;
+        }
+        set_values(&mut values, grouping, table, &gathered.tallies, place, group.first);
+        let row = Row::Built(&values);
+        if meets(&query.having, row) {
+            offer(&query.order, best, count, &mut keys, group.first, row, &values);
+        }
+    }
+}
+
+/// Offers the only group of a query without keys.
+pub fn offer_only<'a>(query: &'a Query, best: &mut Best<'a>, states: &[Accumulator<'a>], count: Option<usize>)
+    ensures {
+        let values = map specs.result_of states.now in
+        (candidate : ℕ → types.best-Candidate)
+        → specs.AreNumbered candidate
+        → candidate 0 ≡ record { keys = specs.values_of query.now.order (specs.built values); first = 0; values = values }
+        → specs.IsBestOf query.now.order candidate count [] best.old
+        → specs.IsBestOf query.now.order candidate count (specs.keep (specs.is_wanted query.now candidate) [ 0 ]) best.new
+    }
+{
+    let mut values = Vec::with_capacity(states.len());
+    for state in states {
+        values.push(state.result());
+    }
+    let row = Row::Built(&values);
+    if meets(&query.having, row) {
+        offer(&query.order, best, count, &mut Vec::new(), 0, row, &values);
+    }
+}

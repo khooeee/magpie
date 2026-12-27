@@ -1,0 +1,36 @@
+-- The hashes of many rows are those of their keys.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Hashes ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ
+from Rattle.engine.crate.needs use
+    hashes-hash_rows-loop-key-init-goal, hashes-hash_rows-loop-key-preserved-goal, hashes-hash_rows-returns-goal
+from Rattle.engine.specs.Keys use key_at, mix_all, mixed, no_hash, word_on
+from std.List use List, [], append-nil, map, map-map, ◌∷◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub hashes-hash_rows-loop-key-init {𝓁} : hashes-hash_rows-loop-key-init-goal {𝓁}
+hashes-hash_rows-loop-key-init facts =
+    let keys = facts.args.keys.now in
+    let table = facts.args.table in
+    let unmixed : ℕ → ℕ × ℕ = λ row. (no_hash, row) in
+    let mix_left : ℕ × ℕ → ℕ × ℕ = λ it. (mix_all it.0 (key_at keys table it.1), it.1) in
+    let hashed : map unmixed facts.args.rows.now ≡ facts.loop-row.hashed = grind (append-nil facts.loop-row.hashed) in
+    grind (sym (map-map mix_left unmixed facts.args.rows.now) ∙ ap (map mix_left) hashed)
+
+pub hashes-hash_rows-loop-key-preserved {𝓁} : hashes-hash_rows-loop-key-preserved-goal {𝓁}
+hashes-hash_rows-loop-key-preserved facts =
+    let key = facts.in-Some-next.field-0.now in
+    let table = facts.args.table in
+    let left = facts.borrow-next-2.new in
+    let mix_left : ℕ × ℕ → ℕ × ℕ = λ it. (mix_all it.0 (key_at left table it.1), it.1) in
+    let mix_one : ℕ × ℕ → ℕ × ℕ = mixed (word_on key.now table) in
+    grind (map-map mix_left mix_one facts.loop-key.hashed)
+
+left_alone : (items : List (ℕ × ℕ)) → map (λ (it : ℕ × ℕ). (mix_all it.0 [], it.1)) items ≡ items
+left_alone [] = refl
+left_alone (it ∷ rest) = ap (it ∷◌) (left_alone rest)
+
+pub hashes-hash_rows-returns {𝓁} : hashes-hash_rows-returns-goal {𝓁}
+hashes-hash_rows-returns facts = grind (left_alone facts.loop-key.hashed)

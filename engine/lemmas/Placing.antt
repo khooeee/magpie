@@ -1,0 +1,152 @@
+-- What the places of many rows or groups say of each group.
+
+from Prim.Native.Nat use suc, ℕ
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
+from Rattle.engine.specs.Aggregates use distinct, keep
+from Rattle.engine.specs.Grouping use AreApart, AreFound, ArePlaced, Places, TellGroups, firsts_of, hashes_of, numbered, place_of
+from Rattle.engine.specs.Keys use Likeness
+from Rattle.engine.specs.Lemmas.Distinct use distinct_two
+from Rattle.engine.specs.Lemmas.Groups use place_found, place_here, place_in, place_stays
+from Rattle.engine.specs.Lemmas.Keys use IsLikeness
+from Rattle.engine.specs.Lemmas.Lists use in_back, map_append
+from Rattle.engine.specs.Progress use among
+from Rattle.engine.specs.Sharing use goes_in, going_in, hashed, rows_in
+from Rattle.engine.specs.Tallies use AreWithin
+from Rattle.engine.types use groups-Group as Group, groups-Groups as Groups
+from native.Bool use eqb
+from native.List use get_elem?, length, length-map
+from std.Bool use Bool, false, not
+from std.List use List, [], append-nil, append_assoc, map, ◌++◌, ◌∷◌
+from std.Option use none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+mod _ (Is : (item row : ℕ) → Type 0) (alike : ℕ → ℕ → Bool) where
+  -- More first rows leave the places as they are.
+  placed_stay : (firsts more rows : List ℕ) (placed : List (ℕ × ℕ))
+      → ArePlaced Is alike firsts rows placed
+      → ArePlaced Is alike (firsts ++ more) rows placed
+  placed_stay _ _ [] [] _ = tt
+  placed_stay _ _ [] (_ ∷ _) it = absurd it
+  placed_stay _ _ (_ ∷ _) [] it = absurd it
+  placed_stay firsts more (row ∷ rows) (it ∷ rest) (is, there, later) =
+      (is, place_stays alike row firsts more it.1 there, placed_stay firsts more rows rest later)
+
+  placed_append : (firsts rows : List ℕ) (placed : List (ℕ × ℕ)) (row : ℕ) (it : ℕ × ℕ)
+      → ArePlaced Is alike firsts rows placed
+      → Is it.0 row
+      → place_of alike row firsts ≡ some it.1
+      → ArePlaced Is alike firsts (rows ++ [ row ]) (placed ++ [ it ])
+  placed_append _ [] [] _ _ _ is there = (is, there, tt)
+  placed_append _ [] (_ ∷ _) _ _ before _ _ = absurd before
+  placed_append _ (_ ∷ _) [] _ _ before _ _ = absurd before
+  placed_append firsts (_ ∷ rows) (_ ∷ placed) row it before is there =
+      (before.0, before.1, placed_append firsts rows placed row it before.2 is there)
+
+  pub all_within : (firsts rows : List ℕ) (placed : List (ℕ × ℕ))
+      → ArePlaced Is alike firsts rows placed
+      → AreWithin (length firsts) placed
+  all_within _ [] [] _ = tt
+  all_within _ [] (_ ∷ _) it = absurd it
+  all_within _ (_ ∷ _) [] it = absurd it
+  all_within firsts (row ∷ rows) (it ∷ rest) (_, there, later) =
+      (place_in alike row firsts it.1 there, all_within firsts rows rest later)
+
+mod _ (Is : (item row : ℕ) → Type 0) {like : Likeness} (is_like : IsLikeness like) where
+  pub one_placed : (done : List ℕ) (row : ℕ) (it : ℕ × ℕ) (placed : List (ℕ × ℕ)) (old now new : Groups)
+      → Places Is like done old now placed
+      → Is it.0 row
+      → ((rows : List ℕ)
+        → AreFound like rows now
+        → AreFound like (rows ++ [ row ]) new × (place_of like.alike row (firsts_of new.list) ≡ some it.1))
+      → Places Is like (done ++ [ row ]) old new (placed ++ [ it ])
+  one_placed done row it placed old now new earlier is places before found =
+      let (found_now, placed_now) = earlier before found in
+      let (found_new, there) = places (before ++ done) found_now in
+      let all = before ++ done in
+      let more = keep (λ y. not (among like.alike y all)) (distinct like.alike [ row ]) in
+      let firsts : firsts_of new.list ≡ firsts_of now.list ++ more =
+        found_new.0 ∙ distinct_two is_like.laws all [ row ] ∙ ap (◌++ more) (sym found_now.0) in
+      (subst (λ rows. AreFound like rows new) (append_assoc before done [ row ]) found_new,
+        placed_append Is like.alike (firsts_of new.list) done placed row it
+          (subst (λ firsts. ArePlaced Is like.alike firsts done placed) (sym firsts)
+            (placed_stay Is like.alike (firsts_of now.list) more done placed placed_now))
+          is there)
+
+  -- A row is in the place of the first row that is like it, and in no other.
+  pub its_place : (row : ℕ) (firsts : List ℕ) (place found first : ℕ)
+      → AreApart like.alike firsts
+      → place_of like.alike row firsts ≡ some found
+      → get_elem? firsts place ≡ some first
+      → eqb found place ≡ like.alike first row
+  its_place row firsts place found first are_apart there at =
+      by_bool (like.alike first row)
+        (λ e.
+          let here = place_here is_like.laws row first firsts place are_apart at (is_like.laws.symm row first ∙ e) in
+          grind (e, there, here))
+        λ e.
+          by_bool (eqb found place)
+            (λ same.
+              let (other, at_found, is) = place_found like.alike row firsts found there in
+              absurd (grind (e, same, at, at_found, is, is_like.laws.symm row first)))
+            λ differs. grind (e, differs)
+
+  pub no_place : (row : ℕ) (firsts : List ℕ) (place found : ℕ)
+      → place_of like.alike row firsts ≡ some found
+      → get_elem? firsts place ≡ none
+      → eqb found place ≡ false
+  no_place row firsts place found there lacks =
+      let (other, at_found, is) = place_found like.alike row firsts found there in
+      by_bool (eqb found place) (λ same. absurd (grind (same, lacks, at_found))) λ differs. differs
+
+-- Numbered groups, of which those in a bucket are kept, tell their hashes and places.
+pub told_groups : (like : Likeness) (bucket : ℕ) (before groups : List Group) (start : ℕ)
+    → length before ≡ start
+    → hashes_of groups ≡ map like.hash (firsts_of groups)
+    → TellGroups like (before ++ groups) (rows_in like bucket (firsts_of groups)) (going_in bucket (numbered start groups))
+told_groups _ _ _ [] _ _ _ = tt
+told_groups like bucket before (group ∷ rest) start count hashes =
+    let is_hash : group.hash ≡ like.hash group.first = grind hashes in
+    let all = before ++ group ∷ rest in
+    let later : TellGroups like all (rows_in like bucket (firsts_of rest)) (going_in bucket (numbered (suc start) rest)) =
+      subst (λ groups. TellGroups like groups (rows_in like bucket (firsts_of rest)) (going_in bucket (numbered (suc start) rest)))
+        (append_assoc before [ group ] rest)
+        (told_groups like bucket (before ++ [ group ]) rest (suc start) (grind (count_one before group, count)) (grind hashes)) in
+    let at : get_elem? (firsts_of all) start ≡ some group.first =
+      ap (λ firsts. get_elem? firsts start) (map_append (λ (it : Group). it.first) before (group ∷ rest))
+      ∙ ap (get_elem? (firsts_of before ++ firsts_of (group ∷ rest)))
+        (grind (count, length-map before (λ (it : Group). it.first)))
+      ∙ in_back (firsts_of before) (firsts_of (group ∷ rest)) 0 group.first refl in
+    by_bool (goes_in bucket group.hash)
+      (λ e.
+        subst (λ firsts. TellGroups like all firsts (going_in bucket (numbered start (group ∷ rest))))
+          {x = group.first ∷ rows_in like bucket (firsts_of rest)} (grind (e, is_hash))
+          (subst (TellGroups like all (group.first ∷ rows_in like bucket (firsts_of rest)))
+            {x = (group.hash, start) ∷ going_in bucket (numbered (suc start) rest)} (grind e) (is_hash, at, later)))
+      λ e.
+        subst (λ firsts. TellGroups like all firsts (going_in bucket (numbered start (group ∷ rest))))
+          {x = rows_in like bucket (firsts_of rest)} (grind (e, is_hash))
+          (subst (TellGroups like all (rows_in like bucket (firsts_of rest)))
+            {x = going_in bucket (numbered (suc start) rest)} (grind e) later)
+  where
+    count_one : (before : List Group) (group : Group) → length (before ++ [ group ]) ≡ suc (length before)
+    count_one [] _ = refl
+    count_one (_ ∷ rest) group = ap suc (count_one rest group)
+
+-- ---- One item at a time
+
+pub hashed_first : (like : Likeness) (rows : List ℕ) (it : ℕ × ℕ) (more : List (ℕ × ℕ))
+    → it ∷ more ≡ hashed like rows
+    → (first : ℕ) × (rest : List ℕ) × (rows ≡ first ∷ rest) × (it ≡ (like.hash first, first)) × (more ≡ hashed like rest)
+hashed_first _ [] _ _ e = absurd (grind e)
+hashed_first _ (first ∷ rest) _ _ e = (first, rest, refl, grind e, grind e)
+
+pub told_first : (like : Likeness) (groups : List Group) (firsts : List ℕ) (it : ℕ × ℕ) (more : List (ℕ × ℕ))
+    → TellGroups like groups firsts (it ∷ more)
+    → (first : ℕ) × (rest : List ℕ) × (firsts ≡ first ∷ rest) × (it.0 ≡ like.hash first)
+      × (get_elem? (firsts_of groups) it.1 ≡ some first) × TellGroups like groups rest more
+told_first _ _ [] _ _ it = absurd it
+told_first _ _ (first ∷ rest) _ _ it = (first, rest, refl, it.0, it.1, it.2)
+
+pub told_none : (like : Likeness) (groups : List Group) (firsts : List ℕ) → TellGroups like groups firsts [] → firsts ≡ []
+told_none _ _ [] _ = refl
+told_none _ _ (_ ∷ _) it = absurd it

@@ -1,12 +1,16 @@
--- Which keys have to be compared.
+-- Which keys have to be compared, and how.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Keys ⦃this_target : ThisTarget⦄ where
 
-from Rattle.engine.crate.needs use keys-deciding-loop-key-preserved-goal, keys-deciding-returns-goal
+from Rattle.core.specs.Lemmas.Traits.Cmp use list_ties
+from Rattle.core.specs.Traits.Cmp use is_eq, nat_cmp
+from Rattle.engine.crate.needs use
+    keys-deciding-loop-key-preserved-goal, keys-deciding-returns-goal, keys-is_same-returns-in-Some-goal
 from Rattle.engine.specs.Lemmas.Deciding use all_decided, key_decided, key_found
 from std.List use [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Logic use inl, inr
+from std.Path use refl
 
 pub keys-deciding-loop-key-preserved {𝓁} : keys-deciding-loop-key-preserved-goal {𝓁}
 keys-deciding-loop-key-preserved facts =
@@ -31,3 +35,7 @@ keys-deciding-returns facts table one other =
     let (done, split, before) = facts.loop-key.invariant in
     all_decided facts.args.keys.now table one other done facts.loop-key.found (before table one other)
       (grind (split, append-nil done))
+
+-- Texts are equal if their bytes are.
+pub keys-is_same-returns-in-Some {𝓁} : keys-is_same-returns-in-Some-goal {𝓁}
+keys-is_same-returns-in-Some facts = grind (list_ties (λ x y. is_eq (nat_cmp x y)) nat_cmp (λ _ _. refl))

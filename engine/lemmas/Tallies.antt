@@ -1,0 +1,201 @@
+-- More values for many places at once.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set_other, at_set_same, has_some, same_or_not
+from Rattle.engine.specs.Lemmas.Lists use behind_all, in_front, keep_append, map_append
+from Rattle.engine.specs.Progress use known
+from Rattle.engine.specs.Tallies use AreOf, AreWithin, Feeds, given, with_given
+from Rattle.engine.specs.Values use is_null
+from Rattle.engine.types use value-Value as Value
+from Rattle.std.specs.Lemmas.Hashed use by_option
+from native.Bool use eqb
+from native.List use get_elem?, length, replicate, set
+from std.Bool use cond, not
+from std.List use List, [], append-nil, append_assoc, map, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub given_append : {A : Type 0} (source : ℕ → List A) (done more : List (ℕ × ℕ)) (place : ℕ)
+    → given source (done ++ more) place ≡ given source done place ++ given source more place
+given_append _ [] _ _ = refl
+given_append source (it ∷ rest) more place =
+    let here = cond (eqb it.1 place) (source it.0) [] in
+    ap (here ++◌) (given_append source rest more place)
+    ∙ sym (append_assoc here (given source rest place) (given source more place))
+
+pub map_given : {A B : Type 0} (f : A → B) (source : ℕ → List A) (items : List (ℕ × ℕ)) (place : ℕ)
+    → map f (given source items place) ≡ given (λ it. map f (source it)) items place
+map_given _ _ [] _ = refl
+map_given f source (it ∷ rest) place =
+    let later = map_given f source rest place in
+    by_bool (eqb it.1 place)
+      (λ e. grind (e, later, map_append f (source it.0) (given source rest place)))
+      λ e. grind (e, later)
+
+within_split : (count : ℕ) (done : List (ℕ × ℕ)) (it : ℕ × ℕ)
+    → AreWithin count (done ++ [ it ])
+    → AreWithin count done × (it.1 < count)
+within_split _ [] _ within = (tt, within.0)
+within_split count (_ ∷ rest) it within =
+    let (later, last) = within_split count rest it within.1 in ((within.0, later), last)
+
+pub within_more : (count more : ℕ) (items : List (ℕ × ℕ)) → count ≤ more → AreWithin count items → AreWithin more items
+within_more _ _ [] _ _ = tt
+within_more count more (_ ∷ rest) few within = (omega only (few, within.0), within_more count more rest few within.1)
+
+known_append : (values more : List Value) → known (values ++ more) ≡ known values ++ known more
+known_append = keep_append λ value. not (is_null value)
+
+mod _ {A : Type 0} (Is : List Value → A → Type 0) where
+  -- What is known at one place.
+  abbrev Holds : List Value → Option A → Type 0
+  Holds values found = elim found [ none ↦ values ≡ [] | some item ↦ Is (known values) item ]
+
+  pub same_values : (one other : ℕ → List Value)
+      → ((place : ℕ) → one place ≡ other place)
+      → (items : List A) → AreOf Is one items → AreOf Is other items
+  same_values one other each items it place = subst (λ values. Holds values (get_elem? items place)) (each place) (it place)
+
+  pub there : (values_for : ℕ → List Value) (items : List A) (place : ℕ) (item : A)
+      → AreOf Is values_for items
+      → get_elem? items place ≡ some item
+      → Is (known (values_for place)) item
+  there values_for items place item it at = subst (Holds (values_for place)) at (it place)
+
+  pub lacking : (values_for : ℕ → List Value) (items : List A) (place : ℕ)
+      → AreOf Is values_for items
+      → get_elem? items place ≡ none
+      → values_for place ≡ []
+  lacking values_for items place it at = subst (Holds (values_for place)) at (it place)
+
+  -- One more item has taken in nothing yet.
+  pub one_more_room : (values_for : ℕ → List Value) (items : List A) (item : A)
+      → AreOf Is values_for items
+      → Is [] item
+      → AreOf Is values_for (items ++ [ item ])
+  one_more_room values_for items item it is place =
+      elim (by_option (get_elem? items place)) [
+        | inr (found, at) ↦ subst (Holds (values_for place)) (at ∙ sym (in_front items [ item ] place found at)) (it place)
+        | inl lacks ↦
+            let nothing = lacking values_for items place it lacks in
+            subst (λ values. Holds values (get_elem? (items ++ [ item ]) place)) (sym nothing)
+              (subst (Holds []) (sym (behind_all items [ item ] place lacks)) (at_most_one (place - length items)))
+      ]
+    where
+      at_most_one : (i : ℕ) → Holds [] (get_elem? [ item ] i)
+      at_most_one zero = is
+      at_most_one (suc _) = refl
+
+  pub more_room : (values_for : ℕ → List Value) (item : A)
+      → Is [] item
+      → (count : ℕ) (items : List A)
+      → AreOf Is values_for items
+      → AreOf Is values_for (items ++ replicate count item)
+  unfolding replicate
+  more_room values_for _ _ zero items it = subst (AreOf Is values_for) (sym (append-nil items)) it
+  more_room values_for item is (suc count) items it =
+      subst (AreOf Is values_for) (append_assoc items [ item ] (replicate count item))
+        (more_room values_for item is count (items ++ [ item ]) (one_more_room values_for items item it is))
+
+  -- Feeding what the items come to is the same as feeding the items.
+  pub fed_all : {B : Type 0} (f : B → Value) (items_for source : ℕ → List B) (items : List (ℕ × ℕ)) (count : ℕ) (old new : List A)
+      → count ≤ length old
+      → AreWithin count items
+      → Feeds Is (λ it. map f (source it)) items old new
+      → AreOf Is (λ place. map f (items_for place)) old
+      → AreOf Is (λ place. map f (with_given items_for source items place)) new
+  fed_all f items_for source items count old new room within feeds it =
+      let values_for : ℕ → List Value = λ place. map f (items_for place) in
+      let values_of : ℕ → List Value = λ it. map f (source it) in
+      same_values (with_given values_for values_of items) (λ place. map f (with_given items_for source items place))
+        (λ place.
+          ap (values_for place ++◌) (sym (map_given f source items place))
+          ∙ sym (map_append f (items_for place) (given source items place)))
+        new (feeds values_for (within_more count (length old) items room within) it)
+
+  mod _ (source : ℕ → List Value) (done : List (ℕ × ℕ)) (it : ℕ × ℕ) (old now : List A) (count : length now ≡ length old)
+      (before : Feeds Is source done old now) where
+    abbrev here : ℕ → List Value
+    here place = cond (eqb it.1 place) (source it.0) []
+
+    all_given : (values_for : ℕ → List Value) (place : ℕ)
+        → with_given values_for source done place ++ here place ≡ with_given values_for source (done ++ [ it ]) place
+    all_given values_for place =
+        append_assoc (values_for place) (given source done place) (here place)
+        ∙ ap (λ more. values_for place ++ (given source done place ++ more)) (sym (append-nil (here place)))
+        ∙ ap (values_for place ++◌) (sym (given_append source done [ it ] place))
+
+    others_stay : (values_for : ℕ → List Value) (place : ℕ) (differs : place ≡ it.1 → ⊥)
+        → with_given values_for source done place ≡ with_given values_for source (done ++ [ it ]) place
+    others_stay values_for place differs =
+        let nothing : here place ≡ [] = by_bool (eqb it.1 place) (λ same. absurd (differs (grind same))) λ e. grind e in
+        sym (append-nil (with_given values_for source done place)) ∙ ap (with_given values_for source done place ++◌) (sym nothing)
+        ∙ all_given values_for place
+
+    fed_here : (values_for : ℕ → List Value)
+        → with_given values_for source done it.1 ++ source it.0 ≡ with_given values_for source (done ++ [ it ]) it.1
+    fed_here values_for = ap (with_given values_for source done it.1 ++◌) (grind) ∙ all_given values_for it.1
+
+    -- The item at its place takes in what it brings.
+    pub one_fed : (item new : A)
+        → get_elem? now it.1 ≡ some item
+        → ((values : List Value) → Is values item → Is (values ++ known (source it.0)) new)
+        → Feeds Is source (done ++ [ it ]) old (set now it.1 new)
+    one_fed item new at step values_for within of_old place =
+        let earlier = before values_for (within_split (length old) done it within).0 of_old in
+        elim (same_or_not place it.1) [
+          | inl same ↦
+              let was = with_given values_for source done it.1 in
+              let is : Is (known (with_given values_for source (done ++ [ it ]) it.1)) new =
+                subst (λ values. Is values new) (sym (known_append was (source it.0)) ∙ ap known (fed_here values_for))
+                  (step (known was) (there (with_given values_for source done) now it.1 item earlier at)) in
+              subst (λ place. Holds (with_given values_for source (done ++ [ it ]) place) (get_elem? (set now it.1 new) place))
+                (sym same)
+                (subst (Holds (with_given values_for source (done ++ [ it ]) it.1))
+                  (sym (at_set_same now it.1 new (at_bound now it.1 at))) is)
+          | inr differs ↦
+              subst (Holds (with_given values_for source (done ++ [ it ]) place)) (sym (at_set_other now it.1 place new differs))
+                (subst (λ values. Holds values (get_elem? now place)) (others_stay values_for place differs) (earlier place))
+        ]
+
+    -- What it brings adds nothing.
+    pub none_fed : known (source it.0) ≡ [] → Feeds Is source (done ++ [ it ]) old now
+    none_fed nothing values_for within of_old place =
+        let (within_done, within_it) = within_split (length old) done it within in
+        let earlier = before values_for within_done of_old in
+        elim (same_or_not place it.1) [
+          | inl same ↦
+              let (item, at) = has_some now it.1 (omega only (count, within_it)) in
+              let was = with_given values_for source done it.1 in
+              let same_known : known was ≡ known (with_given values_for source (done ++ [ it ]) it.1) =
+                sym (append-nil (known was)) ∙ ap (known was ++◌) (sym nothing) ∙ sym (known_append was (source it.0))
+                ∙ ap known (fed_here values_for) in
+              subst (λ place. Holds (with_given values_for source (done ++ [ it ]) place) (get_elem? now place)) (sym same)
+                (subst (Holds (with_given values_for source (done ++ [ it ]) it.1)) (sym at)
+                  (subst (λ values. Is values item) same_known
+                    (there (with_given values_for source done) now it.1 item earlier at)))
+          | inr differs ↦
+              subst (λ values. Holds values (get_elem? now place)) (others_stay values_for place differs) (earlier place)
+        ]
+
+    -- There is always an item at its place.
+    pub out_fed : get_elem? now it.1 ≡ none → (new : List A) → Feeds Is source (done ++ [ it ]) old new
+    out_fed lacks new values_for within _ =
+        let (item, at) = has_some now it.1 (omega only (count, (within_split (length old) done it within).1)) in
+        absurd (grind (at, lacks))
+
+    -- ---- What another list knows of its groups
+
+    mod _ (later : List A) (is_later : AreOf Is source later) where
+      pub one_absorbed : (item more new : A)
+          → get_elem? now it.1 ≡ some item
+          → get_elem? later it.0 ≡ some more
+          → ((values others : List Value) → Is values item → Is others more → Is (values ++ others) new)
+          → Feeds Is source (done ++ [ it ]) old (set now it.1 new)
+      one_absorbed item more new at at_later join =
+          one_fed item new at λ values is. join values (known (source it.0)) is (there source later it.0 more is_later at_later)
+
+      pub none_absorbed : get_elem? later it.0 ≡ none → Feeds Is source (done ++ [ it ]) old now
+      none_absorbed lacks = none_fed (ap known (lacking source later it.0 is_later lacks))

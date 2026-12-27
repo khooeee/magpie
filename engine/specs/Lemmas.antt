@@ -7,11 +7,14 @@ pub mod Aggregates
 pub mod Keys
 pub mod Deciding
 pub mod Groups
-pub mod Feeding
+pub mod Bare
 pub mod Linking
 pub mod Storing
 pub mod Indexing
+pub mod Finding
 pub mod Gathering
+pub mod Placing
+pub mod Tallies
 pub mod Merging
 pub mod Sharing
 pub mod Scanning
@@ -26,5 +29,4 @@ pub mod Settling
 pub mod Answering
 pub mod Rising
 pub mod Splitting
-pub mod Buckets
 pub mod Finishing

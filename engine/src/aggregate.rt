@@ -29,7 +29,7 @@ pub fn one_more(count: u64) -> u64
     }
 }
 
-fn plus_count(count: u64, more: u64) -> u64
+pub fn plus_count(count: u64, more: u64) -> u64
     ensures { result ≡ count + more }
 {
     match count.checked_add(more) {
@@ -39,7 +39,7 @@ fn plus_count(count: u64, more: u64) -> u64
 }
 
 /// The integer inside, or 0 for any other kind of value.
-fn to_int(value: Value<'_>) -> i128
+pub fn to_int(value: Value<'_>) -> i128
     ensures { result ≡ specs.number value }
 {
     match value {

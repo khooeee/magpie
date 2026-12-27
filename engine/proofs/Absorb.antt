@@ -1,0 +1,217 @@
+-- Groups take in what is known of those of later rows.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Absorb ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ
+from Rattle.alloc.specs.Lemmas.Rules use set_again
+from Rattle.core.specs.Sequences.Slice use LendsAt
+from Rattle.engine.crate.needs use
+    absorb-absorb-returns-goal, absorb-absorb_counts-loop-it-preserved-goal, absorb-absorb_states-loop-it-preserved-goal,
+    absorb-absorb_sums-loop-it-preserved-goal
+from Rattle.engine.specs.Expressions use eval
+from Rattle.engine.specs.Lemmas.Aggregates use total_join
+from Rattle.engine.specs.Lemmas.Tallies use fed_all, none_absorbed, one_absorbed, out_fed
+from Rattle.engine.specs.Progress use IsStateOf
+from Rattle.engine.specs.Tallies use HasRoom, IsCount, IsOther, IsSum, IsTallyOf
+from Rattle.engine.types use plan-AggFn as AggFn, tally-Tally as Tally, value-Value as Value
+from native.List use get_elem?, get_elem?-eq-none, length, length-append, length-set
+from std.Bool use false, true
+from std.List use List, [], append_assoc, map, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use none
+from std.Path use refl, subst, ◌≡◌
+
+pub absorb-absorb_counts-loop-it-preserved {𝓁} : absorb-absorb_counts-loop-it-preserved-goal {𝓁}
+absorb-absorb_counts-loop-it-preserved facts =
+    let (done, split, count, before) = facts.loop-it.invariant in
+    let it = facts.in-Some.field-0.now in
+    let old = facts.args.counts.old in
+    let now = facts.loop-it.counts in
+    let later = facts.args.later.now in
+    let done_now : facts.args.moves.now ≡ (done ++ [ it ]) ++ facts.borrow-next.new = grind (split, append_assoc done [ it ] facts.borrow-next.new) in
+    elim facts.after-match.branch [
+      | inl way ↦
+          let item = way.in-Some-2.field-0 in
+          let more = way.in-Some-3.field-0.now in
+          let lent : LendsAt facts.deref_mut.result it.1 item = grind in
+          (done ++ [ it ], done_now, grind (lent, count, length-set now it.1 item.new),
+            λ later_for is_later.
+              grind
+                (one_absorbed IsCount later_for done it old now count (before later_for is_later) later is_later item.old more
+                    item.new (grind lent) grind (λ values others is is_more. grind (is, is_more, length-append values others)),
+                  lent))
+      | inr way ↦
+          elim way.not-in-Some.branch [
+            | inl none' ↦
+                (done ++ [ it ], done_now, grind,
+                  λ later_for is_later.
+                    out_fed IsCount later_for done it old now count (before later_for is_later) (get_elem?-eq-none now grind)
+                      facts.borrow-deref_mut.new)
+            | inr none' ↦
+                let item = none'.in-Some-2.field-0 in
+                let lent : LendsAt facts.deref_mut.result it.1 item = grind in
+                let same : facts.borrow-deref_mut.new ≡ now = grind (lent, set_again now it.1 item.old (grind lent)) in
+                (done ++ [ it ], done_now, grind (same, count),
+                  λ later_for is_later.
+                    grind
+                      (none_absorbed IsCount later_for done it old now count (before later_for is_later) later is_later
+                          (get_elem?-eq-none later grind),
+                        same))
+          ]
+    ]
+
+pub absorb-absorb_sums-loop-it-preserved {𝓁} : absorb-absorb_sums-loop-it-preserved-goal {𝓁}
+absorb-absorb_sums-loop-it-preserved facts =
+    let (done, split, count, before) = facts.loop-it.invariant in
+    let it = facts.in-Some.field-0.now in
+    let old = facts.args.sums.old in
+    let now = facts.loop-it.sums in
+    let later = facts.args.later.now in
+    let done_now : facts.args.moves.now ≡ (done ++ [ it ]) ++ facts.borrow-next.new = grind (split, append_assoc done [ it ] facts.borrow-next.new) in
+    elim facts.after-match.branch [
+      | inl way ↦
+          let item = way.in-Some-2.field-0 in
+          let more = way.in-Some-3.field-0.now in
+          let lent : LendsAt facts.deref_mut.result it.1 item = grind in
+          (done ++ [ it ], done_now, grind (lent, count, length-set now it.1 item.new),
+            λ later_for is_later.
+              grind
+                (one_absorbed IsSum later_for done it old now count (before later_for is_later) later is_later item.old more
+                    item.new (grind lent) grind (λ values others is is_more. grind (is, is_more, length-append values others, total_join values others)),
+                  lent))
+      | inr way ↦
+          elim way.not-in-Some.branch [
+            | inl none' ↦
+                (done ++ [ it ], done_now, grind,
+                  λ later_for is_later.
+                    out_fed IsSum later_for done it old now count (before later_for is_later) (get_elem?-eq-none now grind)
+                      facts.borrow-deref_mut.new)
+            | inr none' ↦
+                let item = none'.in-Some-2.field-0 in
+                let lent : LendsAt facts.deref_mut.result it.1 item = grind in
+                let same : facts.borrow-deref_mut.new ≡ now = grind (lent, set_again now it.1 item.old (grind lent)) in
+                (done ++ [ it ], done_now, grind (same, count),
+                  λ later_for is_later.
+                    grind
+                      (none_absorbed IsSum later_for done it old now count (before later_for is_later) later is_later
+                          (get_elem?-eq-none later grind),
+                        same))
+          ]
+    ]
+
+pub absorb-absorb_states-loop-it-preserved {𝓁} : absorb-absorb_states-loop-it-preserved-goal {𝓁}
+absorb-absorb_states-loop-it-preserved facts =
+    let (done, split, count, before) = facts.loop-it.invariant in
+    let it = facts.in-Some.field-0.now in
+    let old = facts.args.states.old in
+    let now = facts.loop-it.states in
+    let later = facts.args.later.now in
+    let done_now : facts.args.moves.now ≡ (done ++ [ it ]) ++ facts.borrow-next.new = grind (split, append_assoc done [ it ] facts.borrow-next.new) in
+    elim facts.after-match.branch [
+      | inl way ↦
+          let item = way.in-Some-2.field-0 in
+          let more = way.in-Some-3.field-0.now in
+          let lent : LendsAt facts.deref_mut.result it.1 item = grind in
+          (done ++ [ it ], done_now, grind (lent, count, length-set now it.1 item.new),
+            λ function later_for is_later.
+              grind
+                (one_absorbed (IsStateOf function) later_for done it old now count (before function later_for is_later) later is_later item.old more
+                    item.new (grind lent) grind (λ values others is is_more. grind (way.absorb.ensures.value function values others grind grind)),
+                  lent))
+      | inr way ↦
+          elim way.not-in-Some.branch [
+            | inl none' ↦
+                (done ++ [ it ], done_now, grind,
+                  λ function later_for is_later.
+                    out_fed (IsStateOf function) later_for done it old now count (before function later_for is_later) (get_elem?-eq-none now grind)
+                      facts.borrow-deref_mut.new)
+            | inr none' ↦
+                let item = none'.in-Some-2.field-0 in
+                let lent : LendsAt facts.deref_mut.result it.1 item = grind in
+                let same : facts.borrow-deref_mut.new ≡ now = grind (lent, set_again now it.1 item.old (grind lent)) in
+                (done ++ [ it ], done_now, grind (same, count),
+                  λ function later_for is_later.
+                    grind
+                      (none_absorbed (IsStateOf function) later_for done it old now count (before function later_for is_later) later is_later
+                          (get_elem?-eq-none later grind),
+                        same))
+          ]
+    ]
+
+-- Which of the three kinds of tally this is.
+kind_of : Tally → ℕ
+kind_of (Tally.Counts _) = 0
+kind_of (Tally.Sums _ _) = 1
+kind_of (Tally.States _) = 2
+
+-- Tallies of the same aggregate are of the same kind.
+two_kinds : (function : AggFn) (one other : ℕ → List Value) (tally later : Tally)
+    → IsTallyOf function one tally
+    → IsTallyOf function other later
+    → kind_of tally ≡ kind_of later
+unfolding kind_of
+two_kinds _ _ _ (Tally.Counts _) (Tally.Counts _) _ _ = refl
+two_kinds _ _ _ (Tally.Counts _) (Tally.Sums false _) it more = absurd (grind (it.0, more.0))
+two_kinds _ _ _ (Tally.Counts _) (Tally.Sums true _) it more = absurd (grind (it.0, more.0))
+two_kinds _ _ _ (Tally.Counts _) (Tally.States _) it more = absurd (subst IsOther it.0 more.0)
+two_kinds _ _ _ (Tally.Sums false _) (Tally.Counts _) it more = absurd (grind (it.0, more.0))
+two_kinds _ _ _ (Tally.Sums true _) (Tally.Counts _) it more = absurd (grind (it.0, more.0))
+two_kinds _ _ _ (Tally.Sums _ _) (Tally.Sums _ _) _ _ = refl
+two_kinds _ _ _ (Tally.Sums false _) (Tally.States _) it more = absurd (subst IsOther it.0 more.0)
+two_kinds _ _ _ (Tally.Sums true _) (Tally.States _) it more = absurd (subst IsOther it.0 more.0)
+two_kinds _ _ _ (Tally.States _) (Tally.Counts _) it more = absurd (subst IsOther more.0 it.0)
+two_kinds _ _ _ (Tally.States _) (Tally.Sums false _) it more = absurd (subst IsOther more.0 it.0)
+two_kinds _ _ _ (Tally.States _) (Tally.Sums true _) it more = absurd (subst IsOther more.0 it.0)
+two_kinds _ _ _ (Tally.States _) (Tally.States _) _ _ = refl
+
+pub absorb-absorb-returns {𝓁} : absorb-absorb-returns-goal {𝓁}
+absorb-absorb-returns facts rows_for later_for within before is_later =
+    let agg = facts.args.agg.now in
+    let argument = eval agg.argument in
+    let moves = facts.args.moves.now in
+    let count = facts.args.count in
+    let values_for : ℕ → List Value = λ place. map argument (rows_for place) in
+    let later_values : ℕ → List Value = λ place. map argument (later_for place) in
+    let (ready, room) = facts.make_room.ensures.value values_for before in
+    elim facts.after-match.branch [
+      | inl way ↦
+          let old = way.in-Counts.field-0 in
+          let new = way.borrow-counts.new in
+          let is = subst (IsTallyOf agg.function values_for) {y = Tally.Counts old} grind ready in
+          let more = subst (IsTallyOf agg.function later_values) {y = Tally.Counts way.in-Counts-2.field-0} grind is_later in
+          grind
+            (is.0,
+              fed_all IsCount argument rows_for later_for moves count old new
+                (subst (HasRoom count) {y = Tally.Counts old} grind room) within
+                (way.absorb_counts.ensures.value later_values (grind more.1)) is.1)
+      | inr (inl way) ↦
+          let old = way.in-Sums.field-1 in
+          let new = way.borrow-sums.new in
+          let is = subst (IsTallyOf agg.function values_for) {y = Tally.Sums way.in-Sums.field-0 old} grind ready in
+          let more = subst (IsTallyOf agg.function later_values)
+            {y = Tally.Sums way.in-Sums-2.field-0 way.in-Sums-2.field-1} grind is_later in
+          grind
+            (is.0,
+              fed_all IsSum argument rows_for later_for moves count old new
+                (subst (HasRoom count) {y = Tally.Sums way.in-Sums.field-0 old} grind room) within
+                (way.absorb_sums.ensures.value later_values (grind more.1)) is.1)
+      | inr (inr (inl way)) ↦
+          let old = way.in-States.field-0 in
+          let new = way.borrow-states.new in
+          let is = subst (IsTallyOf agg.function values_for) {y = Tally.States old} grind ready in
+          let more = subst (IsTallyOf agg.function later_values) {y = Tally.States way.in-States-2.field-0} grind is_later in
+          grind
+            (is.0,
+              fed_all (IsStateOf agg.function) argument rows_for later_for moves count old new
+                (subst (HasRoom count) {y = Tally.States old} grind room) within
+                (way.absorb_states.ensures.value agg.function later_values (grind more.1)) is.1)
+      | inr (inr (inr way)) ↦
+          let kinds = two_kinds agg.function values_for later_values facts.borrow-make_room.new facts.args.later.now ready is_later in
+          absurd
+            (elim way.match.branch [
+              | inl it ↦ elim it.in_default.is [ | inl other ↦ grind (kinds, it.in-Counts.is, other.is) | inr other ↦ grind (kinds, it.in-Counts.is, other.is) ]
+              | inr (inl it) ↦ elim it.in_default-2.is [ | inl other ↦ grind (kinds, it.in-Sums.is, other.is) | inr other ↦ grind (kinds, it.in-Sums.is, other.is) ]
+              | inr (inr it) ↦ elim it.in_default-3.is [ | inl other ↦ grind (kinds, it.in-States.is, other.is) | inr other ↦ grind (kinds, it.in-States.is, other.is) ]
+            ])
+    ]

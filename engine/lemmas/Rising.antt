@@ -11,7 +11,7 @@ from Rattle.engine.specs.Scanning use numbers, scanned, stored
 from Rattle.engine.types use column-Table as Table, plan-Query as Query, row-Row as Row
 from RattleOwnership.References use RefValue
 from native.List use get_elem?
-from std.Bool use Bool
+from std.Bool use Bool, true
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Option use none, some
 from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
@@ -34,6 +34,14 @@ mod _ {A : Type 0} where
   each_there _ [] _ _ _ at = absurd (grind at)
   each_there P (y ∷ rest) zero x it at = subst P (grind at) it.0
   each_there P (y ∷ rest) (suc i) x it at = each_there P rest i x it.1 at
+
+  -- What a test keeps passes it.
+  pub all_pass : (test : A → Bool) (list : List A) → Each (λ x. test x ≡ true) (keep test list)
+  all_pass _ [] = tt
+  all_pass test (x ∷ rest) =
+      by_bool (test x)
+        (λ e. subst (Each λ x. test x ≡ true) {x = x ∷ keep test rest} (grind e) (e, all_pass test rest))
+        λ e. subst (Each λ x. test x ≡ true) {x = keep test rest} (grind e) (all_pass test rest)
 
   each_added : (P : A → Type 0) (list : List A) (x : A) → Each P list → P x → Each P (list ++ [ x ])
   each_added _ [] _ _ is = (is, tt)

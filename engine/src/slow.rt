@@ -3,10 +3,9 @@
 use crate::column::Table;
 use crate::eval::value_of;
 use crate::expr::Expr;
-use crate::keys::hash_row;
+use crate::hashes::{SEED, mix, word_of};
 use crate::row::Row;
 use crate::value::Value;
-use std::hash::{FoldHasher, Hash, Hasher};
 
 /// Is any of the keys a part of a text that has to be found first?
 pub fn are_slow(keys: &[&Expr]) -> bool {
@@ -20,33 +19,25 @@ pub fn are_slow(keys: &[&Expr]) -> bool {
     false
 }
 
-/// Puts a row's key where the last row's was. It stays empty if the keys aren't slow.
-pub fn set_key<'a>(key: &mut Vec<Value<'a>>, keys: &[&'a Expr], table: &'a Table, row: usize, are_slow: bool)
-    ensures { specs.IsKeyIfAny (specs.likeness keys.now table) row key.new }
+/// Puts a row's key where the last row's was.
+pub fn set_key<'a>(key: &mut Vec<Value<'a>>, keys: &[&'a Expr], table: &'a Table, row: usize)
+    ensures { key.new ≡ (specs.likeness keys.now table).key row }
 {
     key.clear();
-    if are_slow {
-        for expr in keys {
-            key.push(value_of(*expr, Row::Stored(table, row)));
-        }
+    for expr in keys {
+        key.push(value_of(*expr, Row::Stored(table, row)));
     }
 }
 
-/// The hash of a row's key.
-pub fn hash_key(key: &[Value<'_>], keys: &[&Expr], table: &Table, row: usize) -> u64
-    ensures {
-        let like = specs.likeness keys.now table in
-        specs.IsKeyIfAny like row key.now → result ≡ like.hash row
-    }
+/// The hash of a key.
+pub fn hash_key(key: &[Value<'_>]) -> u64
+    ensures { result ≡ specs.hash_of_key key.now }
 {
-    if key.is_empty() {
-        return hash_row(keys, table, row);
-    }
-    let mut hasher = FoldHasher::default();
+    let mut hash = SEED;
     for value in key {
-        value.hash(&mut hasher);
+        hash = mix(hash, word_of(*value));
     }
-    hasher.finish()
+    hash
 }
 
 pub fn are_same(mut one: &[Value<'_>], mut other: &[Value<'_>]) -> bool

@@ -9,7 +9,7 @@ from Rattle.engine.specs.Progress use among
 from Rattle.std.specs.Lemmas.Hashed use by_option
 from native.List use get_elem?, length
 from std.Bool use Bool, false, true
-from std.List use List, [], ◌∷◌
+from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use inl, inr
 from std.Option use none, some
 from std.Path use refl, ◌≡◌
@@ -38,6 +38,42 @@ mod _ (alike : ℕ → ℕ → Bool) where
       elim (by_option (place_of alike row rest)) [
         | inl lacks ↦ absurd (grind (e, lacks))
         | inr (j, found) ↦ grind (e, found, place_in row rest j found)
+      ]
+
+  -- The row that is there is like it.
+  pub place_found : (row : ℕ) (rows : List ℕ) (place : ℕ)
+      → place_of alike row rows ≡ some place
+      → (first : ℕ) × (get_elem? rows place ≡ some first) × (alike row first ≡ true)
+  place_found _ [] _ e = absurd (grind e)
+  place_found row (first ∷ rest) place e =
+      by_bool (alike row first)
+        (λ is. (first, grind (e, is), is))
+        λ differs.
+          elim (by_option (place_of alike row rest)) [
+            | inl lacks ↦ absurd (grind (e, differs, lacks))
+            | inr (i, found) ↦ let (it, at, is) = place_found row rest i found in (it, grind (e, differs, found, at), is)
+          ]
+
+  -- It stays there if more rows go behind.
+  pub place_stays : (row : ℕ) (rows more : List ℕ) (place : ℕ)
+      → place_of alike row rows ≡ some place
+      → place_of alike row (rows ++ more) ≡ some place
+  place_stays _ [] _ _ e = absurd (grind e)
+  place_stays row (first ∷ rest) more place e =
+      elim (by_option (place_of alike row rest)) [
+        | inl lacks ↦ grind (e, lacks)
+        | inr (i, found) ↦ grind (e, found, place_stays row rest more i found)
+      ]
+
+  pub place_last : (row : ℕ) (rows : List ℕ)
+      → place_of alike row rows ≡ none
+      → alike row row ≡ true
+      → place_of alike row (rows ++ [ row ]) ≡ some (length rows)
+  place_last _ [] _ is = grind is
+  place_last row (first ∷ rest) lacks is =
+      elim (by_option (place_of alike row rest)) [
+        | inl none' ↦ grind (lacks, none', place_last row rest none' is)
+        | inr (i, found) ↦ absurd (grind (lacks, found))
       ]
 
   -- It is nowhere if each of them differs.

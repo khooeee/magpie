@@ -5,7 +5,7 @@ from Rattle.core.specs.Lemmas.Lists use at_replicate
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set, written_next
 from Rattle.engine.specs.Grouping use AreLinked, IsLast, Lead, links_of, slot_in
 from Rattle.engine.specs.Lemmas.Lists use map_append
-from Rattle.engine.types use group-Group as Group
+from Rattle.engine.types use groups-Group as Group
 from native.Bits use bit_and-le_right
 from native.List use get_elem?, length, length-append, length-replicate, length-set, replicate, set, take
 from std.List use List, [], ◌++◌, ◌∷◌
