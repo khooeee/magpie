@@ -6,7 +6,7 @@ LIMIT and OFFSET so that every row is compared. Both get extra sort keys, becaus
 ClickBench leaves the order of tied rows open.
 """
 
-import concurrent.futures
+import itertools
 import math
 import pathlib
 import re
@@ -21,8 +21,8 @@ def unescape(cell):
     return re.sub(r"\\(.)", lambda m: ESCAPES.get(m[1], m[1]), cell)
 
 
-def rows(text):
-    return [[unescape(c) for c in line.split("\t")] for line in text.split("\n")[:-1]]
+def cells(line):
+    return [unescape(cell) for cell in line.decode().rstrip("\n").split("\t")]
 
 
 def with_ties_broken(sql, every_row):
@@ -49,37 +49,35 @@ def same(ours, theirs, kind):
 
 
 def compare(data, sql):
-    """None when the answers agree, otherwise what went wrong."""
-    ours = engines.magpie(data, sql)
-    if ours.returncode != 0:
-        return ours.stderr.strip() or f"Magpie exited with status {ours.returncode}"
+    """None when the answers agree, otherwise what went wrong. Answers may be too long to hold in memory."""
     # ClickHouse adds up averages in 64 bits, which overflows for large IDs.
     exact = re.sub(r"\bAVG\((\w+)\)", r"AVG(toInt128(\1))", sql)
-    theirs = engines.clickhouse(data, exact, "--format", "TabSeparatedWithNamesAndTypes")
-    if theirs.returncode != 0:
-        return "ClickHouse: " + theirs.stderr.strip()
-    mine, (_, kinds, *expected) = rows(ours.stdout), rows(theirs.stdout)
-    if len(mine) != len(expected):
-        return f"{len(mine)} rows, but ClickHouse has {len(expected)}"
-    for i, (a, b) in enumerate(zip(mine, expected)):
-        if len(a) != len(b) or not all(map(same, a, b, kinds)):
-            return f"row {i + 1} differs:\n  Magpie     {a}\n  ClickHouse {b}"
-    return None
+    command = engines.clickhouse_command(data, exact, "--format", "TabSeparatedWithNamesAndTypes")
+    with (engines.Running("Magpie", engines.magpie_command(data, sql)) as ours,
+          engines.Running("ClickHouse", command) as theirs):
+        _, kinds = theirs.lines.readline(), cells(theirs.lines.readline())
+        for i, (a, b) in enumerate(itertools.zip_longest(ours.lines, theirs.lines)):
+            if a == b:
+                continue
+            if a is None or b is None:
+                short = ours if a is None else theirs
+                return short.error() or f"{short.name} has only {i} rows"
+            mine, expected = cells(a), cells(b)
+            if len(mine) != len(expected) or not all(map(same, mine, expected, kinds)):
+                return f"row {i + 1} differs:\n  Magpie     {mine}\n  ClickHouse {expected}"
+        return ours.error() or theirs.error()
 
 
 def main():
     data = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else "data").resolve()
     engines.load_clickhouse(data)
     sqls = engines.queries(data)
-    jobs = [with_ties_broken(q, every) for q in sqls for every in (False, True)]
-    with concurrent.futures.ThreadPoolExecutor(4) as pool:
-        results = list(pool.map(lambda sql: compare(data, sql), jobs))
     good = 0
     for i, sql in enumerate(sqls):
-        problems = [p for p in results[2 * i:2 * i + 2] if p]
-        good += not problems
-        if problems:
-            print(f"query {i + 1}: {sql[:100]}\n  {problems[0][:600]}")
+        problems = [compare(data, with_ties_broken(sql, every)) for every in (False, True)]
+        good += not any(problems)
+        if any(problems):
+            print(f"query {i + 1}: {sql[:100]}\n  {(problems[0] or problems[1])[:600]}", flush=True)
     print(f"{good} of {len(sqls)} queries match ClickHouse")
     return 0 if good == len(sqls) else 1
 
