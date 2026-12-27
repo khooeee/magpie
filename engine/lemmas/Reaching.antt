@@ -1,14 +1,15 @@
 -- Going back from as far as a set reaches finds the most that it can take.
 
-from Prim.Native.Nat use ℕ, suc, zero, ◌-◌, ◌≤◌
+from Prim.Native.Nat use ℕ, suc, zero, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
 from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_at
 from Rattle.engine.specs.Like use starts_character
-from Rattle.engine.specs.Reaching use going_back, is_between, reach, reach_after
+from Rattle.engine.specs.Reaching use Stops, before, going_back, is_between, reach, reach_after
 from Rattle.engine.specs.Regex use find, find_past, most, most_after, or_else, takes
 from Rattle.engine.types use regex-Piece as Piece, regex-Set as Set
+from native.Bool use eqb
 from native.List use drop, drop-length, get_elem?, length
-from std.Bool use cond, not, true, ◌&&◌
+from std.Bool use cond, false, not, true, ◌&&◌
 from std.List use List, [], ◌∷◌
 from std.Option use Option, none, some
 from std.Path use ap, refl, ◌≡◌
@@ -66,6 +67,82 @@ reach_within _ [] = omega
 reach_within set (byte ∷ text) =
     let more = after_within set text in
     by_bool (takes set byte) (λ e. grind (e, more)) λ e. grind (e, more)
+
+-- ---- Sets that are quick to go through
+
+pub takes_all : {set : Set} → set.ranges ≡ [] → set.negated ≡ true → (byte : ℕ) → takes set byte ≡ true
+takes_all none_out others byte = grind (none_out, others)
+
+all_after : (set : Set) → set.ranges ≡ [] → set.negated ≡ true → (text : List ℕ) → reach_after set text ≡ length text
+all_after _ _ _ [] = refl
+all_after set none_out others (byte ∷ text) =
+    grind (takes_all {set = set} none_out others byte, all_after set none_out others text)
+
+pub reach_all : (set : Set) → set.ranges ≡ [] → set.negated ≡ true → (text : List ℕ) → reach set text ≡ length text
+reach_all _ _ _ [] = refl
+reach_all set none_out others (byte ∷ text) =
+    grind (takes_all {set = set} none_out others byte, all_after set none_out others text)
+
+pub reach_none : (set : Set) → set.ranges ≡ [] → set.negated ≡ false → (text : List ℕ) → reach set text ≡ 0
+reach_none _ _ _ [] = refl
+reach_none set none_in not_others (byte ∷ text) = grind (none_in, not_others)
+
+takes_other : (set : Set) (wanted byte : ℕ)
+    → set.ranges ≡ [ (wanted, wanted) ]
+    → set.negated ≡ true
+    → takes set byte ≡ not (eqb byte wanted)
+takes_other set wanted byte only others =
+    by_bool (eqb byte wanted) (λ e. grind (only, others, e)) λ e. grind (only, others, e)
+
+before_after : (set : Set) (wanted : ℕ)
+    → set.ranges ≡ [ (wanted, wanted) ]
+    → set.negated ≡ true
+    → wanted < 128
+    → (text : List ℕ)
+    → reach_after set text ≡ before wanted text
+before_after _ _ _ _ _ [] = refl
+before_after set wanted only others is_ascii (byte ∷ text) =
+    let more = before_after set wanted only others is_ascii text in
+    let other = takes_other set wanted byte only others in
+    by_bool (eqb byte wanted) (λ e. grind (e, other, is_ascii)) λ e. grind (e, other, more)
+
+-- An ASCII byte that is left out always starts a character.
+pub reach_before : (set : Set) (wanted : ℕ)
+    → set.ranges ≡ [ (wanted, wanted) ]
+    → set.negated ≡ true
+    → wanted < 128
+    → (text : List ℕ)
+    → reach set text ≡ before wanted text
+reach_before _ _ _ _ _ [] = refl
+reach_before set wanted only others is_ascii (byte ∷ text) =
+    let more = before_after set wanted only others is_ascii text in
+    let other = takes_other set wanted byte only others in
+    by_bool (eqb byte wanted) (λ e. grind (e, other)) λ e. grind (e, other, more)
+
+-- ---- When going back doesn't help
+
+mod _ (set : Set) (pattern : List Piece) (stops : Stops set pattern) (from part : List ℕ) where
+  stops_after : (text : List ℕ)
+      → most_after set (find pattern from part) text ≡ find pattern from part (drop (reach_after set text) text)
+  stops_after [] = refl
+  stops_after (byte ∷ text) =
+      let more = stops_after text in
+      let fit = most_after set (find pattern from part) text in
+      by_bool (starts_character byte)
+        (λ starts. by_bool (takes set byte)
+          (λ e. grind (starts, e, more, stops byte e from part text, nothing_else fit))
+          λ e. grind (starts, e))
+        λ goes_on. grind (goes_on, more)
+
+  pub most_stops : (text : List ℕ)
+      → most set (find pattern from part) text ≡ find pattern from part (drop (reach set text) text)
+  most_stops [] = refl
+  most_stops (byte ∷ text) =
+      let more = stops_after text in
+      let fit = most_after set (find pattern from part) text in
+      by_bool (takes set byte)
+        (λ e. grind (e, more, stops byte e from part text, nothing_else fit))
+        λ e. grind e
 
 -- ---- One step back
 

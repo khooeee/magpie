@@ -4,13 +4,34 @@ from RattleGenerated.Prelude use ThisTarget
 mod Regex ⦃this_target : ThisTarget⦄ where
 
 from Rattle.engine.crate.needs use
-    regex-find-returns-goal, regex-find_most-loop-end-init-goal, regex-find_most-loop-end-preserved-goal,
-    regex-find_most-returns-in-Some-goal
+    regex-find-index-text-requires-goal, regex-find-loop-pattern-preserved-goal, regex-find_most-loop-end-init-goal,
+    regex-find_most-loop-end-preserved-goal, regex-find_most-returns-in-Some-goal, regex-reach-returns-in-None-goal,
+    regex-reach-returns-then-range-lt128-goal
 from Rattle.engine.specs.Lemmas.Reaching use
-    between_at_end, between_inside, most_from_reach, one_back, past_dropped, reach_within
+    between_at_end, between_inside, most_from_reach, most_stops, one_back, past_dropped, reach_all, reach_before, reach_none,
+    reach_within
 from Rattle.engine.specs.Regex use find
 from native.List use drop_of_length-le
+from std.List use [], ◌∷◌
 from std.Logic use inl, inr
+from std.Path use ◌≡◌
+
+pub regex-reach-returns-in-None {𝓁} : regex-reach-returns-in-None-goal {𝓁}
+regex-reach-returns-in-None facts =
+    let set = facts.args.set.now in
+    let text = facts.args.text.now in
+    let no_ranges : set.ranges ≡ [] = grind in
+    elim facts.if-negated.branch [
+      | inl way ↦ grind (reach_all set no_ranges way.if-negated.is text)
+      | inr way ↦ grind (reach_none set no_ranges way.if-negated.is text)
+    ]
+
+pub regex-reach-returns-then-range-lt128 {𝓁} : regex-reach-returns-then-range-lt128-goal {𝓁}
+regex-reach-returns-then-range-lt128 facts =
+    let set = facts.args.set.now in
+    let wanted = facts.in-Some.field-0.0.now.0 in
+    let only : set.ranges ≡ [ (wanted, wanted) ] = grind in
+    grind (reach_before set wanted only facts.if-negated-in-Some.is facts.if-range-lt128.is facts.args.text.now)
 
 pub regex-find_most-loop-end-init {𝓁} : regex-find_most-loop-end-init-goal {𝓁}
 regex-find_most-loop-end-init facts =
@@ -45,26 +66,24 @@ regex-find_most-loop-end-preserved facts =
       | inr way ↦ grind (step, before, between_inside text end way.element-text.is)
     ])
 
-pub regex-find-returns {𝓁} : regex-find-returns-goal {𝓁}
-regex-find-returns facts =
-    let from = facts.args.from.now in
-    let part = facts.args.part.now in
-    let text = facts.args.text.now in
+pub regex-find-index-text-requires {𝓁} : regex-find-index-text-requires-goal {𝓁}
+regex-find-index-text-requires facts = grind (reach_within facts.in-Many.field-0 facts.loop-pattern.text.now)
+
+pub regex-find-loop-pattern-preserved {𝓁} : regex-find-loop-pattern-preserved-goal {𝓁}
+regex-find-loop-pattern-preserved facts =
+    let from = facts.loop-pattern.from.now in
+    let part = facts.loop-pattern.part.now in
+    let text = facts.loop-pattern.text.now in
     let later = facts.in-Some.field-0.1.now in
     elim facts.match-piece.branch [
       | inl way ↦ grind
       | inr (inl way) ↦ grind
-      | inr (inr (inl way)) ↦ grind
+      | inr (inr (inl way)) ↦
+          let stops = way.stops.ensures.value way.if-not-stops.is in
+          grind (most_stops way.in-Many.field-0 later stops from part text)
       | inr (inr (inr (inl way))) ↦
           let count = way.in-Maybe.field-0 in
-          let past = past_dropped count later from part text in
-          elim way.match-find.branch [
-            | inl fits ↦ grind
-            | inr not ↦ elim not.if-count-len.branch [
-              | inl few ↦ grind past
-              | inr many ↦ grind (past, drop_of_length-le later {i = count})
-            ]
-          ]
+          grind (past_dropped count later from part text, drop_of_length-le later {i = count})
       | inr (inr (inr (inr (inl way)))) ↦ grind
       | inr (inr (inr (inr (inr way)))) ↦ grind
     ]

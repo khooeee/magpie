@@ -113,6 +113,16 @@ class ManyRows(Database):
         self.expect(f"SELECT Kind, {first}, COUNT(*) AS n FROM events GROUP BY 1, 2 ORDER BY n DESC LIMIT 9 OFFSET 20",
                     [(kind, k, len(of)) for (k, kind), of in sorted(both.items(), key=lambda it: -len(it[1]))[20:29]])
 
+        # So many groups again, but most rows go in one that is known.
+        parts = {}
+        for number, kind, _, page in self.rows:
+            parts.setdefault((page.split("/")[2], min(kind // 9000, 4)), []).append(number)
+        self.assertGreater(len(parts), 4096)
+        self.expect(r"SELECT REGEXP_REPLACE(Page, '^/page/(\d+)/.*$', '\1') AS k, CASE WHEN Kind < 9000 THEN 0 "
+                    "WHEN Kind < 18000 THEN 1 WHEN Kind < 27000 THEN 2 WHEN Kind < 36000 THEN 3 ELSE 4 END AS part, "
+                    "COUNT(*), MIN(Id), MAX(Id) FROM events GROUP BY k, part",
+                    [(k, part, len(of), min(of), max(of)) for (k, part), of in parts.items()])
+
     def test_columns_that_are_only_shown(self):
         by_id = sorted(self.rows)
         self.assertEqual(by_id[0], self.rows[0])

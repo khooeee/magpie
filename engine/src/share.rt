@@ -7,6 +7,7 @@ use crate::gather::{Gathered, gather, gather_hashed, merge, none_gathered};
 use crate::groups::Group;
 use crate::hashes::hash_rows;
 use crate::plan::Grouping;
+use crate::slow::are_slow;
 
 ghost { from native.List use length };
 
@@ -15,8 +16,7 @@ pub const BUCKETS: usize = 256;
 /// So many rows are handled at a time. What is known of them fits in the cache.
 const BATCH: usize = 4096;
 
-/// Beyond this many groups, a thread's rows are no longer grouped at first, since most would only make a group that is
-/// then taken into another.
+/// Up to this many groups, a thread always groups its rows at first.
 const MOST: usize = 4096;
 
 #[derive(Drop)]
@@ -77,12 +77,19 @@ fn least(one: usize, other: usize) -> usize
     if one < other { one } else { other }
 }
 
+/// Does it pay to group more of the rows at first? With many groups, most rows would only make a group that is then
+/// taken into another. But a slow key is then worked out only once, which pays unless most rows make a group.
+fn pays(slow: bool, rows: usize, groups: usize) -> bool {
+    groups <= MOST || slow && groups <= rows / 2
+}
+
 /// Groups the first of the rows, and spreads what is found and the other rows over the buckets.
 pub fn share_out<'a>(grouping: &'a Grouping, keys: &[&'a Expr], table: &'a Table, mut rows: &[usize]) -> Share<'a>
     ensures { specs.IsShareOf (specs.likeness keys.now table) grouping.now.aggs table rows.now result }
 {
     let mut gathered = none_gathered(&grouping.aggs, MOST);
-    while !rows.is_empty() && gathered.groups.list.len() <= MOST {
+    let (slow, all) = (are_slow(keys), rows.len());
+    while !rows.is_empty() && pays(slow, all - rows.len(), gathered.groups.list.len()) {
         let (batch, rest) = rows.split_at(least(BATCH, rows.len()));
         gather(grouping, keys, table, &mut gathered, batch);
         rows = rest;
