@@ -19,6 +19,7 @@ pub mod Reaching
 pub mod Sorting
 pub mod Best
 pub mod Splitting
+pub mod Parts
 pub mod Lemmas
 pub from Values use *
 pub from Conditions use *
@@ -39,3 +40,4 @@ pub from Reaching use *
 pub from Sorting use *
 pub from Best use *
 pub from Splitting use *
+pub from Parts use *

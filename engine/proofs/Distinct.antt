@@ -1,0 +1,68 @@
+-- The groups of the values are counted bucket by bucket.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Distinct ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌+◌, ◌-◌, ◌≤◌
+from Rattle.engine.crate.needs use
+    distinct-count_in-returns-goal, distinct-count_values-returns-goal, distinct-without_repeats-loop-row-preserved-goal
+from Rattle.engine.specs.Keys use likeness
+from Rattle.engine.specs.Lemmas.Counting use counted, groups_join, repeated
+from Rattle.engine.specs.Lemmas.Distinct use among_append
+from Rattle.engine.specs.Lemmas.Keys use is_likeness
+from Rattle.engine.specs.Lemmas.Splitting use buckets_join
+from Rattle.engine.specs.Parts use HaveSameGroups, known_in
+from Rattle.engine.specs.Splitting use in_buckets
+from native.List use length, length-append
+from std.List use [], append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+pub distinct-without_repeats-loop-row-preserved {𝓁} : distinct-without_repeats-loop-row-preserved-goal {𝓁}
+distinct-without_repeats-loop-row-preserved facts =
+    let like = likeness facts.args.keys.now facts.args.table in
+    let laws = (is_likeness facts.args.keys.now facts.args.table).laws in
+    let (done, split, same, is_there) = facts.loop-row.invariant in
+    let row = facts.in-Some.field-0.now in
+    let kept = facts.loop-row.kept in
+    let still : HaveSameGroups like (done ++ [ row ]) facts.if-not-repeats.kept =
+      elim facts.if-not-repeats.branch [
+        | inl way ↦
+            subst (HaveSameGroups like (done ++ [ row ])) (sym (way.kept-is ∙ way.push.ensures.value))
+              (groups_join like laws done [ row ] kept [ row ] same refl)
+        | inr way ↦
+            elim facts.match-last.branch [
+              | inl some_last ↦
+                  let before = some_last.in-Some-last.field-0 in
+                  subst (HaveSameGroups like (done ++ [ row ])) (sym way.kept-is)
+                    (repeated like laws done kept before row same (is_there before some_last.in-Some-last.is)
+                      (sym some_last.have_same_key-repeats.ensures.value ∙ sym some_last.repeats-is ∙ way.if-not-repeats.is))
+              | inr no_last ↦ absurd (grind (no_last.repeats-is, way.if-not-repeats.is))
+            ]
+      ] in
+    (done ++ [ row ], grind (split, append_assoc done [ row ] facts.borrow-next.new), still,
+      λ before e. grind (among_append laws before done [ row ], laws.refl row, e))
+
+pub distinct-count_in-returns {𝓁} : distinct-count_in-returns-goal {𝓁}
+distinct-count_in-returns facts rows small are =
+    let args = facts.args in
+    let middle = facts.middle.result in
+    let low : args.from ≤ middle = grind in
+    let high : middle ≤ args.to = grind in
+    let list = known_in args.value.now args.table rows in
+    let first = middle - args.from in
+    let second = args.to - middle in
+    let one = facts.join-first.ensures.value.0.lower rows omega are in
+    let other = facts.join-first.ensures.value.1.lower rows small are in
+    facts.plus_count.ensures.value
+    ∙ ap (λ count. count + facts.join-first.result.1) one
+    ∙ ap (length (in_buckets list args.from first) +◌) other
+    ∙ sym (length-append (in_buckets list args.from first) (in_buckets list middle second))
+    ∙ ap (λ start. length (in_buckets list args.from first ++ in_buckets list start second))
+      {x = middle} {y = args.from + first} omega
+    ∙ ap length (sym (buckets_join list args.from first second))
+    ∙ ap (λ count. length (in_buckets list args.from count)) {x = first + second} {y = args.to - args.from} omega
+
+pub distinct-count_values-returns {𝓁} : distinct-count_values-returns-goal {𝓁}
+distinct-count_values-returns facts rows (kept, same, are) =
+    facts.count_in.ensures.value kept grind are ∙ counted facts.args.value.now facts.args.table rows kept 256 same refl

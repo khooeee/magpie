@@ -12,6 +12,7 @@ mod calendar;
 mod choose;
 mod column;
 mod compare;
+mod distinct;
 mod eval;
 mod expr;
 mod feed;

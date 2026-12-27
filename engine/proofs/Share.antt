@@ -120,7 +120,7 @@ share-put_together-loop-share-init facts rows _ it =
 pub share-put_together-loop-share-preserved {𝓁} : share-put_together-loop-share-preserved-goal {𝓁}
 share-put_together-loop-share-preserved facts rows within it =
     let like = likeness facts.args.keys.now facts.args.table in
-    let aggs = facts.args.grouping.now.aggs in
+    let aggs = facts.args.aggs.now in
     let table = facts.args.table in
     let bucket = facts.args.bucket in
     let share = facts.in-Some.field-0.now in
@@ -140,7 +140,7 @@ share-put_together-loop-share-preserved facts rows within it =
 pub share-put_together-returns {𝓁} : share-put_together-returns-goal {𝓁}
 share-put_together-returns facts rows within it =
     let like = likeness facts.args.keys.now facts.args.table in
-    let aggs = facts.args.grouping.now.aggs in
+    let aggs = facts.args.aggs.now in
     let table = facts.args.table in
     let (done, left, split, gathered, shares) = facts.loop-share.invariant rows within it in
     let is_empty : AreSharesOf like aggs table left [] = grind shares in

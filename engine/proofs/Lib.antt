@@ -2,6 +2,7 @@ pub mod Absorb
 pub mod Aggregate
 pub mod Best
 pub mod Choose
+pub mod Distinct
 pub mod Feed
 pub mod Gather
 pub mod Group

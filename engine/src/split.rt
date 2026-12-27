@@ -24,7 +24,7 @@ fn share_rows<'a>(
     }
 {
     if parts < 2 || to - from < FEWEST {
-        return vec![share_out(grouping, keys, table, &scan(&query.filter, table, from, to))];
+        return vec![share_out(&grouping.aggs, keys, table, &scan(&query.filter, table, from, to))];
     }
     let middle = from + (to - from) / 2;
     let (mut first, mut second) = join(
@@ -58,7 +58,7 @@ fn best_in<'a>(
     if parts < 2 || to - from < 2 {
         let mut best = none_yet();
         for bucket in from..to {
-            offer_groups(query, grouping, table, &mut best, &put_together(grouping, keys, table, shares, bucket), count);
+            offer_groups(query, grouping, table, &mut best, &put_together(&grouping.aggs, keys, table, shares, bucket), count);
         }
         return best;
     }
@@ -88,7 +88,7 @@ pub fn best_groups<'a>(
 {
     if grouping.keys.is_empty() {
         let mut best = none_yet();
-        offer_only(query, &mut best, &group_all(grouping, &query.filter, table, 0, table.rows, parts), count);
+        offer_only(query, &mut best, &group_all(grouping, &query.filter, table, parts), count);
         return best;
     }
     let keys = deciding(&grouping.keys);

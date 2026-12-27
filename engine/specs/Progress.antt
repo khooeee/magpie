@@ -3,7 +3,6 @@
 
 from Prim.Native.Nat use ◌-◌
 from Rattle.engine.specs.Aggregates use best, distinct, greater, keep, lesser, total
-from Rattle.engine.specs.Expressions use eval
 from Rattle.engine.specs.Values use is_null, same
 from Rattle.engine.types use
     aggregate-Accumulator as Accumulator, plan-Agg as Agg, plan-AggFn as AggFn, row-Row as Row, value-Value as Value
@@ -11,9 +10,8 @@ from Rattle.std.specs.Collections.Hashed use Set, has, size
 from RattleIntegers.Integer use pos
 from native.Bool use eqb
 from native.List use length
-from RattleGenerated.Prelude use ⊤
 from std.Bool use Bool, cond, false, not, ◌||◌
-from std.List use List, [], map, ◌∷◌
+from std.List use List, [], ◌∷◌
 from std.Option use Option, none, some
 from std.Path use ◌≡◌
 
@@ -70,10 +68,3 @@ result_of (Accumulator.Sum count sum) = cond (eqb count 0) Value.Null (Value.Int
 result_of (Accumulator.Avg count sum) = cond (eqb count 0) Value.Null (Value.Ratio sum (count - 1))
 result_of (Accumulator.Min first) = or_null first
 result_of (Accumulator.Max first) = or_null first
-
--- The states of a list of aggregates, once they have taken in these rows.
-abbrev pub AreStatesOf : List Agg → List Row → List Accumulator → Type 0
-AreStatesOf [] _ [] = ⊤
-AreStatesOf (agg ∷ aggs) rows (state ∷ states) =
-    IsStateOf agg.function (known (map (eval agg.argument) rows)) state × AreStatesOf aggs rows states
-AreStatesOf _ _ _ = ⊥
