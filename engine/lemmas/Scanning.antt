@@ -26,18 +26,23 @@ numbers_join start first (suc second) =
     ∙ append_assoc (numbers start first) (numbers (start + first) second) [ start + (first + second) ]
     ∙ ap (λ last. numbers start first ++ (numbers (start + first) second ++ [ last ])) omega
 
-pub scanned_join : (filter : Option Expr) (table : RefValue Table) (from middle to : ℕ)
+pub kept_join : (test : ℕ → Bool) (from middle to : ℕ)
     → from ≤ middle
     → middle ≤ to
-    → scanned filter table from middle ++ scanned filter table middle to ≡ scanned filter table from to
-scanned_join filter table from middle to low high =
-    let test : ℕ → Bool = λ row. meets filter (Row.Stored table row) in
+    → keep test (numbers from (middle - from)) ++ keep test (numbers middle (to - middle)) ≡ keep test (numbers from (to - from))
+kept_join test from middle to low high =
     let count : to - from ≡ (middle - from) + (to - middle) = omega in
     sym
       (ap (λ count. keep test (numbers from count)) count
         ∙ ap (keep test) (numbers_join from (middle - from) (to - middle))
         ∙ keep_append test (numbers from (middle - from)) (numbers (from + (middle - from)) (to - middle))
-        ∙ ap (λ start. scanned filter table from middle ++ keep test (numbers start (to - middle))) omega)
+        ∙ ap (λ start. keep test (numbers from (middle - from)) ++ keep test (numbers start (to - middle))) omega)
+
+pub scanned_join : (filter : Option Expr) (table : RefValue Table) (from middle to : ℕ)
+    → from ≤ middle
+    → middle ≤ to
+    → scanned filter table from middle ++ scanned filter table middle to ≡ scanned filter table from to
+scanned_join filter table = kept_join λ row. meets filter (Row.Stored table row)
 
 rows_stored : (table : RefValue Table) (count : ℕ) → rows_up_to table count ≡ stored table (numbers 0 count)
 rows_stored _ zero = refl

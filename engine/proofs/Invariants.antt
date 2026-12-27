@@ -6,9 +6,9 @@ from Rattle.core.specs.Traits.Iterator.Counted use firsts
 use Rattle.engine.crate.given {𝓁} as given
 from Rattle.engine.specs use
     Absorbs, AgreeOn, AreBestIn, AreGathered, AreLinked, AreOf, ArePartsOf, AreSharesOf, AreTallies, Feeds, FeedsRows,
-    HasTotal, HaveSameGroups, IsBestOf, IsCount, IsIndexed, IsKeyIfAny, IsKnown, IsLeft, IsOther, IsSetOf, IsStateOf, IsSum, IsTallyOf,
+    HasColumnsOf, HasTotal, HaveSameGroups, IsBestOf, IsCount, IsIndexed, IsKeyIfAny, IsKnown, IsLeft, IsOther, IsSetOf, IsStateOf, IsSum, IsTallyOf,
     PlacesGroups, PlacesRows, Spreads, Stops, TakeGroups, TellGroups, alike_by, among, at, bare, before, built, by_value, by_values, eval, eval_all, find,
-    firsts_of, from_anywhere, going_back, has_run, hash_of_key, hashed, holds_at, in_bucket, in_buckets, in_ranges, is_among, keep,
+    firsts_of, from_anywhere, going_back, has_run, hash_of_key, have_same, hashed, holds_at, in_bucket, in_buckets, in_ranges, is_among, is_like, keep,
     key_at, known, known_in, known_rows, likeness, links_of, matches, meets, mix_all, mixed, most, no_hash, numbered, numbers, passes_at, reach,
     reach_after, result_in, result_of, rows_in, same_key, scanned, skip_character, stored, stored_candidate, text_passes_at,
     values_in, values_of, word_at, word_on
@@ -188,8 +188,8 @@ aggregate-remember_all = record {
 abbrev pub groups-no_groups : given.groups-no_groups-given
 groups-no_groups = record { loop-slots = λ now. 0 < now.slots }
 
-abbrev pub groups-find : given.groups-find-given
-groups-find = record {
+abbrev pub groups-find : (copy : _) → given.groups-find-given copy
+groups-find _ = record {
   loop-left = λ now.
       let like = likeness now.args.keys.now now.args.table in
       IsIndexed like now.args.groups.now
@@ -512,6 +512,44 @@ choose-best_rows = record {
       × (scanned query.filter table now.args.from now.args.to ≡ done ++ now.number-iterator)
       × IsBestOf query.order (stored_candidate query.order table) now.args.count
         (keep (λ row. meets query.having (Row.Stored table row)) done) now.best;
+}
+
+abbrev pub first-first_rows : given.first-first_rows-given
+first-first_rows = record {
+  loop-group = λ now. firsts_of now.group-iterator-initial ≡ now.firsts ++ firsts_of now.group-iterator;
+}
+
+abbrev pub first-keys_read : given.first-keys_read-given
+first-keys_read = record {
+  loop-key = λ now.
+      (done : List Expr)
+      × (now.args.grouping.now.keys ≡ done ++ now.key-iterator)
+      × ((table whole : _) (one other : ℕ)
+        → HasColumnsOf now.args.read.now table whole
+        → have_same done whole one other ≡ true
+        → alike_by now.found table one other ≡ true);
+}
+
+abbrev pub first-add_like : given.first-add_like-given
+first-add_like = record {
+  loop-hash = λ now.
+      let like = likeness now.args.keys.now now.args.table in
+      let there = keep (is_like like (firsts_of now.args.groups.now.list)) in
+      (left : List ℕ)
+      × (now.hash-iterator ≡ hashed like left)
+      × (IsIndexed like now.args.groups.now
+        → now.args.kept.old ++ there now.args.rows.now ≡ now.kept.old ++ there left);
+}
+
+abbrev pub first-rows_in : given.first-rows_in-given
+first-rows_in = record {
+  loop-next = λ now.
+      let like = likeness now.args.keys.now now.args.table in
+      (now.args.from ≤ now.next)
+      × (now.next ≤ now.args.to)
+      × (IsIndexed like now.args.groups.now
+        → now.rows
+          ≡ keep (is_like like (firsts_of now.args.groups.now.list)) (numbers now.args.from (now.next - now.args.from)));
 }
 
 abbrev pub run-choose : given.run-choose-given

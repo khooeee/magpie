@@ -90,7 +90,7 @@ mod _ (order : List OrderKey) (row_for : ℕ → Row) (values_for : ℕ → List
 
 mod _ {A : Type 0} where
   -- A page needs only the rows up to its end.
-  same_page : (limit : Option ℕ) (offset : ℕ) (count : Option ℕ)
+  pub same_page : (limit : Option ℕ) (offset : ℕ) (count : Option ℕ)
       → IsEnough limit offset count
       → (one other : List A)
       → first_of count one ≡ first_of count other

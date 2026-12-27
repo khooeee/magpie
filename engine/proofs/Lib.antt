@@ -4,6 +4,7 @@ pub mod Best
 pub mod Choose
 pub mod Distinct
 pub mod Feed
+pub mod First
 pub mod Gather
 pub mod Group
 pub mod Groups

@@ -1,0 +1,185 @@
+//! `LIMIT` without `ORDER BY` asks for the groups that appear first. This finds the rows that those have, and maybe a few
+//! others, so that the rest of the table doesn't have to be read or grouped.
+
+use crate::column::Table;
+use crate::expr::Expr;
+use crate::groups::{Groups, find, no_groups};
+use crate::hashes::hash_rows;
+use crate::keys::deciding;
+use crate::narrow::{are_few, is_quick};
+use crate::place::place_rows;
+use crate::plan::{Grouping, Query};
+use crate::run::count_of;
+use crate::scan::{FEWEST, scan};
+use crate::slots::slots_in;
+use std::thread::join;
+
+ghost { from std.Option use none, some };
+
+/// Does the query ask only for the groups that appear first?
+fn takes_first(query: &Query) -> bool
+    ensures { result ≡ true → (query.now.order ≡ []) × (query.now.having ≡ none) }
+{
+    query.order.is_empty() && query.having.is_none()
+}
+
+/// The quick columns that are keys, if the query asks only for the groups that appear first.
+pub fn telling_slots(query: &Query, quick: &[bool]) -> Vec<usize> {
+    let mut slots = Vec::new();
+    match (&query.grouping, query.limit) {
+        (Some(grouping), Some(_)) => if takes_first(query) {
+            for key in &grouping.keys {
+                if is_quick(key, quick) {
+                    slots.append(&mut slots_in(key));
+                }
+            }
+        },
+        _ => {}
+    }
+    slots
+}
+
+/// The first row of each group that the query asks for, if the first rows of the table have them all.
+pub fn first_rows(query: &Query, start: &Table) -> Option<Vec<usize>>
+    ensures {
+        (whole : _) (firsts : List ℕ)
+        → specs.IsStartOf start whole
+        → result ≡ some firsts
+        → specs.AreFirstRows query.now whole firsts
+    }
+{
+    let (grouping, count) = match (&query.grouping, count_of(query)) {
+        (Some(grouping), Some(count)) => (grouping, count),
+        _ => return None,
+    };
+    if !takes_first(query) || grouping.keys.is_empty() {
+        return None;
+    }
+    let mut groups = no_groups(0);
+    place_rows(&deciding(&grouping.keys), start, &mut groups, &scan(&query.filter, start, 0, start.rows));
+    if groups.list.len() < count {
+        return None;
+    }
+    let mut firsts = Vec::with_capacity(count);
+    for group in &groups.list[..count] {
+        firsts.push(group.first);
+    }
+    Some(firsts)
+}
+
+/// The keys that need only the columns that were read.
+fn keys_read<'a>(grouping: &'a Grouping, read: &[bool]) -> Vec<&'a Expr>
+    ensures {
+        (table whole : _) (one other : ℕ)
+        → specs.HasColumnsOf read.now table whole
+        → specs.have_same grouping.now.keys whole one other ≡ true
+        → specs.alike_by result table one other ≡ true
+    }
+{
+    let mut found = Vec::new();
+    for key in &grouping.keys {
+        if is_quick(key, read) {
+            found.push(key);
+        }
+    }
+    found
+}
+
+/// So many rows are handled at a time. What is known of them fits in the cache.
+const BATCH: usize = 4096;
+const APART: usize = 64;
+
+fn least(one: usize, other: usize) -> usize
+    ensures { result ≤ other }
+{
+    if one < other { one } else { other }
+}
+
+/// Adds the rows that are in one of the groups.
+fn add_like<'a>(kept: &mut Vec<usize>, keys: &[&'a Expr], table: &'a Table, groups: &Groups<'a>, rows: &[usize])
+    ensures {
+        let like = specs.likeness keys.now table in
+        specs.IsIndexed like groups.now
+        → kept.new ≡ kept.old ++ specs.keep (specs.is_like like (specs.firsts_of groups.now.list)) rows.now
+    }
+{
+    for (hash, row) in hash_rows(keys, table, rows) {
+        if find::<false>(keys, table, groups, hash, row, &[]).is_some() {
+            kept.push(row);
+        }
+    }
+}
+
+/// Are few of the rows in one of the groups? This looks only at a batch out of every `APART`.
+fn seem_few<'a>(keys: &[&'a Expr], table: &'a Table, groups: &Groups<'a>) -> bool {
+    let (mut found, mut seen, mut next): (_, usize, usize) = (Vec::new(), 0, 0);
+    while next < table.rows {
+        let rows = scan(&None, table, next, next + least(BATCH, table.rows - next));
+        add_like(&mut found, keys, table, groups, &rows);
+        seen = seen.saturating_add(rows.len());
+        next = next.saturating_add(BATCH * APART);
+    }
+    are_few(found.len(), seen)
+}
+
+/// The rows from `from` up to `to` that are in one of the groups.
+fn rows_in<'a>(keys: &[&'a Expr], table: &'a Table, groups: &Groups<'a>, from: usize, to: usize, parts: usize) -> Vec<usize>
+    requires { from ≤ to }
+    ensures {
+        let like = specs.likeness keys.now table in
+        specs.IsIndexed like groups.now
+        → result ≡ specs.keep (specs.is_like like (specs.firsts_of groups.now.list)) (specs.numbers from (to - from))
+    }
+{
+    if parts < 2 || to - from < FEWEST {
+        let (mut rows, mut next) = (Vec::new(), from);
+        while next < to {
+            let end = next + least(BATCH, to - next);
+            add_like(&mut rows, keys, table, groups, &scan(&None, table, next, end));
+            next = end;
+        }
+        return rows;
+    }
+    let middle = from + (to - from) / 2;
+    let (mut first, mut second) = join(
+        move || requires { from ≤ middle }
+        ensures {
+            let like = specs.likeness keys.now table in
+            specs.IsIndexed like groups.now
+            → result ≡ specs.keep (specs.is_like like (specs.firsts_of groups.now.list)) (specs.numbers from (middle - from))
+        }
+        { rows_in(keys, table, groups, from, middle, parts / 2) },
+        move || requires { middle ≤ to }
+        ensures {
+            let like = specs.likeness keys.now table in
+            specs.IsIndexed like groups.now
+            → result ≡ specs.keep (specs.is_like like (specs.firsts_of groups.now.list)) (specs.numbers middle (to - middle))
+        }
+        { rows_in(keys, table, groups, middle, to, parts / 2) },
+    );
+    first.append(&mut second);
+    first
+}
+
+/// The rows that have the same keys as one of these, by the columns that were read, unless they seem to be many.
+pub fn rows_like(query: &Query, firsts: &[usize], table: &Table, read: &[bool], parts: usize) -> Option<Vec<usize>>
+    ensures {
+        (whole : _) (rows : List ℕ)
+        → specs.HasColumnsOf read.now table whole
+        → specs.AreFirstRows query.now whole firsts.now
+        → result ≡ some rows
+        → specs.AreEnough query.now whole rows
+    }
+{
+    let grouping = match &query.grouping {
+        Some(grouping) => grouping,
+        None => return None,
+    };
+    let keys = keys_read(grouping, read);
+    let mut groups = no_groups(BATCH);
+    place_rows(&keys, table, &mut groups, firsts);
+    if !seem_few(&keys, table, &groups) {
+        return None;
+    }
+    Some(rows_in(&keys, table, &groups, 0, table.rows, parts))
+}

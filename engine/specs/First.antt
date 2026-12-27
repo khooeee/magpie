@@ -1,0 +1,76 @@
+-- The groups that appear first, which are all that a query asks for if it has a `LIMIT` and no `ORDER BY`.
+
+from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
+from Rattle.engine.specs.Aggregates use distinct, keep
+from Rattle.engine.specs.Answer use IsAnswer, IsOrdered, grouped, meets, projected, same_key
+from Rattle.engine.specs.Best use IsEnough
+from Rattle.engine.specs.Expressions use eval, eval_all
+from Rattle.engine.specs.Keys use Likeness
+from Rattle.engine.specs.Progress use among
+from Rattle.engine.specs.Scanning use scanned, stored
+from Rattle.engine.specs.Tables use slot
+from Rattle.engine.types use
+    column-Table as Table, expr-Expr as Expr, plan-Grouping as Grouping, plan-Query as Query, row-Row as Row,
+    value-Value as Value
+from RattleOwnership.References use RefValue
+from native.Bool use eqb
+from native.List use get_elem?, length, take
+from std.Bool use Bool, false, true
+from std.List use List, []
+from std.Option use none, some
+from std.Path use ◌≡◌
+
+-- ---- Parts of a table
+
+-- Two rows have the same in the columns that were read.
+abbrev pub AgreeWhere : (read : List Bool) → (one other : Row) → Type 0
+AgreeWhere read one other = (i : ℕ) → get_elem? read i ≡ some true → slot one i ≡ slot other i
+
+-- The expression needs only these columns.
+abbrev pub Reads : (read : List Bool) → Expr → Type 0
+Reads read expr = (one other : Row) → AgreeWhere read one other → eval expr one ≡ eval expr other
+
+-- The table has these columns of the whole one.
+abbrev pub HasColumnsOf : (read : List Bool) → (table whole : RefValue Table) → Type 0
+HasColumnsOf read table whole =
+    (table.now.rows ≡ whole.now.rows) × ((row : ℕ) → AgreeWhere read (Row.Stored table row) (Row.Stored whole row))
+
+-- The table has the first rows of the whole one.
+abbrev pub IsStartOf : (start whole : RefValue Table) → Type 0
+IsStartOf start whole =
+    (start.now.rows ≤ whole.now.rows)
+    × ((row i : ℕ) → row < start.now.rows → slot (Row.Stored start row) i ≡ slot (Row.Stored whole row) i)
+
+-- ---- Answers from some of the rows
+
+-- What `IsAnswer` says, for these rows instead of a whole table.
+abbrev pub IsAnswerOf : Query → List Row → List (List Value) → Type 0
+IsAnswerOf query rows answer =
+    (ordered : List Row)
+    × IsOrdered query.order (keep (meets query.having) (grouped query.grouping (keep (meets query.filter) rows))) ordered
+    × (answer ≡ projected query ordered)
+
+-- The answer from these rows alone is right for the whole table.
+abbrev pub AreEnough : Query → RefValue Table → List ℕ → Type 0
+AreEnough query table rows =
+    (answer : List (List Value)) → IsAnswerOf query (stored table rows) answer → IsAnswer query table answer
+
+-- ---- The first groups
+
+abbrev pub have_same : (keys : List Expr) → RefValue Table → (one other : ℕ) → Bool
+have_same keys table one other = same_key (eval_all keys (Row.Stored table one)) (eval_all keys (Row.Stored table other))
+
+abbrev pub is_like : Likeness → (firsts : List ℕ) → ℕ → Bool
+is_like like firsts row = among like.alike row firsts
+
+-- These are the first rows of the only groups that the query asks for.
+abbrev pub AreFirstRows : Query → RefValue Table → List ℕ → Type 0
+AreFirstRows query table firsts =
+    (grouping : Grouping)
+    × (count : ℕ)
+    × (query.grouping ≡ some grouping)
+    × (eqb (length grouping.keys) 0 ≡ false)
+    × (query.order ≡ [])
+    × (query.having ≡ none)
+    × IsEnough query.limit query.offset (some count)
+    × (firsts ≡ take count (distinct (have_same grouping.keys table) (scanned query.filter table 0 table.now.rows)))

@@ -13,7 +13,7 @@ ghost { from std.List use map };
 ghost { from std.Option use none };
 
 /// How many rows from the first are enough to answer.
-fn count_of(query: &Query) -> Option<usize>
+pub fn count_of(query: &Query) -> Option<usize>
     ensures { specs.IsEnough query.now.limit query.now.offset result }
 {
     match query.limit {

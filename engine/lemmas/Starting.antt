@@ -1,0 +1,66 @@
+-- The first groups in the start of a table are the first ones in all of it, and their rows can be told from the others.
+
+from Prim.Native.Nat use ℕ, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Sequences.Sorting use Each
+from Rattle.core.specs.Traits.Cmp use IsEquivalence
+from Rattle.engine.specs.Aggregates use distinct, keep
+from Rattle.engine.specs.Answer use meets
+from Rattle.engine.specs.First use IsStartOf, have_same
+from Rattle.engine.specs.Grouping use firsts_of
+from Rattle.engine.specs.Keys use TellApart, alike_by
+from Rattle.engine.specs.Lemmas.Agreeing use all_below, same_groups, same_laws, same_start
+from Rattle.engine.specs.Lemmas.Distinct use among_append, among_distinct, distinct_two
+from Rattle.engine.specs.Lemmas.Rising use each_kept
+from Rattle.engine.specs.Lemmas.Scanning use scanned_join
+from Rattle.engine.specs.Progress use among
+from Rattle.engine.specs.Scanning use numbers, scanned
+from Rattle.engine.types use column-Table as Table, expr-Expr as Expr, groups-Group as Group, row-Row as Row
+from RattleOwnership.References use RefValue
+from native.List use length, length-map, map-take, take, take-append_of_le
+from std.Bool use Bool, not, true
+from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from std.Option use Option
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+
+mod _ (start whole : RefValue Table) (is : IsStartOf start whole) (keys : List Expr) (found : List (RefValue Expr))
+    (tell : TellApart keys found) (filter : Option Expr) where
+  abbrev early : List ℕ
+  early = scanned filter start 0 start.now.rows
+
+  abbrev later : List ℕ
+  later = scanned filter whole start.now.rows whole.now.rows
+
+  abbrev alike : ℕ → ℕ → Bool
+  alike = have_same keys whole
+
+  same_early : distinct (alike_by found start) early ≡ distinct alike early
+  same_early =
+      same_groups start whole is keys (alike_by found start) (tell start) early
+        (each_kept (λ row. row < start.now.rows) (λ row. meets filter (Row.Stored start row))
+          (numbers 0 (start.now.rows - 0)) (all_below start.now.rows))
+
+  pub starts : (count : ℕ) (groups : List Group)
+      → firsts_of groups ≡ distinct (alike_by found start) early
+      → count ≤ length groups
+      → firsts_of (take count groups) ≡ take count (distinct alike (scanned filter whole 0 whole.now.rows))
+  starts count groups listed enough =
+      let all = listed ∙ same_early in
+      map-take (λ (it : Group). it.first) count groups
+      ∙ ap (take count) all
+      ∙ sym
+        (take-append_of_le count (distinct alike early) (keep (λ y. not (among alike y early)) (distinct alike later))
+          (subst (λ count_of. count ≤ count_of)
+            (sym (length-map groups (λ (it : Group). it.first)) ∙ ap length all) enough))
+      ∙ ap (take count)
+        (sym (distinct_two (same_laws keys whole) early later)
+          ∙ ap (λ rows. distinct alike (rows ++ later)) (same_start start whole is filter)
+          ∙ ap (distinct alike) (scanned_join filter whole 0 start.now.rows whole.now.rows omega is.0))
+
+mod _ {alike : ℕ → ℕ → Bool} (laws : IsEquivalence alike) where
+  -- Each row is like one of the first ones among these.
+  pub each_among : (before rest : List ℕ) → Each (λ row. among alike row (distinct alike (before ++ rest)) ≡ true) rest
+  each_among _ [] = tt
+  each_among before (row ∷ rest) =
+      (among_distinct laws row (before ++ row ∷ rest) ∙ grind (among_append laws row before (row ∷ rest), laws.refl row),
+        subst (λ all. Each (λ row. among alike row (distinct alike all) ≡ true) rest) (append_assoc before [ row ] rest)
+          (each_among (before ++ [ row ]) rest))

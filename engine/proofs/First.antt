@@ -1,0 +1,134 @@
+-- The rows of the groups that appear first.
+
+from RattleGenerated.Prelude use ThisTarget
+mod First ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌-◌, ◌≤◌
+from Rattle.engine.crate.needs use
+    first-add_like-loop-hash-preserved-goal, first-add_like-returns-goal, first-first_rows-returns-goal,
+    first-keys_read-loop-key-preserved-goal, first-keys_read-returns-goal, first-rows_in-loop-next-preserved-goal,
+    first-rows_in-returns-goal, first-rows_in-returns-then-to-lt20000-goal, first-rows_like-returns-goal
+from Rattle.core.specs.Sequences.Sorting use Each
+from Rattle.engine.specs.Aggregates use distinct, keep
+from Rattle.engine.specs.First use AreEnough, have_same, is_like
+from Rattle.engine.specs.Grouping use AreFound, firsts_of
+from Rattle.engine.specs.Keys use TellApart, alike_by, likeness
+from Rattle.engine.specs.Lemmas.Deciding use one_more_alike, one_more_same
+from Rattle.engine.specs.Lemmas.Distinct use among_same
+from Rattle.engine.specs.Lemmas.First use enough
+from Rattle.engine.specs.Lemmas.Gathering use none_found
+from Rattle.engine.specs.Lemmas.Groups use absent, present
+from Rattle.engine.specs.Lemmas.Keys use is_likeness
+from Rattle.engine.specs.Lemmas.Lists use keep_all
+from Rattle.engine.specs.Lemmas.Placing use hashed_first
+from Rattle.engine.specs.Lemmas.Scanning use kept_join
+from Rattle.engine.specs.Lemmas.Starting use each_among, starts
+from Rattle.engine.specs.Progress use among
+from Rattle.engine.specs.Scanning use numbers, scanned
+from Rattle.engine.types use row-Row as Row
+from native.List use length, take
+from std.Bool use true
+from std.List use [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Path use subst, sym, ◌∙◌, ◌≡◌
+
+pub first-first_rows-returns {𝓁} : first-first_rows-returns-goal {𝓁}
+first-first_rows-returns facts whole firsts is e =
+    let start = facts.args.start in
+    let filter = facts.args.query.now.filter in
+    let keys = facts.in-Some.field-0.keys in
+    let count = facts.in-Some-2.field-0 in
+    let groups = facts.borrow-place_rows.new.list in
+    let tell : TellApart keys facts.deref-2.result.now = grind facts.deciding.ensures.value in
+    let found = facts.place_rows.ensures.value [] (grind (none_found (likeness facts.deref-2.result.now start)
+        facts.no_groups-groups.result.heads facts.no_groups-groups.ensures.linked, facts.no_groups-groups.ensures.list,
+        facts.no_groups-groups.ensures.keys)) in
+    let listed : firsts_of groups ≡ distinct (alike_by facts.deref-2.result.now start) (scanned filter start 0 start.now.rows) =
+      grind (found.0.0, facts.scan.ensures.value) in
+    let room : count ≤ length groups = grind in
+    let pushed : firsts ≡ firsts_of (take count groups) =
+      grind (e, facts.loop-group.invariant, append-nil facts.loop-group.firsts) in
+    (facts.in-Some.field-0, count, grind, grind, grind, grind, grind facts.count_of.ensures.value,
+      pushed ∙ starts start whole is keys facts.deref-2.result.now tell filter count groups listed room)
+
+pub first-keys_read-loop-key-preserved {𝓁} : first-keys_read-loop-key-preserved-goal {𝓁}
+first-keys_read-loop-key-preserved facts =
+    let (done, split, before) = facts.loop-key.invariant in
+    let key = facts.in-Some.field-0 in
+    (done ++ [ key.now ], grind (split, append_assoc done [ key.now ] facts.borrow-next.new),
+      λ table whole one other has are_same.
+        let both = one_more_same whole one other done key.now in
+        let earlier = before table whole one other has (grind (both, are_same)) in
+        elim facts.if-is_quick.branch [
+          | inl way ↦
+              let reads = facts.is_quick.ensures.value grind in
+              grind (earlier, both, are_same, one_more_alike table one other facts.loop-key.found key,
+                reads (Row.Stored table one) (Row.Stored whole one) (has.1 one),
+                reads (Row.Stored table other) (Row.Stored whole other) (has.1 other))
+          | inr way ↦ grind earlier
+        ])
+
+pub first-keys_read-returns {𝓁} : first-keys_read-returns-goal {𝓁}
+first-keys_read-returns facts table whole one other has are_same =
+    let (done, split, before) = facts.loop-key.invariant in
+    before table whole one other has (grind (are_same, split, append-nil done))
+
+pub first-add_like-loop-hash-preserved {𝓁} : first-add_like-loop-hash-preserved-goal {𝓁}
+first-add_like-loop-hash-preserved facts =
+    let (left, they_left, before) = facts.loop-hash.invariant in
+    let like = likeness facts.args.keys.now facts.args.table in
+    let firsts = firsts_of facts.args.groups.now.list in
+    let (row, rest, is_left, is_row, is_rest) =
+      hashed_first like left facts.in-Some.field-0 facts.borrow-next.new (grind they_left) in
+    (rest, is_rest, λ indexed.
+      let found = facts.find.ensures.value indexed (grind is_row) (grind) in
+      let split = append_assoc facts.loop-hash.kept [ row ] (keep (is_like like firsts) rest) in
+      elim facts.if-is_some.branch [
+        | inl way ↦ grind (before indexed, is_left, is_row, split, found, present like.alike row firsts)
+        | inr way ↦ grind (before indexed, is_left, is_row, found, absent like.alike row firsts)
+      ])
+
+pub first-add_like-returns {𝓁} : first-add_like-returns-goal {𝓁}
+first-add_like-returns facts indexed =
+    let (left, they_left, before) = facts.loop-hash.invariant in
+    grind (before indexed, they_left, append-nil facts.loop-hash.kept)
+
+pub first-rows_in-loop-next-preserved {𝓁} : first-rows_in-loop-next-preserved-goal {𝓁}
+first-rows_in-loop-next-preserved facts =
+    let args = facts.args in
+    let test = is_like (likeness args.keys.now args.table) (firsts_of args.groups.now.list) in
+    let next = facts.loop-next.next in
+    let end = facts.end.result in
+    let after : next ≤ end = grind in
+    (omega (facts.loop-next.invariant.0, after), grind, λ indexed.
+      grind (kept_join test args.from next end facts.loop-next.invariant.0 after, facts.loop-next.invariant.2 indexed,
+        facts.add_like.ensures.value indexed, facts.scan.ensures.value, keep_all (numbers next (end - next))))
+
+pub first-rows_in-returns-then-to-lt20000 {𝓁} : first-rows_in-returns-then-to-lt20000-goal {𝓁}
+first-rows_in-returns-then-to-lt20000 facts indexed = grind (facts.loop-next.invariant.2 indexed)
+
+pub first-rows_in-returns {𝓁} : first-rows_in-returns-goal {𝓁}
+first-rows_in-returns facts indexed =
+    let args = facts.args in
+    let test = is_like (likeness args.keys.now args.table) (firsts_of args.groups.now.list) in
+    grind (kept_join test args.from facts.middle.result args.to grind grind, facts.join-first.ensures.value.0.lower indexed,
+      facts.join-first.ensures.value.1.lower indexed, facts.append.ensures.elements)
+
+pub first-rows_like-returns {𝓁} : first-rows_like-returns-goal {𝓁}
+first-rows_like-returns facts whole rows has are_first e =
+    let query = facts.args.query.now in
+    let firsts = facts.args.firsts.now in
+    let like = likeness facts.deref.result.now facts.args.table in
+    let is_same = is_likeness facts.deref.result.now facts.args.table in
+    let groups = facts.borrow-place_rows.new in
+    let found : AreFound like firsts groups =
+      (facts.place_rows.ensures.value [] (grind (none_found like facts.no_groups-groups.result.heads
+          facts.no_groups-groups.ensures.linked, facts.no_groups-groups.ensures.list, facts.no_groups-groups.ensures.keys))).0 in
+    let test = is_like like (firsts_of groups.list) in
+    let same = λ (one other : ℕ) (are_same : have_same are_first.0.keys whole one other ≡ true).
+      among_same is_same.laws one other (firsts_of groups.list)
+        (grind (facts.keys_read-keys.ensures.value facts.args.table whole one other has (grind (are_first.2, are_same)))) in
+    let pass : Each (λ row. test row ≡ true) firsts =
+      subst (λ all. Each (λ row. among like.alike row all ≡ true) firsts) (sym found.0) (each_among is_same.laws [] firsts) in
+    subst (AreEnough query whole) {x = keep test (numbers 0 whole.now.rows)} {y = rows}
+      (grind (facts.rows_in.ensures.value (grind found.1), has.0, e)) (enough query whole firsts test are_first same pass)

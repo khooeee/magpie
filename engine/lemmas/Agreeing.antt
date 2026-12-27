@@ -1,0 +1,94 @@
+-- What rows that have the same columns agree on.
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌
+from Rattle.core.specs.Lemmas.Traits.Cmp use equal_on
+from Rattle.core.specs.Sequences.Sorting use Each
+from Rattle.core.specs.Traits.Cmp use IsEquivalence
+from Rattle.engine.specs.Aggregates use distinct, keep
+from Rattle.engine.specs.Answer use meets, same_key
+from Rattle.engine.specs.Expressions use eval, eval_all
+from Rattle.engine.specs.First use IsStartOf, have_same
+from Rattle.engine.specs.Lemmas.Keys use key_laws
+from Rattle.engine.specs.Lemmas.Rising use below, each_distinct
+from Rattle.engine.specs.Scanning use numbers, scanned
+from Rattle.engine.specs.Tables use slot
+from Rattle.engine.types use column-Table as Table, expr-Expr as Expr, row-Row as Row
+from RattleOwnership.References use RefValue
+from std.Bool use Bool, not
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, ◌∙◌, ◌≡◌
+
+mod _ (one other : Row) (agree : (i : ℕ) → slot one i ≡ slot other i) where
+  same_value : (expr : Expr) → eval expr one ≡ eval expr other
+  same_value (Expr.Slot i) = agree i
+  same_value (Expr.Constant _) = refl
+  same_value (Expr.Compare _ a b) = grind (same_value a, same_value b)
+  same_value (Expr.And a b) = grind (same_value a, same_value b)
+  same_value (Expr.Or a b) = grind (same_value a, same_value b)
+  same_value (Expr.Not a) = grind (same_value a)
+  same_value (Expr.Arith _ a b) = grind (same_value a, same_value b)
+  same_value (Expr.Like a _) = grind (same_value a)
+  same_value (Expr.KeepPart a _) = grind (same_value a)
+  same_value (Expr.IsIn a _) = grind (same_value a)
+  same_value (Expr.Call _ a) = grind (same_value a)
+  same_value (Expr.Choose condition a b) = grind (same_value condition, same_value a, same_value b)
+
+  same_values : (keys : List Expr) → eval_all keys one ≡ eval_all keys other
+  same_values [] = refl
+  same_values (key ∷ rest) = grind (same_value key, same_values rest)
+
+  same_test : (filter : Option Expr) → meets filter one ≡ meets filter other
+  same_test none = refl
+  same_test (some condition) = grind (same_value condition)
+
+pub same_laws : (keys : List Expr) (table : RefValue Table) → IsEquivalence (have_same keys table)
+same_laws keys table = equal_on (λ row. eval_all keys (Row.Stored table row)) key_laws
+
+-- ---- Tests that agree on the items of a list
+
+mod _ {A : Type 0} (P : A → Type 0) where
+  keep_within : (one other : A → Bool) → ((x : A) → P x → one x ≡ other x) → (list : List A)
+      → Each P list
+      → keep one list ≡ keep other list
+  keep_within _ _ _ [] _ = refl
+  keep_within one other each (x ∷ rest) it = grind (each x it.0, keep_within one other each rest it.1)
+
+  distinct_within : (one other : A → A → Bool) → ((x y : A) → P x → P y → one x y ≡ other x y) → (list : List A)
+      → Each P list
+      → distinct one list ≡ distinct other list
+  distinct_within _ _ _ [] _ = refl
+  distinct_within one other each (x ∷ rest) it =
+      ap (λ list. x ∷ keep (λ y. not (one x y)) list) (distinct_within one other each rest it.1)
+      ∙ ap (x ∷◌)
+        (keep_within (λ y. not (one x y)) (λ y. not (other x y)) (λ y is. ap not (each x y it.0 is)) (distinct other rest)
+          (each_distinct P other rest it.1))
+
+-- ---- The start of a table
+
+pub all_below : (count : ℕ) → Each (λ row. row < count) (numbers 0 (count - 0))
+all_below count =
+    subst (λ end. Each (λ row. row < end) (numbers 0 (count - 0))) {x = 0 + (count - 0)} {y = count} omega (below 0 (count - 0))
+
+mod _ (start whole : RefValue Table) (is : IsStartOf start whole) where
+  pub same_start : (filter : Option Expr) → scanned filter start 0 start.now.rows ≡ scanned filter whole 0 start.now.rows
+  same_start filter =
+      keep_within (λ row. row < start.now.rows) (λ row. meets filter (Row.Stored start row))
+        (λ row. meets filter (Row.Stored whole row))
+        (λ row within. same_test (Row.Stored start row) (Row.Stored whole row) (λ i. is.1 row i within) filter)
+        (numbers 0 (start.now.rows - 0)) (all_below start.now.rows)
+
+  -- The rows from the start make the same groups in both.
+  pub same_groups : (keys : List Expr) (alike : ℕ → ℕ → Bool)
+      → ((one other : ℕ) → alike one other ≡ have_same keys start one other)
+      → (rows : List ℕ)
+      → Each (λ row. row < start.now.rows) rows
+      → distinct alike rows ≡ distinct (have_same keys whole) rows
+  same_groups keys alike is_alike =
+      distinct_within (λ row. row < start.now.rows) alike (have_same keys whole)
+        λ one other within also.
+          is_alike one other
+          ∙ ap (λ key. same_key key (eval_all keys (Row.Stored start other)))
+            (same_values (Row.Stored start one) (Row.Stored whole one) (λ i. is.1 one i within) keys)
+          ∙ ap (same_key (eval_all keys (Row.Stored whole one)))
+            (same_values (Row.Stored start other) (Row.Stored whole other) (λ i. is.1 other i also) keys)

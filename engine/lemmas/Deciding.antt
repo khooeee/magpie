@@ -61,11 +61,11 @@ mod _ (table : RefValue Table) (one other : ℕ) where
   abbrev same_there : Expr → Bool
   same_there key = same (eval key (Row.Stored table one)) (eval key (Row.Stored table other))
 
-  one_more_same : (done : List Expr) (key : Expr) → same_on (done ++ [ key ]) ≡ (same_on done && same_there key)
+  pub one_more_same : (done : List Expr) (key : Expr) → same_on (done ++ [ key ]) ≡ (same_on done && same_there key)
   one_more_same [] key = grind
   one_more_same (first ∷ rest) key = grind (one_more_same rest key)
 
-  one_more_alike : (found : List (RefValue Expr)) (key : RefValue Expr)
+  pub one_more_alike : (found : List (RefValue Expr)) (key : RefValue Expr)
       → alike_by (found ++ [ key ]) table one other ≡ (alike_by found table one other && same_there key.now)
   one_more_alike [] key = grind
   one_more_alike (first ∷ rest) key = grind (one_more_alike rest key)
