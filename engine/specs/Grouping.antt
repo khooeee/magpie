@@ -3,17 +3,15 @@
 
 from Prim.Native.Nat use bit_and, suc, ℕ, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.engine.specs.Aggregates use distinct, keep
-from Rattle.engine.specs.Expressions use eval_all
 from Rattle.engine.specs.Keys use Likeness
-from Rattle.engine.specs.Progress use AreStatesOf, among, result_of
+from Rattle.engine.specs.Progress use among
 from Rattle.engine.specs.Scanning use stored
 from Rattle.engine.types use
-    aggregate-Accumulator as Accumulator, column-Table as Table, group-Group as Group, groups-Groups as Groups,
-    plan-Agg as Agg, plan-Grouping as Grouping, row-Row as Row, value-Value as Value
+    column-Table as Table, groups-Group as Group, groups-Groups as Groups, row-Row as Row, value-Value as Value
 from RattleGenerated.Prelude use ⊤
 from RattleOwnership.References use RefValue
 from native.List use get_elem?, length
-from std.Bool use Bool, cond, false, true
+from std.Bool use Bool, cond, false
 from std.List use List, [], map, ◌++◌, ◌∷◌
 from std.Logic use ◌≢◌
 from std.Option use Option, none, some
@@ -27,31 +25,11 @@ hashes_of = map λ group. group.hash
 
 -- A group without what links it to others.
 abbrev pub bare : Group → Group
-bare group = record { hash = group.hash; first = group.first; next = 0; states = group.states }
-
--- A group's key, which its first row has, and then its aggregates.
-abbrev pub values_in : Grouping → RefValue Table → Group → List Value
-values_in grouping table group =
-    eval_all grouping.keys (Row.Stored table group.first) ++ map result_of group.states
-
--- ---- What the groups have taken in
-
--- Each group's states have taken in the rows that `rows_for` gives for its first row.
-abbrev pub HaveTaken : List Agg → (rows_for : ℕ → List Row) → List Group → Type 0
-HaveTaken _ _ [] = ⊤
-HaveTaken aggs rows_for (group ∷ rest) =
-    AreStatesOf aggs (rows_for group.first) group.states × HaveTaken aggs rows_for rest
+bare group = record { hash = group.hash; first = group.first; next = 0 }
 
 -- Of some rows, those that are like this one.
 abbrev pub rows_like : Likeness → RefValue Table → List ℕ → (first : ℕ) → List Row
 rows_like like table rows first = stored table (keep (like.alike first) rows)
-
--- All that is known of the groups of these rows.
-abbrev pub AreGroupsOf : Likeness → List Agg → RefValue Table → List ℕ → List Group → Type 0
-AreGroupsOf like aggs table rows groups =
-    (firsts_of groups ≡ distinct like.alike rows)
-    × (hashes_of groups ≡ map like.hash (firsts_of groups))
-    × HaveTaken aggs (rows_like like table rows) groups
 
 -- ---- Finding a group
 
@@ -116,35 +94,41 @@ IsLeft like groups hash row left =
       → get_elem? (links_of groups.list) i ≡ some link
       → slot_in link.0 (length groups.heads) ≡ slot_in hash (length groups.heads))
 
-abbrev pub AreGathered : Likeness → List Agg → RefValue Table → List ℕ → Groups → Type 0
-AreGathered like aggs table rows groups =
-    (firsts_of groups.list ≡ distinct like.alike rows)
-    × HaveTaken aggs (rows_like like table rows) groups.list
-    × IsIndexed like groups
+-- The groups of these rows are there and can be found.
+abbrev pub AreFound : Likeness → List ℕ → Groups → Type 0
+AreFound like rows groups = (firsts_of groups.list ≡ distinct like.alike rows) × IsIndexed like groups
 
--- ---- Taking in a group of later rows
+-- ---- Many rows
 
--- A row joins the others unless one like it is there.
-abbrev pub with_row : (alike : ℕ → ℕ → Bool) → (row : ℕ) → List ℕ → List ℕ
-with_row alike row rows = cond (among alike row rows) rows (rows ++ [ row ])
+-- Each item came from one of the rows, and has the place of that row's group. `Is` says which items come from a row.
+abbrev pub ArePlaced : (Is : (item row : ℕ) → Type 0) (alike : ℕ → ℕ → Bool) (firsts rows : List ℕ) → List (ℕ × ℕ) → Type 0
+ArePlaced _ _ _ [] [] = ⊤
+ArePlaced Is alike firsts (row ∷ rows) (it ∷ rest) =
+    Is it.0 row × (place_of alike row firsts ≡ some it.1) × ArePlaced Is alike firsts rows rest
+ArePlaced _ _ _ _ _ = ⊥
 
--- States of more rows go to the group that has this row's key, and `later` says which rows each group has then.
-abbrev pub GivesTo : (alike : ℕ → ℕ → Bool) → (row : ℕ) → List Accumulator → (old new : List Group) → Type 0
-GivesTo alike row states old new =
-    (aggs : List Agg) (rows_for later : ℕ → List Row) (more : List Row)
-    → HaveTaken aggs rows_for old
-    → AreStatesOf aggs more states
-    → ((one : ℕ) → alike row one ≡ true → later one ≡ rows_for one ++ more)
-    → ((one : ℕ) → alike row one ≡ false → later one ≡ rows_for one)
-    → (among alike row (firsts_of old) ≡ false → rows_for row ≡ [])
-    → HaveTaken aggs later new
+-- What finding the groups of more rows does.
+abbrev pub Places : (Is : (item row : ℕ) → Type 0) → Likeness → (rows : List ℕ) → (old new : Groups) → List (ℕ × ℕ) → Type 0
+Places Is like rows old new placed =
+    (before : List ℕ)
+    → AreFound like before old
+    → AreFound like (before ++ rows) new × ArePlaced Is like.alike (firsts_of new.list) rows placed
 
--- What the groups are once one of later rows was taken in.
-abbrev pub IsTakenIn : Likeness → (old : Groups) → Group → (new : Groups) → Type 0
-IsTakenIn like old group new =
-    IsIndexed like new
-    × (firsts_of new.list ≡ with_row like.alike group.first (firsts_of old.list))
-    × GivesTo like.alike group.first group.states old.list new.list
+abbrev pub PlacesRows : Likeness → (rows : List ℕ) → (old new : Groups) → List (ℕ × ℕ) → Type 0
+PlacesRows = Places λ item row. item ≡ row
 
-abbrev pub TakesIn : Likeness → (old : Groups) → Group → (new : Groups) → Type 0
-TakesIn like old group new = IsIndexed like old → group.hash ≡ like.hash group.first → IsTakenIn like old group new
+-- The items are the places of groups, whose first rows these are.
+abbrev pub PlacesGroups : Likeness → (later : List Group) → (firsts : List ℕ) → (old new : Groups) → List (ℕ × ℕ) → Type 0
+PlacesGroups like later = Places (λ item first. get_elem? (firsts_of later) item ≡ some first) like
+
+-- Hashes and places of groups, which have these first rows.
+abbrev pub TellGroups : Likeness → List Group → (firsts : List ℕ) → (told : List (ℕ × ℕ)) → Type 0
+TellGroups _ _ [] [] = ⊤
+TellGroups like groups (first ∷ firsts) (it ∷ rest) =
+    (it.0 ≡ like.hash first) × (get_elem? (firsts_of groups) it.1 ≡ some first) × TellGroups like groups firsts rest
+TellGroups _ _ _ _ = ⊥
+
+-- The hashes of groups, each with the group's place. They are numbered from `start` on.
+abbrev pub numbered : (start : ℕ) → List Group → List (ℕ × ℕ)
+numbered _ [] = []
+numbered start (group ∷ rest) = (group.hash, start) ∷ numbered (suc start) rest

@@ -1,0 +1,60 @@
+-- Each row comes back with the place of its group.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Place ⦃this_target : ThisTarget⦄ where
+
+from Rattle.engine.crate.needs use
+    place-place_hashed-loop-it-preserved-goal, place-place_hashed-returns-goal, place-place_rows-loop-row-preserved-goal,
+    place-place_rows-returns-goal, place-place_rows-returns-then-not-are_slow-goal
+from Rattle.engine.specs.Keys use IsKeyIfAny, likeness
+from Rattle.engine.specs.Lemmas.Keys use is_likeness
+from Rattle.engine.specs.Lemmas.Placing use hashed_first, one_placed
+from std.List use [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Path use refl, ◌≡◌
+
+pub place-place_hashed-loop-it-preserved {𝓁} : place-place_hashed-loop-it-preserved-goal {𝓁}
+place-place_hashed-loop-it-preserved facts =
+    let (no_key, before) = facts.loop-it.invariant in
+    let like = likeness facts.args.keys.now facts.args.table in
+    let is_like = is_likeness facts.args.keys.now facts.args.table in
+    let (hash, row) = facts.in-Some.field-0.now in
+    let is_key : IsKeyIfAny like row facts.if-slow.key =
+      elim facts.if-slow.branch [
+        | inl way ↦ λ _. grind way.set_key.ensures.value
+        | inr way ↦ λ some_key. absurd (some_key (grind no_key))
+      ] in
+    (elim facts.if-slow.branch [ | inl way ↦ λ e. absurd (grind e) | inr way ↦ λ e. grind (no_key e) ],
+      λ rows is_hashed.
+        let (done, left, split, they_left, places) = before rows is_hashed in
+        let (first, rest, is_left, is_first, is_rest) =
+          hashed_first like left facts.in-Some.field-0.now facts.borrow-next.new (grind they_left) in
+        (done ++ [ first ], rest, grind (split, is_left, append_assoc done [ first ] rest), is_rest,
+          grind
+            (one_placed (λ item row. item ≡ row) is_like done first (row, facts.place_row.result) facts.loop-it.placed
+              facts.args.groups.old facts.loop-it.groups facts.borrow-place_row.new places (grind is_first)
+              λ rows found. grind (facts.place_row.ensures.value (grind is_first) is_key rows found, is_first))))
+
+pub place-place_hashed-returns {𝓁} : place-place_hashed-returns-goal {𝓁}
+place-place_hashed-returns facts rows is_hashed =
+    let (done, left, split, they_left, places) = facts.loop-it.invariant.1 rows is_hashed in
+    grind (places, split, they_left, append-nil done)
+
+pub place-place_rows-returns-then-not-are_slow {𝓁} : place-place_rows-returns-then-not-are_slow-goal {𝓁}
+place-place_rows-returns-then-not-are_slow facts = facts.place_hashed.ensures.value facts.args.rows.now (grind)
+
+pub place-place_rows-loop-row-preserved {𝓁} : place-place_rows-loop-row-preserved-goal {𝓁}
+place-place_rows-loop-row-preserved facts =
+    let (done, split, places) = facts.loop-row.invariant in
+    let is_like = is_likeness facts.args.keys.now facts.args.table in
+    let row = facts.in-Some.field-0.now in
+    (done ++ [ row ], grind (split, append_assoc done [ row ] facts.borrow-next.new),
+      grind
+        (one_placed (λ item row. item ≡ row) is_like done row (row, facts.place_row.result) facts.loop-row.placed
+          facts.args.groups.old facts.loop-row.groups facts.borrow-place_row.new places refl
+          λ rows found. facts.place_row.ensures.value grind (λ _. grind facts.set_key.ensures.value) rows found))
+
+pub place-place_rows-returns {𝓁} : place-place_rows-returns-goal {𝓁}
+place-place_rows-returns facts =
+    let (done, split, places) = facts.loop-row.invariant in
+    grind (places, split, append-nil done)

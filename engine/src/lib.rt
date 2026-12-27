@@ -5,6 +5,7 @@
 
 #![targets("aarch64-macos", "x86_64-linux")]
 
+mod absorb;
 mod aggregate;
 mod best;
 mod calendar;
@@ -13,16 +14,19 @@ mod column;
 mod compare;
 mod eval;
 mod expr;
+mod feed;
 mod fraction;
 mod gather;
 mod group;
 mod groups;
+mod hashes;
 mod keys;
 mod like;
 mod logic;
 mod narrow;
+mod offer;
 mod order;
-mod pieces;
+mod place;
 mod plan;
 mod regex;
 mod row;
@@ -30,10 +34,12 @@ mod run;
 mod same;
 mod scan;
 mod select;
+mod share;
 mod slots;
 mod slow;
 mod split;
 mod sum;
+mod tally;
 mod value;
 mod whole;
 

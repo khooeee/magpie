@@ -95,7 +95,7 @@ mod _ {A : Type 0} {equal : A → A → Bool} (laws : IsEquivalence equal) where
 
   -- ---- Distinct items of two lists
 
-  distinct_two : (xs ys : List A)
+  pub distinct_two : (xs ys : List A)
       → distinct equal (xs ++ ys) ≡ distinct equal xs ++ keep (λ y. not (among equal y xs)) (distinct equal ys)
   distinct_two [] ys = sym (keep_all (distinct equal ys))
   distinct_two (x ∷ rest) ys =

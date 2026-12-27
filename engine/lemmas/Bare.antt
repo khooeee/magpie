@@ -1,0 +1,30 @@
+-- Groups that differ only in what links them have the same first rows and hashes.
+
+from Prim.Native.Nat use suc, zero, ℕ
+from Rattle.engine.specs.Grouping use bare, firsts_of, hashes_of
+from Rattle.engine.types use groups-Group as Group
+from native.List use get_elem?, set
+from std.List use List, [], map, map-map, ◌∷◌
+from std.Option use some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- What a list of parts of the groups holds stays if one group's part does.
+pub part_kept : {A : Type 0} (part : Group → A) (groups : List Group) (place : ℕ) (old new : Group)
+    → get_elem? groups place ≡ some old
+    → part new ≡ part old
+    → map part (set groups place new) ≡ map part groups
+part_kept _ [] _ _ _ _ _ = refl
+part_kept part (first ∷ rest) zero old new at same = grind (at, same)
+part_kept part (first ∷ rest) (suc i) old new at same = ap (part first ∷◌) (part_kept part rest i old new at same)
+
+pub same_firsts : (one other : List Group) → map bare one ≡ map bare other → firsts_of one ≡ firsts_of other
+same_firsts one other e =
+    sym (map-map (λ (it : Group). it.first) bare one)
+    ∙ ap firsts_of e
+    ∙ map-map (λ (it : Group). it.first) bare other
+
+pub same_hashes : (one other : List Group) → map bare one ≡ map bare other → hashes_of one ≡ hashes_of other
+same_hashes one other e =
+    sym (map-map (λ (it : Group). it.hash) bare one)
+    ∙ ap hashes_of e
+    ∙ map-map (λ (it : Group). it.hash) bare other

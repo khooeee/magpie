@@ -1,36 +1,41 @@
 -- The groups that were gathered make the rows of `GROUP BY`.
 
-from Prim.Native.Nat use suc, zero, ℕ
+from Prim.Native.Nat use suc, zero, ℕ, ◌-◌
 from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
-from Rattle.core.specs.Sequences.Sorting use Each
+from Rattle.core.specs.Traits.Cmp use IsEquivalence
 from Rattle.engine.specs.Aggregates use aggregate_known, distinct, keep
 from Rattle.engine.specs.Answer use
     aggregates, built, group_row, groups_by_key, groups_with, has_key, meets, same_key, to_order
 from Rattle.engine.specs.Best use candidate_of
 from Rattle.engine.specs.Expressions use eval, eval_all
-from Rattle.engine.specs.Grouping use AreGroupsOf, HaveTaken, firsts_of, rows_like, values_in
+from Rattle.engine.specs.Grouping use firsts_of, rows_like
 from Rattle.engine.specs.Keys use Likeness, TellApart, likeness
 from Rattle.engine.specs.Lemmas.Aggregates use state_result
-from Rattle.engine.specs.Lemmas.Distinct use distinct_map, distinct_same
+from Rattle.engine.specs.Lemmas.Distinct use among_distinct, distinct_map, distinct_same
 from Rattle.engine.specs.Lemmas.Keys use is_likeness
-from Rattle.engine.specs.Lemmas.Lists use at_map, keep_map, keep_same
-from Rattle.engine.specs.Lemmas.Rising use each_distinct, each_there
+from Rattle.engine.specs.Lemmas.Lists use keep_map, keep_same
+from Rattle.engine.specs.Lemmas.Merging use rows_still
+from Rattle.engine.specs.Lemmas.Rising use all_pass, each_distinct, each_there
 from Rattle.engine.specs.Lemmas.Scanning use all_scanned
-from Rattle.engine.specs.Lemmas.Sharing use rows_still
-from Rattle.engine.specs.Progress use AreStatesOf, known, result_of
+from Rattle.engine.specs.Lemmas.Tallies use lacking, there
+from Rattle.engine.specs.Progress use AreStatesOf, IsStateOf, among, known, result_of
 from Rattle.engine.specs.Scanning use scanned, stored
 from Rattle.engine.specs.Sharing use goes_in, rows_in
 from Rattle.engine.specs.Sorting use values_of
-from Rattle.engine.specs.Splitting use AreCandidates, candidate_in, is_wanted
+from Rattle.engine.specs.Splitting use AreCandidates, is_wanted
+from Rattle.engine.specs.Tallies use AreGathered, AreTallies, IsCount, IsSum, IsTallyFor, result_in, rows_at
 from Rattle.engine.types use
     aggregate-Accumulator as Accumulator, best-Candidate as Candidate, column-Table as Table, expr-Expr as Expr,
-    group-Group as Group, plan-Agg as Agg, plan-Grouping as Grouping, plan-Query as Query, row-Row as Row,
-    value-Value as Value
+    gather-Gathered as Gathered, plan-Agg as Agg, plan-AggFn as AggFn, plan-Grouping as Grouping, plan-Query as Query, row-Row as Row,
+    tally-Tally as Tally, value-Value as Value
+from Rattle.std.specs.Lemmas.Hashed use by_option
+from RattleIntegers.Integer use ℤ
 from RattleOwnership.References use RefValue
 from native.Bool use eqb
 from native.List use get_elem?, length
-from std.Bool use Bool, false, true
+from std.Bool use Bool, cond, false, true
 from std.List use List, [], map, map-map, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
 from std.Option use some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
@@ -45,21 +50,70 @@ results (agg ∷ aggs) rows (state ∷ states) it =
     ap (◌∷ map result_of states) (state_result agg.function values state it.0)
     ∙ ap (aggregate_known agg.function values ∷◌) (results aggs rows states it.1)
 
-taken_at : (aggs : List Agg) (rows_for : ℕ → List Row) (groups : List Group) (i : ℕ) (group : Group)
-    → HaveTaken aggs rows_for groups
-    → get_elem? groups i ≡ some group
-    → AreStatesOf aggs (rows_for group.first) group.states
-taken_at _ _ [] _ _ _ at = absurd (grind at)
-taken_at aggs rows_for (first ∷ rest) zero group it at =
-    subst (λ (group : Group). AreStatesOf aggs (rows_for group.first) group.states) {x = first} {y = group} (grind at) it.0
-taken_at aggs rows_for (first ∷ rest) (suc i) group it at = taken_at aggs rows_for rest i group it.1 at
+sum_result : (is_average : Bool) (values : List Value) (it : ℕ × ℤ)
+    → IsSum values it
+    → cond (eqb it.0 0) Value.Null (cond is_average (Value.Ratio it.1 (it.0 - 1)) (Value.Int it.1))
+      ≡ aggregate_known (cond is_average AggFn.Avg AggFn.Sum) values
+sum_result false [] _ is = grind is
+sum_result false (_ ∷ _) _ is = grind is
+sum_result true [] _ is = grind is
+sum_result true (_ ∷ _) _ is = grind is
 
-all_pass : {A : Type 0} (test : A → Bool) (list : List A) → Each (λ x. test x ≡ true) (keep test list)
-all_pass _ [] = tt
-all_pass test (x ∷ rest) =
-    by_bool (test x)
-      (λ e. subst (Each λ x. test x ≡ true) {x = x ∷ keep test rest} (grind e) (e, all_pass test rest))
-      λ e. subst (Each λ x. test x ≡ true) {x = keep test rest} (grind e) (all_pass test rest)
+-- What an aggregate comes to at the place of a group. The group has some rows, so something is known of it.
+result_there : (agg : Agg) (rows_for : ℕ → List Row) (place : ℕ) (row : Row) (rest : List Row) (tally : Tally)
+    → rows_for place ≡ row ∷ rest
+    → IsTallyFor agg rows_for tally
+    → result_in place tally ≡ aggregate_known agg.function (known (map (eval agg.argument) (rows_for place)))
+result_there agg rows_for place row rest (Tally.Counts counts) some_rows (is, it) =
+    elim (by_option (get_elem? counts place)) [
+      | inl lacks ↦ absurd (grind (lacking IsCount (λ place. map (eval agg.argument) (rows_for place)) counts place it lacks, some_rows))
+      | inr (count, at) ↦ grind (is, at, there IsCount (λ place. map (eval agg.argument) (rows_for place)) counts place count it at)
+    ]
+result_there agg rows_for place row rest (Tally.Sums is_average sums) some_rows (is, it) =
+    elim (by_option (get_elem? sums place)) [
+      | inl lacks ↦ absurd (grind (lacking IsSum (λ place. map (eval agg.argument) (rows_for place)) sums place it lacks, some_rows))
+      | inr (sum, at) ↦
+          let values = known (map (eval agg.argument) (rows_for place)) in
+          grind
+            (is, at,
+              sum_result is_average values sum (there IsSum (λ place. map (eval agg.argument) (rows_for place)) sums place sum it at))
+    ]
+result_there agg rows_for place row rest (Tally.States states) some_rows (_, it) =
+    let Is = IsStateOf agg.function in
+    let values_for = λ (place : ℕ). map (eval agg.argument) (rows_for place) in
+    elim (by_option (get_elem? states place)) [
+      | inl lacks ↦ absurd (grind (lacking Is values_for states place it lacks, some_rows))
+      | inr (state, at) ↦
+          grind (at, state_result agg.function (known (values_for place)) state (there Is values_for states place state it at))
+    ]
+
+results_there : (aggs : List Agg) (rows_for : ℕ → List Row) (place : ℕ) (row : Row) (rest : List Row) (tallies : List Tally)
+    → rows_for place ≡ row ∷ rest
+    → AreTallies aggs rows_for tallies
+    → map (result_in place) tallies ≡ aggregates aggs (rows_for place)
+results_there [] _ _ _ _ [] _ _ = refl
+results_there [] _ _ _ _ (_ ∷ _) _ it = absurd it
+results_there (_ ∷ _) _ _ _ _ [] _ it = absurd it
+results_there (agg ∷ aggs) rows_for place row rest (tally ∷ tallies) some_rows it =
+    ap (◌∷ map (result_in place) tallies) (result_there agg rows_for place row rest tally some_rows it.0)
+    ∙ ap (aggregate_known agg.function (known (map (eval agg.argument) (rows_for place))) ∷◌)
+      (results_there aggs rows_for place row rest tallies some_rows it.1)
+
+some_rows : (alike : ℕ → ℕ → Bool) (row : ℕ) (rows : List ℕ)
+    → among alike row rows ≡ true
+    → (one : ℕ) × (rest : List ℕ) × (keep (alike row) rows ≡ one ∷ rest)
+some_rows _ _ [] e = absurd (grind e)
+some_rows alike row (first ∷ rest) e =
+    by_bool (alike row first)
+      (λ same. (first, keep (alike row) rest, grind same))
+      λ differ. let (one, others, is) = some_rows alike row rest (grind (e, differ)) in (one, others, grind (differ, is))
+
+among_there : {alike : ℕ → ℕ → Bool} → IsEquivalence alike → (rows : List ℕ) (i row : ℕ)
+    → get_elem? rows i ≡ some row
+    → among alike row rows ≡ true
+among_there _ [] _ _ at = absurd (grind at)
+among_there laws (first ∷ _) zero row at = grind (at, laws.refl row)
+among_there laws (_ ∷ rest) (suc i) row at = grind (among_there laws rest i row at)
 
 no_keys_there : (keys : List Expr) → eqb (length keys) 0 ≡ true → keys ≡ []
 no_keys_there [] _ = refl
@@ -87,35 +141,20 @@ mod _ (query : Query) (grouping : Grouping) (table : RefValue Table) where
       sym (keep_map (meets query.having) (λ number. built (values_for number)) numbers)
       ∙ ap (keep (meets query.having)) (sym (map-map built values_for numbers))
 
-  -- The candidate of a group has what is in it.
-  its_candidate : (group : Group) (values : List Value)
-      → values ≡ values_in grouping table group
-      → record { keys = values_of query.order (built values); first = group.first; values = values }
-        ≡ candidate_in query grouping table group
-  its_candidate group _ =
-      ap λ values. record { keys = values_of query.order (built values); first = group.first; values = values }
-
   -- ---- Without keys
 
   abbrev pub only_values : ℕ → List Value
   only_values _ = group_row grouping [] (stored table rows)
 
-  pub only_group : (group : Group)
+  pub only_group : (states : List Accumulator)
       → eqb (length grouping.keys) 0 ≡ true
-      → AreStatesOf grouping.aggs (stored table rows) group.states
-      → AreCandidates query grouping table (candidate_of query.order (λ number. built (only_values number)) only_values) [ group ]
-  only_group group no_keys states zero one at =
-      subst
-        (λ (one : Group).
-          candidate_of query.order (λ number. built (only_values number)) only_values one.first
-          ≡ candidate_in query grouping table one)
-        {x = group} {y = one} (grind at)
-        (its_candidate group (only_values group.first)
-          (sym
-            (ap (λ keys. eval_all keys (Row.Stored table group.first) ++ map result_of group.states)
-                (no_keys_there grouping.keys no_keys)
-              ∙ results grouping.aggs (stored table rows) group.states states)))
-  only_group group no_keys states (suc _) one at = absurd (grind at)
+      → AreStatesOf grouping.aggs (stored table rows) states
+      → (let values = map result_of states in
+        candidate_of query.order (λ number. built (only_values number)) only_values 0
+        ≡ record { keys = values_of query.order (built values); first = 0; values = values })
+  only_group states no_keys it =
+      ap (λ values. record { keys = values_of query.order (built values); first = 0; values = values })
+        (sym (results grouping.aggs (stored table rows) states it))
 
   pub only_rows : eqb (length grouping.keys) 0 ≡ true
       → query.grouping ≡ some grouping
@@ -143,23 +182,28 @@ mod _ (query : Query) (grouping : Grouping) (table : RefValue Table) where
     abbrev pub candidate : ℕ → Candidate
     candidate = candidate_of query.order (λ number. built (values_for number)) values_for
 
-    pub its_groups : (bucket : ℕ) (groups : List Group)
-        → AreGroupsOf like grouping.aggs table (rows_in like bucket rows) groups
-        → AreCandidates query grouping table candidate groups
-    its_groups bucket groups it i group at =
+    pub its_groups : (bucket : ℕ) (gathered : Gathered)
+        → AreGathered like grouping.aggs table (rows_in like bucket rows) gathered
+        → AreCandidates query grouping table candidate (firsts_of gathered.groups.list) gathered.tallies
+    its_groups bucket gathered (is_found, tallied) place first at =
+        let is_like = is_likeness found table in
+        let part = rows_in like bucket rows in
         let goes : ℕ → Bool = λ row. goes_in bucket (like.hash row) in
-        let is_in : goes group.first ≡ true =
-          each_there (λ row. goes row ≡ true) (firsts_of groups) i group.first
-            (subst (Each λ row. goes row ≡ true) (sym it.0)
-              (each_distinct (λ row. goes row ≡ true) like.alike (rows_in like bucket rows) (all_pass goes rows)))
-            (at_map (λ (group : Group). group.first) groups i group at) in
-        its_candidate group (values_for group.first)
-          (ap (eval_all grouping.keys (Row.Stored table group.first) ++◌)
-            (ap (aggregates grouping.aggs)
-                (rows_still (is_likeness found table) grouping.aggs table bucket rows group.first is_in)
+        let at_first : get_elem? (distinct like.alike part) place ≡ some first = subst (λ firsts. get_elem? firsts place ≡ some first) is_found.0 at in
+        let is_in : goes first ≡ true =
+          each_there (λ row. goes row ≡ true) (distinct like.alike part) place first
+            (each_distinct (λ row. goes row ≡ true) like.alike part (all_pass goes rows)) at_first in
+        let (one, others, are_some) = some_rows like.alike first part
+          (sym (among_distinct is_like.laws first part) ∙ among_there is_like.laws (distinct like.alike part) place first at_first) in
+        let rows_for = rows_at like table part (firsts_of gathered.groups.list) in
+        let its_rows : rows_for place ≡ rows_like like table part first = grind at in
+        let there : rows_for place ≡ Row.Stored table one ∷ stored table others = its_rows ∙ ap (stored table) are_some in
+        ap (λ values. record { keys = values_of query.order (built values); first = first; values = values })
+          (ap (eval_all grouping.keys (Row.Stored table first) ++◌)
+            (ap (aggregates grouping.aggs) (rows_still is_like bucket table rows first is_in ∙ sym its_rows)
               ∙ sym
-                (results grouping.aggs _ group.states
-                  (taken_at grouping.aggs (rows_like like table (rows_in like bucket rows)) groups i group it.2 at))))
+                (results_there grouping.aggs rows_for place (Row.Stored table one) (stored table others) gathered.tallies there
+                  tallied)))
 
     abbrev row_with : List Value → List Value
     row_with key = group_row grouping key (keep (has_key grouping key) (stored table rows))

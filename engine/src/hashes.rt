@@ -1,0 +1,100 @@
+//! The hash of each row's key, worked out a column at a time.
+
+use crate::column::{Column, Table};
+use crate::eval::value_of;
+use crate::expr::Expr;
+use crate::row::Row;
+use crate::value::Value;
+use crate::whole::Whole;
+use std::hash::{FoldHasher, Hash, Hasher};
+
+ghost { from std.List use map };
+
+/// The hash of a key without any values.
+pub const SEED: u64 = 0x243F_6A88_85A3_08D3;
+
+/// Mixes a word into a hash.
+#[inline]
+pub fn mix(hash: u64, word: u64) -> u64
+    ensures { result ≡ specs.mix hash word }
+{
+    let product = (hash ^ word).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    product ^ (product >> 32)
+}
+
+/// The lowest 64 bits of a whole number.
+#[inline]
+fn low_word(n: i128) -> u64
+    ensures { result ≡ specs.low_word n }
+{
+    (n.cast_unsigned() % 0x1_0000_0000_0000_0000) as u64
+}
+
+/// What a value adds to the hash of its key.
+#[inline]
+pub fn word_of(value: Value<'_>) -> u64
+    ensures { result ≡ specs.word_of value }
+{
+    match value {
+        Value::Int(n) => low_word(n),
+        Value::Date(days) => low_word(days as i128),
+        Value::Timestamp(seconds) => low_word(seconds as i128),
+        _ => {
+            let mut hasher = FoldHasher::default();
+            value.hash(&mut hasher);
+            hasher.finish()
+        }
+    }
+}
+
+/// Mixes a column of whole numbers into the hashes of these rows.
+fn mix_whole<T: Whole>(items: &[T], hashed: Vec<(u64, usize)>) -> Vec<(u64, usize)>
+    ensures { result ≡ map (specs.mixed (specs.word_at T-Whole.whole items.now)) hashed }
+{
+    let mut mixed = Vec::with_capacity(hashed.len());
+    for (hash, row) in hashed {
+        let word = match items.get(row) {
+            Some(item) => low_word(item.widen()),
+            None => word_of(Value::Null),
+        };
+        mixed.push((mix(hash, word), row));
+    }
+    mixed
+}
+
+/// Mixes what an expression comes to into the hashes of these rows.
+fn mix_key(key: &Expr, table: &Table, hashed: Vec<(u64, usize)>) -> Vec<(u64, usize)>
+    ensures { result ≡ map (specs.mixed (specs.word_on key.now table)) hashed }
+{
+    let column = match key {
+        Expr::Slot(slot) => table.columns.get(*slot),
+        _ => None,
+    };
+    match column {
+        Some(Column::Int16(items)) => return mix_whole(items, hashed),
+        Some(Column::Int32(items)) => return mix_whole(items, hashed),
+        Some(Column::Int64(items)) => return mix_whole(items, hashed),
+        Some(Column::Date(items)) => return mix_whole(items, hashed),
+        Some(Column::Timestamp(items)) => return mix_whole(items, hashed),
+        _ => {}
+    }
+    let mut mixed = Vec::with_capacity(hashed.len());
+    for (hash, row) in hashed {
+        mixed.push((mix(hash, word_of(value_of(key, Row::Stored(table, row)))), row));
+    }
+    mixed
+}
+
+/// Each row after the hash of its key.
+pub fn hash_rows(keys: &[&Expr], table: &Table, rows: &[usize]) -> Vec<(u64, usize)>
+    ensures { result ≡ specs.hashed (specs.likeness keys.now table) rows.now }
+{
+    let mut hashed = Vec::with_capacity(rows.len());
+    for row in rows {
+        hashed.push((SEED, *row));
+    }
+    for key in keys {
+        hashed = mix_key(*key, table, hashed);
+    }
+    hashed
+}

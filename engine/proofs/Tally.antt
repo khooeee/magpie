@@ -1,0 +1,72 @@
+-- There is room for the groups that an aggregate hasn't taken in anything of.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Tally ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Traits.Clone use Appends, IsEquality, Relation, all_equal, both_equal, or_itself, same
+from Rattle.engine.crate.needs use tally-make_room-loop-states-preserved-goal, tally-make_room-returns-goal
+from Rattle.engine.specs.Lemmas.Tallies use more_room, one_more_room
+from Rattle.engine.specs.Progress use IsStateOf
+from Rattle.engine.specs.Tallies use IsCount, IsSum, IsTallyOf
+from Rattle.engine.types use tally-Tally as Tally
+from RattleIntegers.Integer use pos
+from native.List use length, length-append, length-replicate, replicate, take, take_of_length-le
+from std.List use List, [], ◌++◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, ◌∙◌, ◌≡◌
+
+pub tally-make_room-loop-states-preserved {𝓁} : tally-make_room-loop-states-preserved-goal {𝓁}
+tally-make_room-loop-states-preserved facts values_for before =
+    let (other, are_of) = facts.loop-states.invariant values_for before in
+    grind
+      (other,
+        one_more_room (IsStateOf facts.args.function) values_for facts.loop-states.states facts.new.result are_of
+          facts.new.ensures.value)
+
+-- A list that is made longer has the same item at each new place.
+longer : {A : Type 0} {R : Relation A} → IsEquality R → (old new : List A) (item : A) (count : ℕ)
+    → length old < count
+    → Appends (or_itself R) (take count old) (replicate (count - length old) item) new
+    → new ≡ old ++ replicate (count - length old) item
+longer {R = R} each old new item count short (clones, are_clones, is) =
+    is ∙ ap (◌++ clones) (take_of_length-le old omega)
+    ∙ ap (old ++◌)
+      (all_equal {R = or_itself R} (λ x y it. elim it [ | inl e ↦ e | inr is ↦ each x y is ])
+        (replicate (count - length old) item) clones are_clones)
+
+enough : {A : Type 0} (old : List A) (item : A) (count : ℕ)
+    → length old < count
+    → count ≤ length (old ++ replicate (count - length old) item)
+enough old item count short =
+    omega only (short, length-append old (replicate (count - length old) item), length-replicate (count - length old) item)
+
+pub tally-make_room-returns {𝓁} : tally-make_room-returns-goal {𝓁}
+tally-make_room-returns facts values_for before =
+    let count = facts.args.count in
+    elim facts.match-tally.branch [
+      | inl way ↦
+          let old = way.in-Counts.field-0 in
+          let is = subst (IsTallyOf facts.args.function values_for) {y = Tally.Counts old} grind before in
+          elim way.if-len-count.branch [
+            | inl short ↦
+                let few : length old < count = grind in
+                let new = longer same old way.borrow-counts.new 0 count few short.resize.ensures.value in
+                grind (is.0, more_room IsCount values_for 0 refl (count - length old) old is.1, new, enough old 0 count few)
+            | inr long ↦ grind is
+          ]
+      | inr (inl way) ↦
+          let old = way.in-Sums.field-1 in
+          let is = subst (IsTallyOf facts.args.function values_for) {y = Tally.Sums way.in-Sums.field-0 old} grind before in
+          elim way.if-len-count-in-Sums.branch [
+            | inl short ↦
+                let few : length old < count = grind in
+                let new = longer (both_equal same same) old way.borrow-sums.new (0, pos 0) count few
+                  short.resize-then-len-count.ensures.value in
+                grind
+                  (is.0, more_room IsSum values_for (0, pos 0) (refl, refl) (count - length old) old is.1, new,
+                    enough old (0, pos 0) count few)
+            | inr long ↦ grind is
+          ]
+      | inr (inr way) ↦ grind (way.loop-states.invariant values_for before)
+    ]

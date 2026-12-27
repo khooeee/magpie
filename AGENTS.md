@@ -12,7 +12,9 @@ Magpie is a column-store SQL database for ClickBench. Write the database in Ratt
   - Text: `like.rt` matches `LIKE` patterns and `regex.rt` finds the part that `REGEXP_REPLACE` keeps.
   - Filtering: `scan.rt` finds the rows and `select.rt` applies one condition at a time. `narrow.rt` rules out rows by the conditions on numbers, before `magpie/src/prepare.rt` reads the other columns.
   - First rows of an answer: `best.rt` keeps as many as `LIMIT` needs. `choose.rt` finds them without `GROUP BY`, shared out among threads.
-  - Grouping: `split.rt` shares out the work. `pieces.rt` spreads rows and groups over buckets by hash, `gather.rt` takes many of them in, `groups.rt` finds each row's group and `group.rt` handles one group. `keys.rt` compares keys and leaves out those that others decide. `slow.rt` works out a `REGEXP_REPLACE` key once per row, to be stored with its group. `sum.rt` totals a whole column.
+  - Grouping: `split.rt` shares out the work among threads and `share.rt` spreads rows and groups over buckets by hash. `gather.rt` takes in a batch of rows, or the groups of another thread. `offer.rt` offers finished groups for the answer.
+    - Finding groups: `hashes.rt` hashes keys a column at a time, `place.rt` finds the groups of many rows and `groups.rt` that of one. `keys.rt` compares keys and leaves out those that others decide. `slow.rt` works out a `REGEXP_REPLACE` key once per row, to be stored with its group.
+    - Aggregates: `tally.rt` keeps one aggregate of many groups, `feed.rt` feeds it rows and `absorb.rt` takes in that of later groups. Without keys, `group.rt` handles the only group and `sum.rt` totals a whole column.
   - `slots.rt` lists the columns to read. Without `GROUP BY`, `magpie/src/prepare.rt` reads the columns that are only shown after it knows the rows.
 - `engine/specs/Answer.antt` defines a correct answer. `engine/lemmas/` contains supporting facts. `engine/proofs/` connects them to the code.
 - `tests/src/` covers dates and exact fractions. `tests/test_cli.py` exercises the built command, and `tests/test_many_rows.py` does so with enough rows for several threads.

@@ -1,0 +1,121 @@
+//! Feeds many rows to an aggregate, each to the group in its place.
+
+use crate::aggregate::{Accumulator, one_more, to_int};
+use crate::column::{Column, Table};
+use crate::eval::value_of;
+use crate::expr::{Expr, Literal};
+use crate::fraction::plus;
+use crate::plan::Agg;
+use crate::row::Row;
+use crate::tally::{Tally, make_room};
+use crate::whole::Whole;
+
+/// Counts the rows on which an expression isn't null. `COUNT(*)` counts every row, whatever is in it.
+fn count_rows(argument: &Expr, table: &Table, counts: &mut Vec<u64>, placed: &[(usize, usize)])
+    ensures { specs.FeedsRows specs.IsCount argument.now table placed.now counts.old counts.new }
+{
+    let counts_all = match argument {
+        Expr::Constant(Literal::Int(_)) => true,
+        _ => false,
+    };
+    for it in placed {
+        let (row, place) = *it;
+        if counts_all || !value_of(argument, Row::Stored(table, row)).is_null() {
+            match counts.get_mut(place) {
+                Some(count) => *count = one_more(*count),
+                None => {}
+            }
+        }
+    }
+}
+
+/// Adds up a column of whole numbers.
+fn sum_whole<T: Whole>(items: &[T], sums: &mut Vec<(u64, i128)>, placed: &[(usize, usize)])
+    ensures {
+        let value = specs.at (λ item. types.value-Value.Int (T-Whole.whole item)) items.now in
+        specs.Feeds specs.IsSum (λ row. [ value row ]) placed.now sums.old sums.new
+    }
+{
+    for it in placed {
+        let (row, place) = *it;
+        match (items.get(row), sums.get_mut(place)) {
+            (Some(item), Some(sum)) => *sum = (one_more(sum.0), plus(sum.1, item.widen())),
+            _ => {}
+        }
+    }
+}
+
+fn sum_rows(argument: &Expr, table: &Table, sums: &mut Vec<(u64, i128)>, placed: &[(usize, usize)])
+    ensures { specs.FeedsRows specs.IsSum argument.now table placed.now sums.old sums.new }
+{
+    let column = match argument {
+        Expr::Slot(slot) => table.columns.get(*slot),
+        _ => None,
+    };
+    match column {
+        Some(Column::Int16(items)) => return sum_whole(items, sums, placed),
+        Some(Column::Int32(items)) => return sum_whole(items, sums, placed),
+        Some(Column::Int64(items)) => return sum_whole(items, sums, placed),
+        _ => {}
+    }
+    for it in placed {
+        let (row, place) = *it;
+        let value = value_of(argument, Row::Stored(table, row));
+        if !value.is_null() {
+            match sums.get_mut(place) {
+                Some(sum) => *sum = (one_more(sum.0), plus(sum.1, to_int(value))),
+                None => {}
+            }
+        }
+    }
+}
+
+fn add_rows<'a>(argument: &'a Expr, table: &'a Table, states: &mut Vec<Accumulator<'a>>, placed: &[(usize, usize)])
+    ensures {
+        (function : types.plan-AggFn)
+        → specs.FeedsRows (specs.IsStateOf function) argument.now table placed.now states.old states.new
+    }
+{
+    for it in placed {
+        let (row, place) = *it;
+        match states.get_mut(place) {
+            Some(state) => state.add(value_of(argument, Row::Stored(table, row))),
+            None => {}
+        }
+    }
+}
+
+/// Feeds the rows to one aggregate.
+fn feed<'a>(agg: &'a Agg, table: &'a Table, tally: &mut Tally<'a>, count: usize, placed: &[(usize, usize)])
+    ensures {
+        (rows_for : ℕ → List types.row-Row)
+        → specs.AreWithin count placed.now
+        → specs.IsTallyFor agg.now rows_for tally.old
+        → specs.IsTallyFor agg.now (specs.with_given rows_for (λ row. [ types.row-Row.Stored table row ]) placed.now) tally.new
+    }
+{
+    make_room(agg.function, tally, count);
+    match tally {
+        Tally::Counts(counts) => count_rows(&agg.argument, table, counts, placed),
+        Tally::Sums(_, sums) => sum_rows(&agg.argument, table, sums, placed),
+        Tally::States(states) => add_rows(&agg.argument, table, states, placed),
+    }
+}
+
+/// Feeds the rows to every aggregate, an aggregate at a time. There are `count` groups.
+pub fn feed_all<'a>(aggs: &'a [Agg], table: &'a Table, tallies: &mut [Tally<'a>], count: usize, placed: &[(usize, usize)])
+    ensures {
+        (rows_for : ℕ → List types.row-Row)
+        → specs.AreWithin count placed.now
+        → specs.AreTallies aggs.now rows_for tallies.old
+        → specs.AreTallies aggs.now (specs.with_given rows_for (λ row. [ types.row-Row.Stored table row ]) placed.now) tallies.new
+    }
+{
+    match (aggs.split_first(), tallies.split_first_mut()) {
+        (Some((agg, later_aggs)), Some((tally, later_tallies))) => {
+            feed(agg, table, tally, count, placed);
+            feed_all(later_aggs, table, later_tallies, count, placed);
+        }
+        _ => {}
+    }
+}

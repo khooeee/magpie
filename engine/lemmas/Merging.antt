@@ -1,152 +1,177 @@
--- The groups of some rows and those of later rows make the groups of them all.
+-- The groups of some rows take in those of later rows, bucket by bucket.
 
 from Prim.Native.Nat use ℕ
 from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
-from Rattle.engine.specs.Aggregates use distinct, keep
+from Rattle.engine.specs.Aggregates use distinct
 from Rattle.engine.specs.Grouping use
-    AreApart, AreGathered, AreGroupsOf, HaveTaken, IsIndexed, TakesIn, firsts_of, hashes_of, rows_like, with_row
+    AreApart, AreFound, ArePlaced, PlacesGroups, TellGroups, firsts_of, numbered, rows_like
 from Rattle.engine.specs.Keys use Likeness
-from Rattle.engine.specs.Lemmas.Distinct use among_append, among_distinct, among_same, distinct_append, distinct_join
-from Rattle.engine.specs.Lemmas.Gathering use no_rows
+from Rattle.engine.specs.Lemmas.Distinct use among_distinct, among_same, apart, distinct_join, distinct_keep
+from Rattle.engine.specs.Lemmas.Gathering use no_rows, rows_join, same_tallies, still_there
 from Rattle.engine.specs.Lemmas.Keys use IsLikeness
-from Rattle.engine.specs.Lemmas.Lists use keep_append, keep_same, map_append
-from Rattle.engine.specs.Progress use AreStatesOf, among
+from Rattle.engine.specs.Lemmas.Lists use keep_keep, keep_same
+from Rattle.engine.specs.Lemmas.Placing use all_within, its_place, no_place, told_groups
+from Rattle.engine.specs.Progress use among
 from Rattle.engine.specs.Scanning use stored
+from Rattle.engine.specs.Sharing use goes_in, going_in, rows_in
+from Rattle.engine.specs.Tallies use AreGathered, AreTallies, AreWithin, given, rows_at, with_given
 from Rattle.engine.types use
-    column-Table as Table, group-Group as Group, groups-Groups as Groups, plan-Agg as Agg, row-Row as Row
+    column-Table as Table, gather-Gathered as Gathered, groups-Group as Group, groups-Groups as Groups, plan-Agg as Agg,
+    row-Row as Row
+from Rattle.std.specs.Lemmas.Hashed use by_option
 from RattleOwnership.References use RefValue
-from std.Bool use cond, false, true, ◌||◌
-from std.List use List, [], append-nil, append_assoc, map, ◌++◌, ◌∷◌
+from native.List use get_elem?, length, length-map
+from std.Bool use Bool, cond, true, ◌&&◌
+from std.List use List, [], append-nil, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use none, some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
-pub same_taken : (aggs : List Agg) (one other : ℕ → List Row)
-    → ((first : ℕ) → one first ≡ other first)
-    → (groups : List Group) → HaveTaken aggs one groups → HaveTaken aggs other groups
-same_taken _ _ _ _ [] _ = tt
-same_taken aggs one other each (group ∷ rest) it =
-    (subst (λ rows. AreStatesOf aggs rows group.states) (each group.first) it.0,
-      same_taken aggs one other each rest it.1)
+mod _ {like : Likeness} (is_like : IsLikeness like) (bucket : ℕ) where
+  abbrev goes : ℕ → Bool
+  goes row = goes_in bucket (like.hash row)
 
--- What is known of a group among the others: its key is new after those before it.
-pub state_there : (aggs : List Agg) (rows_for : ℕ → List Row) (group : Group) (rest before : List Group)
-    → HaveTaken aggs rows_for (before ++ group ∷ rest)
-    → AreStatesOf aggs (rows_for group.first) group.states
-state_there _ _ _ _ [] it = it.0
-state_there aggs rows_for group rest (_ ∷ before) it = state_there aggs rows_for group rest before it.1
+  goes_too : (one other : ℕ) → like.alike one other ≡ true → goes one ≡ goes other
+  goes_too one other e = ap (goes_in bucket) (is_like.same_hash one other e)
 
-pub hash_there : (hash : ℕ → ℕ) (before : List Group) (group : Group) (rest : List Group)
-    → hashes_of (before ++ group ∷ rest) ≡ map hash (firsts_of (before ++ group ∷ rest))
-    → group.hash ≡ hash group.first
-hash_there _ [] group rest e = grind e
-hash_there hash (_ ∷ before) group rest e = hash_there hash before group rest (grind e)
+  -- The first rows in a bucket are those of the rows in it.
+  pub firsts_in : (rows : List ℕ) → rows_in like bucket (distinct like.alike rows) ≡ distinct like.alike (rows_in like bucket rows)
+  firsts_in rows = sym (distinct_keep is_like.laws goes goes_too rows)
 
-mod _ {like : Likeness} (is_like : IsLikeness like) where
-  pub new_there : (before : List Group) (group : Group) (rest : List Group)
-      → AreApart like.alike (firsts_of (before ++ group ∷ rest))
-      → among like.alike group.first (firsts_of before) ≡ false
-  new_there [] _ _ _ = refl
-  new_there (first ∷ before) group rest it =
-      let firsts : firsts_of (before ++ group ∷ rest) ≡ firsts_of before ++ group.first ∷ firsts_of rest =
-        map_append (λ it. it.first) before (group ∷ rest) in
-      let split = among_append is_like.laws first.first (firsts_of before) (group.first ∷ firsts_of rest) in
-      grind (it.0, firsts, split, is_like.laws.symm first.first group.first, new_there before group rest it.1)
+  pub rows_still : (table : RefValue Table) (rows : List ℕ) (first : ℕ)
+      → goes first ≡ true
+      → rows_like like table rows first ≡ rows_like like table (rows_in like bucket rows) first
+  rows_still table rows first e =
+      ap (stored table)
+        (keep_same (like.alike first) (λ row. goes row && like.alike first row)
+            (λ row.
+              by_bool (like.alike first row)
+                (λ same. grind (same, e, goes_too first row same))
+                λ differ. grind differ) rows
+          ∙ sym (keep_keep (like.alike first) goes rows))
 
-  mod _ (aggs : List Agg) (table : RefValue Table) (rows more : List ℕ) where
-    -- The rows of a group, and the later ones if they were merged.
-    abbrev pub merged : (done : List ℕ) → (first : ℕ) → List Row
-    merged done first =
-        rows_like like table rows first ++ cond (among like.alike first done) (rows_like like table more first) []
+  among_goes : (first : ℕ) (rows : List ℕ) → among like.alike first (rows_in like bucket rows) ≡ true → goes first ≡ true
+  among_goes _ [] e = absurd (grind e)
+  among_goes first (row ∷ rest) e =
+      by_bool (goes row)
+        (λ yes.
+          by_bool (like.alike first row)
+            (λ same. goes_too first row same ∙ yes)
+            λ differ. among_goes first rest (grind (e, yes, differ)))
+        λ no. among_goes first rest (grind (e, no))
 
-    -- What is known once the first of the later groups are merged.
-    abbrev pub IsMerging : (done : List ℕ) → Groups → Type 0
-    IsMerging done groups =
-        (firsts_of groups.list ≡ distinct like.alike (rows ++ done))
-        × IsIndexed like groups
-        × HaveTaken aggs (merged done) groups.list
+  mod _ (table : RefValue Table) (more : List ℕ) where
+    -- A group takes in the rows of the later group with its key, if that is in the bucket.
+    in_part : (first : ℕ)
+        → cond (among like.alike first (distinct like.alike (rows_in like bucket more))) (rows_like like table more first) []
+          ≡ rows_like like table (rows_in like bucket more) first
+    in_part first =
+        let part = rows_in like bucket more in
+        let same = among_distinct is_like.laws first part in
+        by_bool (among like.alike first part)
+          (λ e. grind (same, e, rows_still table more first (among_goes first more e)))
+          λ e. grind (same, e, ap (stored table) (no_rows like.alike first part e))
 
-    pub start : (groups : Groups) → AreGathered like aggs table rows groups → IsMerging [] groups
-    start groups it =
-        (it.0 ∙ ap (distinct like.alike) (sym (append-nil rows)), it.2,
-          same_taken aggs (rows_like like table rows) (merged [])
-            (λ first. sym (append-nil (rows_like like table rows first))) groups.list it.1)
+    abbrev Is : (item first : ℕ) → Type 0
+    Is item first = get_elem? (distinct like.alike more) item ≡ some first
 
-    pub step : (done : List ℕ) (old new : Groups) (group : Group)
-        → among like.alike group.first done ≡ false
-        → group.hash ≡ like.hash group.first
-        → AreStatesOf aggs (rows_like like table more group.first) group.states
-        → TakesIn like old group new
-        → IsMerging done old
-        → IsMerging (done ++ [ group.first ]) new
-    step done old new group unseen is_hash states takes it =
-        let (indexed, firsts, taken) = takes it.1 is_hash in
-        (firsts ∙ joins, indexed,
-          taken aggs (merged done) (merged (done ++ [ group.first ])) (rows_like like table more group.first)
-            it.2 states its_own others none_before)
-      where
-        all : List ℕ
-        all = rows ++ done
-        joins : with_row like.alike group.first (firsts_of old.list) ≡ distinct like.alike (rows ++ (done ++ [ group.first ]))
-        joins =
-            ap (with_row like.alike group.first) it.0
-            ∙ ap (λ test. cond test (distinct like.alike all) (distinct like.alike all ++ [ group.first ]))
-              (among_distinct is_like.laws group.first all)
-            ∙ sym (distinct_append is_like.laws all group.first)
-            ∙ ap (distinct like.alike) (append_assoc rows done [ group.first ])
+    abbrev their_rows : ℕ → List Row
+    their_rows = rows_at like table more (distinct like.alike more)
 
-        among_now : (first : ℕ)
-            → among like.alike first (done ++ [ group.first ])
-              ≡ (among like.alike first done || like.alike first group.first)
-        among_now first = among_append is_like.laws first done [ group.first ] ∙ grind
+    mod _ (firsts : List ℕ) (are_apart : AreApart like.alike firsts) (place : ℕ) where
+      moved_here : (first : ℕ) → get_elem? firsts place ≡ some first
+          → (moving : List ℕ) (moves : List (ℕ × ℕ))
+          → AreApart like.alike moving
+          → ArePlaced Is like.alike firsts moving moves
+          → given their_rows moves place ≡ cond (among like.alike first moving) (rows_like like table more first) []
+      moved_here _ _ [] [] _ _ = refl
+      moved_here _ _ [] (_ ∷ _) _ it = absurd it
+      moved_here _ _ (_ ∷ _) [] _ it = absurd it
+      moved_here first at (one ∷ moving) (it ∷ rest) apart_too (is, there, later) =
+          let here = its_place Is is_like one firsts place it.1 first are_apart there at in
+          let others = moved_here first at moving rest apart_too.1 later in
+          let its_rows : their_rows it.0 ≡ rows_like like table more one = grind is in
+          by_bool (like.alike first one)
+            (λ e.
+              let same : rows_like like table more first ≡ rows_like like table more one =
+                ap (stored table)
+                  (keep_same (like.alike first) (like.alike one) (λ row. is_like.laws.congr first one row e) more) in
+              grind
+                (here, others, its_rows, e, same, among_same is_like.laws first one moving e, apart_too.0,
+                  append-nil (rows_like like table more one)))
+            λ e. grind (here, others, e)
 
-        its_own : (first : ℕ)
-            → like.alike group.first first ≡ true
-            → merged (done ++ [ group.first ]) first ≡ merged done first ++ rows_like like table more group.first
-        its_own first e =
-            let same : rows_like like table more first ≡ rows_like like table more group.first =
-              ap (stored table)
-                (keep_same (like.alike first) (like.alike group.first)
-                  (λ row. sym (is_like.laws.congr group.first first row e)) more) in
-            grind
-              (among_now first, among_same is_like.laws group.first first done e, unseen, e,
-                is_like.laws.symm group.first first, same, append-nil (rows_like like table rows first))
+      moved_nowhere : get_elem? firsts place ≡ none
+          → (moving : List ℕ) (moves : List (ℕ × ℕ))
+          → ArePlaced Is like.alike firsts moving moves
+          → given their_rows moves place ≡ []
+      moved_nowhere _ [] [] _ = refl
+      moved_nowhere _ [] (_ ∷ _) it = absurd it
+      moved_nowhere _ (_ ∷ _) [] it = absurd it
+      moved_nowhere lacks (one ∷ moving) (it ∷ rest) (_, there, later) =
+          grind (no_place Is is_like one firsts place it.1 there lacks, moved_nowhere lacks moving rest later)
 
-        others : (first : ℕ)
-            → like.alike group.first first ≡ false
-            → merged (done ++ [ group.first ]) first ≡ merged done first
-        others first e = grind (among_now first, e, is_like.laws.symm group.first first)
+    pub groups_given : (before : List ℕ) (moves : List (ℕ × ℕ)) (place : ℕ)
+        → (let part = rows_in like bucket more in
+          ArePlaced Is like.alike (distinct like.alike (before ++ part)) (distinct like.alike part) moves
+          → with_given (rows_at like table before (distinct like.alike before)) their_rows moves place
+            ≡ rows_at like table (before ++ part) (distinct like.alike (before ++ part)) place)
+    groups_given before moves place it =
+        let part = rows_in like bucket more in
+        let firsts = distinct like.alike (before ++ part) in
+        let are_apart = apart is_like.laws (before ++ part) in
+        let still = still_there is_like table before part place in
+        elim (by_option (get_elem? firsts place)) [
+          | inl lacks ↦ grind (still, lacks, moved_nowhere firsts are_apart place lacks (distinct like.alike part) moves it)
+          | inr (first, at) ↦
+              grind
+                (still, at, moved_here firsts are_apart place first at (distinct like.alike part) moves (apart is_like.laws part) it,
+                  in_part first, rows_join is_like table before part first)
+        ]
 
-        none_before : among like.alike group.first (firsts_of old.list) ≡ false → merged done group.first ≡ []
-        none_before e =
-            let nowhere : among like.alike group.first all ≡ false =
-              sym (among_distinct is_like.laws group.first all) ∙ sym (ap (among like.alike group.first) it.0) ∙ e in
-            let split = among_append is_like.laws group.first rows done in
-            let nothing : rows_like like table rows group.first ≡ [] =
-              ap (stored table) (no_rows like.alike group.first rows (grind (nowhere, split))) in
-            grind (nothing, unseen)
+  -- Rows leave the same groups as their first rows alone.
+  pub found_all : (before part : List ℕ) (groups : Groups)
+      → AreFound like (before ++ distinct like.alike part) groups
+      → AreFound like (before ++ part) groups
+  found_all before part groups it = (it.0 ∙ distinct_join is_like.laws before part, it.1)
 
-    pub end : (later : List Group) (new : Groups)
-        → AreGroupsOf like aggs table more later
-        → IsMerging (firsts_of later) new
-        → AreGathered like aggs table (rows ++ more) new
-    end later new is_later it =
-        (it.0 ∙ ap (λ firsts. distinct like.alike (rows ++ firsts)) is_later.0 ∙ distinct_join is_like.laws rows more,
-          same_taken aggs (merged (firsts_of later)) (rows_like like table (rows ++ more)) all_rows new.list it.2,
-          it.1)
-      where
-        both : (first : ℕ)
-            → rows_like like table (rows ++ more) first
-              ≡ rows_like like table rows first ++ rows_like like table more first
-        both first =
-            ap (stored table) (keep_append (like.alike first) rows more)
-            ∙ map_append (Row.Stored table) (keep (like.alike first) rows) (keep (like.alike first) more)
-
-        all_rows : (first : ℕ) → merged (firsts_of later) first ≡ rows_like like table (rows ++ more) first
-        all_rows first =
-            let among_more : among like.alike first (firsts_of later) ≡ among like.alike first more =
-              ap (among like.alike first) is_later.0 ∙ among_distinct is_like.laws first more in
-            by_bool (among like.alike first (firsts_of later))
-              (λ e. grind (e, both first))
-              λ e.
-                let nothing : rows_like like table more first ≡ [] =
-                  ap (stored table) (no_rows like.alike first more (sym among_more ∙ e)) in
-                grind (e, both first, nothing)
+  pub groups_merged : (table : RefValue Table) (aggs : List Agg) (old new later : Gathered) (moves : List (ℕ × ℕ)) (before more : List ℕ)
+      → AreGathered like aggs table before old
+      → AreGathered like aggs table more later
+      → ((firsts : List ℕ)
+        → TellGroups like later.groups.list firsts (going_in bucket (numbered 0 later.groups.list))
+        → PlacesGroups like later.groups.list firsts old.groups new.groups moves)
+      → ((rows_for later_for : ℕ → List Row)
+        → AreWithin (length new.groups.list) moves
+        → AreTallies aggs rows_for old.tallies
+        → AreTallies aggs later_for later.tallies
+        → AreTallies aggs (with_given rows_for later_for moves) new.tallies)
+      → AreGathered like aggs table (before ++ rows_in like bucket more) new
+  groups_merged table aggs old new later moves before more (found, tallied) (found_later, tallied_later) places absorbs =
+      let part = rows_in like bucket more in
+      let moving = rows_in like bucket (firsts_of later.groups.list) in
+      let are_firsts : moving ≡ distinct like.alike part = ap (rows_in like bucket) found_later.0 ∙ firsts_in more in
+      let (found_firsts, there) = places moving
+        (told_groups like bucket [] later.groups.list 0 refl found_later.1.1) before found in
+      let found_new : AreFound like (before ++ part) new.groups =
+        found_all before part new.groups (subst (λ firsts. AreFound like (before ++ firsts) new.groups) are_firsts found_firsts) in
+      let firsts = firsts_of new.groups.list in
+      let within : AreWithin (length new.groups.list) moves =
+        subst (λ count. AreWithin count moves) (length-map new.groups.list λ (it : Group). it.first)
+          (all_within (λ item first. get_elem? (firsts_of later.groups.list) item ≡ some first) like.alike firsts moving moves there) in
+      let their_firsts : ArePlaced (Is table more) like.alike firsts moving moves =
+        subst (λ them. ArePlaced (λ item first. get_elem? them item ≡ some first) like.alike firsts moving moves) found_later.0 there in
+      let moved : ArePlaced (Is table more) like.alike (distinct like.alike (before ++ part)) (distinct like.alike part) moves =
+        subst (λ firsts. ArePlaced (Is table more) like.alike firsts (distinct like.alike part) moves) found_new.0
+          (subst (λ moving. ArePlaced (Is table more) like.alike firsts moving moves) are_firsts their_firsts) in
+      let its_rows = rows_at like table before (firsts_of old.groups.list) in
+      let later_rows = rows_at like table more (firsts_of later.groups.list) in
+      (found_new,
+        same_tallies aggs (with_given its_rows later_rows moves) (rows_at like table (before ++ part) firsts)
+          (λ place.
+            ap (λ firsts. with_given (rows_at like table before firsts) later_rows moves place) found.0
+            ∙ ap (λ firsts. with_given (rows_at like table before (distinct like.alike before)) (rows_at like table more firsts) moves place)
+              found_later.0
+            ∙ groups_given table more before moves place moved
+            ∙ ap (λ firsts. rows_at like table (before ++ part) firsts place) (sym found_new.0))
+          new.tallies (absorbs its_rows later_rows within tallied tallied_later))

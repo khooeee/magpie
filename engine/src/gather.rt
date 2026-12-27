@@ -1,62 +1,113 @@
-//! Takes many rows, or the groups of later rows, into the groups.
+//! Groups rows, and keeps what each aggregate knows of the groups.
 
+use crate::absorb::absorb_all;
 use crate::column::Table;
 use crate::expr::Expr;
-use crate::group::Group;
-use crate::groups::{Groups, take_group, take_row};
-use crate::plan::Grouping;
-use crate::slow::{are_slow, hash_key, set_key};
+use crate::feed::feed_all;
+use crate::groups::{Groups, no_groups, place_row};
+use crate::place::{place_hashed, place_rows};
+use crate::plan::{Agg, Grouping};
+use crate::slow::{are_slow, set_key};
+use crate::tally::{Tally, new_tally};
+
+#[derive(Drop)]
+pub struct Gathered<'a> {
+    pub groups: Groups<'a>,
+    /// One for each aggregate. The places in it are those of the groups.
+    pub tallies: Vec<Tally<'a>>,
+}
+
+fn new_tallies<'a>(aggs: &[Agg]) -> Vec<Tally<'a>>
+    ensures { specs.AreTallies aggs.now (λ _. []) result }
+{
+    let mut tallies = Vec::with_capacity(aggs.len());
+    for agg in aggs {
+        tallies.push(new_tally(agg.function));
+    }
+    tallies
+}
+
+/// No rows yet, and slots for so many groups.
+pub fn none_gathered<'a>(aggs: &[Agg], count: usize) -> Gathered<'a>
+    ensures { (like : specs.Likeness) (table : _) → specs.AreGathered like aggs.now table [] result }
+{
+    Gathered { groups: no_groups(count), tallies: new_tallies(aggs) }
+}
 
 /// Takes in rows.
 pub fn gather<'a>(
-    grouping: &'a Grouping, keys: &[&'a Expr], table: &'a Table, groups: &mut Groups<'a>, rows: &[usize],
+    grouping: &'a Grouping, keys: &[&'a Expr], table: &'a Table, gathered: &mut Gathered<'a>, rows: &[usize],
 )
     ensures {
         let like = specs.likeness keys.now table in
         (before : List ℕ)
-        → specs.AreGathered like grouping.now.aggs table before groups.old
-        → specs.AreGathered like grouping.now.aggs table (before ++ rows.now) groups.new
+        → specs.AreGathered like grouping.now.aggs table before gathered.old
+        → specs.AreGathered like grouping.now.aggs table (before ++ rows.now) gathered.new
     }
 {
-    let (slow, mut key) = (are_slow(keys), Vec::new());
-    for row in rows {
-        set_key(&mut key, keys, table, *row, slow);
-        take_row(grouping, keys, table, groups, hash_key(&key, keys, table, *row), *row, &key);
-    }
+    let placed = place_rows(keys, table, &mut gathered.groups, rows);
+    feed_all(&grouping.aggs, table, &mut gathered.tallies, gathered.groups.list.len(), &placed);
 }
 
 /// Takes in rows that each come after their hash.
 pub fn gather_hashed<'a>(
-    grouping: &'a Grouping, keys: &[&'a Expr], table: &'a Table, groups: &mut Groups<'a>, rows: Vec<(u64, usize)>,
+    grouping: &'a Grouping, keys: &[&'a Expr], table: &'a Table, gathered: &mut Gathered<'a>, hashed: &[(u64, usize)],
 )
     ensures {
         let like = specs.likeness keys.now table in
-        (before more : List ℕ)
-        → rows ≡ specs.hashed like more
-        → specs.AreGathered like grouping.now.aggs table before groups.old
-        → specs.AreGathered like grouping.now.aggs table (before ++ more) groups.new
+        (before rows : List ℕ)
+        → hashed.now ≡ specs.hashed like rows
+        → specs.AreGathered like grouping.now.aggs table before gathered.old
+        → specs.AreGathered like grouping.now.aggs table (before ++ rows) gathered.new
     }
 {
-    let (slow, mut key) = (are_slow(keys), Vec::new());
-    for (hash, row) in rows {
-        set_key(&mut key, keys, table, row, slow);
-        take_row(grouping, keys, table, groups, hash, row, &key);
-    }
+    let placed = place_hashed(keys, table, &mut gathered.groups, hashed);
+    feed_all(&grouping.aggs, table, &mut gathered.tallies, gathered.groups.list.len(), &placed);
 }
 
-/// Takes in the groups of later rows.
-pub fn merge<'a>(keys: &[&'a Expr], table: &'a Table, groups: &mut Groups<'a>, later: Vec<Group<'a>>)
+/// Where some of the groups of later rows go. We are told their hashes and places.
+fn place_groups<'a>(
+    keys: &[&'a Expr], table: &'a Table, groups: &mut Groups<'a>, later: &Groups<'a>, told: &[(u64, usize)],
+) -> Vec<(usize, usize)>
     ensures {
         let like = specs.likeness keys.now table in
-        (aggs : List types.plan-Agg) (rows more : List ℕ)
-        → specs.AreGathered like aggs table rows groups.old
-        → specs.AreGroupsOf like aggs table more later
-        → specs.AreGathered like aggs table (rows ++ more) groups.new
+        (firsts : List ℕ)
+        → specs.TellGroups like later.now.list firsts told.now
+        → specs.PlacesGroups like later.now.list firsts groups.old groups.new result
     }
 {
     let (slow, mut key) = (are_slow(keys), Vec::new());
-    for group in later {
-        set_key(&mut key, keys, table, group.first, slow);
-        take_group(keys, table, groups, group, &key);
+    let mut moves = Vec::with_capacity(told.len());
+    for it in told {
+        let (hash, from) = *it;
+        match later.list.get(from) {
+            Some(group) => {
+                if slow {
+                    set_key(&mut key, keys, table, group.first);
+                }
+                moves.push((from, place_row(keys, table, groups, hash, group.first, &key)));
+            }
+            None => {}
+        }
     }
+    moves
+}
+
+/// Takes in the groups of later rows that go in a bucket.
+pub fn merge<'a>(
+    grouping: &'a Grouping, keys: &[&'a Expr], table: &'a Table, gathered: &mut Gathered<'a>, later: &Gathered<'a>,
+    told: &[(u64, usize)],
+)
+    ensures {
+        let like = specs.likeness keys.now table in
+        let gathers = specs.AreGathered like grouping.now.aggs table in
+        (bucket : ℕ) (before more : List ℕ)
+        → told.now ≡ specs.going_in bucket (specs.numbered 0 later.now.groups.list)
+        → gathers before gathered.old
+        → gathers more later.now
+        → gathers (before ++ specs.rows_in like bucket more) gathered.new
+    }
+{
+    let moves = place_groups(keys, table, &mut gathered.groups, &later.groups, told);
+    absorb_all(&grouping.aggs, &mut gathered.tallies, &later.tallies, gathered.groups.list.len(), &moves);
 }

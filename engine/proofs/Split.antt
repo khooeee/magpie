@@ -1,92 +1,32 @@
--- Sharing a query's groups among threads.
+-- The groups of a query are shared among threads, and the best of all of them are kept.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Split ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use ◌+◌, ◌≤◌
-from Rattle.core.specs.Sequences.Slice use LendsAt
+from Prim.Native.Nat use suc, ◌%◌, ◌+◌, ◌-◌, ◌≤◌
 from Rattle.engine.crate.needs use
-    split-add_pieces-loop-pieces-init-goal, split-add_pieces-loop-pieces-preserved-goal, split-add_pieces-returns-goal,
-    split-group_all-returns-goal, split-share_rows-loop-piece-init-goal, split-share_rows-loop-piece-preserved-goal,
-    split-share_rows-returns-clause-pieces-goal, split-share_rows-returns-then-to-lt20000-clause-length-goal,
-    split-share_rows-returns-then-to-lt20000-clause-pieces-goal
-from Rattle.engine.specs.Keys use likeness
-from Rattle.engine.specs.Lemmas.Buckets use hold_more, no_more_buckets, no_pieces_yet, one_more_bucket, one_piece_alone
-from Rattle.engine.specs.Lemmas.Indexing use from_map
-from Rattle.engine.specs.Lemmas.Lists use map_append
-from Rattle.engine.specs.Lemmas.Scanning use scanned_join, stored_scanned_join
+    split-best_groups-returns-goal, split-best_groups-returns-then-is_empty-goal, split-best_in-loop-bucket-preserved-goal,
+    split-best_in-returns-goal, split-share_rows-returns-goal
+from Rattle.engine.specs.Aggregates use distinct, keep
+from Rattle.engine.specs.Answer use built
+from Rattle.engine.specs.Best use IsBestOf, candidate_of
+from Rattle.engine.specs.Keys use TellApart, likeness
+from Rattle.engine.specs.Lemmas.Best use by_same_order, nothing_yet, seen_otherwise
+use Rattle.engine.specs.Lemmas.Finishing as finishing
+from Rattle.engine.specs.Lemmas.Keys use is_likeness
+from Rattle.engine.specs.Lemmas.Rising use distinct_rise, rising_kept, scanned_rise
+from Rattle.engine.specs.Lemmas.Scanning use scanned_join
+from Rattle.engine.specs.Lemmas.Sharing use more_shares
+from Rattle.engine.specs.Lemmas.Splitting use buckets_join, wanted_everywhere
 from Rattle.engine.specs.Scanning use scanned
-from Rattle.engine.specs.Sharing use ArePiecesOf, HoldBuckets, rows_in
-from Rattle.engine.types use pieces-Piece as Piece
-from native.List use get_elem?-eq-none, length, length-map, lengths
-from std.List use append-nil, append_assoc, [], ◌++◌, ◌∷◌
-from std.Logic use inl, inr
-from std.Path use subst, sym, ◌∙◌, ◌≡◌
+from Rattle.engine.specs.Sharing use AreSharesOf
+from Rattle.engine.specs.Splitting use AreBestIn, in_buckets, is_wanted, wanted_in
+from RattleLanguage.Target use address_space
+from std.List use [], ◌++◌, ◌∷◌
+from std.Path use ap, refl, subst, sym, ◌∙◌
 
-pub split-group_all-returns {𝓁} : split-group_all-returns-goal {𝓁}
-split-group_all-returns facts =
-    let args = facts.args in
-    let low : args.from ≤ facts.middle.result = grind in
-    let high : facts.middle.result ≤ args.to = grind in
-    grind (stored_scanned_join args.filter.now args.table args.from facts.middle.result args.to low high,
-      facts.join-first.ensures.value, facts.absorb_all.ensures.value)
-
--- ---- Pieces
-
-pub split-add_pieces-loop-pieces-init {𝓁} : split-add_pieces-loop-pieces-init-goal {𝓁}
-split-add_pieces-loop-pieces-init facts = ([], grind, grind, no_pieces_yet facts.args.buckets.old)
-
-pub split-add_pieces-loop-pieces-preserved {𝓁} : split-add_pieces-loop-pieces-preserved-goal {𝓁}
-split-add_pieces-loop-pieces-preserved facts =
-    let (done, split, is_i, have) = facts.loop-pieces.invariant in
-    let more = facts.in-Some.field-0 in
-    let old = facts.args.buckets.old in
-    let now = facts.loop-pieces.buckets in
-    (done ++ [ more ], grind (split, append_assoc done [ more ] facts.borrow-next.new), grind (is_i, lengths),
-      elim facts.match-get_mut.branch [
-        | inl way ↦
-            let bucket = way.in-Some-get_mut.field-0 in
-            let lent : LendsAt facts.deref_mut.result (length done) bucket = grind is_i in
-            grind (one_more_bucket more done old now have bucket.old (grind lent), lent, way.append.ensures.elements)
-        | inr way ↦ grind (no_more_buckets more done old now have (get_elem?-eq-none now (grind is_i)))
-      ])
-
-pub split-add_pieces-returns {𝓁} : split-add_pieces-returns-goal {𝓁}
-split-add_pieces-returns facts =
-    let (done, split, _, have) = facts.loop-pieces.invariant in
-    let all : done ≡ facts.args.later = grind (split, append-nil done) in
-    grind (have, all)
-
-pub split-share_rows-loop-piece-init {𝓁} : split-share_rows-loop-piece-init-goal {𝓁}
-split-share_rows-loop-piece-init facts = ([], grind, grind)
-
-pub split-share_rows-loop-piece-preserved {𝓁} : split-share_rows-loop-piece-preserved-goal {𝓁}
-split-share_rows-loop-piece-preserved facts =
-    let (done, split, buckets) = facts.loop-piece.invariant in
-    let piece = facts.in-Some.field-0 in
-    (done ++ [ piece ], grind (split, append_assoc done [ piece ] facts.borrow-next.new),
-      grind (buckets, map_append (λ (piece : Piece). [ piece ]) done [ piece ]))
-
-pub split-share_rows-returns-then-to-lt20000-clause-length {𝓁} : split-share_rows-returns-then-to-lt20000-clause-length-goal {𝓁}
-split-share_rows-returns-then-to-lt20000-clause-length facts =
-    let (done, split, buckets) = facts.loop-piece.invariant in
-    grind (split, append-nil done, buckets, length-map done (λ (piece : Piece). [ piece ]), facts.share_out.ensures.length)
-
-pub split-share_rows-returns-then-to-lt20000-clause-pieces {𝓁} : split-share_rows-returns-then-to-lt20000-clause-pieces-goal {𝓁}
-split-share_rows-returns-then-to-lt20000-clause-pieces facts i pieces at =
-    let like = likeness facts.args.keys.now facts.args.table in
-    let aggs = facts.args.grouping.now.aggs in
-    let table = facts.args.table in
-    let rows = scanned facts.args.query.now.filter table facts.args.from facts.args.to in
-    let (done, split, buckets) = facts.loop-piece.invariant in
-    let all : done ≡ facts.share_out.result = grind (split, append-nil done) in
-    let (piece, there, is) = from_map (λ (piece : Piece). [ piece ]) done i pieces (grind (at, buckets)) in
-    let is_piece = facts.share_out.ensures.pieces i piece (grind (there, all)) in
-    subst (ArePiecesOf like aggs table (rows_in like (0 + i) rows)) is
-      (one_piece_alone like aggs table (rows_in like (0 + i) rows) piece (grind is_piece))
-
-pub split-share_rows-returns-clause-pieces {𝓁} : split-share_rows-returns-clause-pieces-goal {𝓁}
-split-share_rows-returns-clause-pieces facts =
+pub split-share_rows-returns {𝓁} : split-share_rows-returns-goal {𝓁}
+split-share_rows-returns facts =
     let args = facts.args in
     let like = likeness args.keys.now args.table in
     let aggs = args.grouping.now.aggs in
@@ -94,11 +34,102 @@ split-share_rows-returns-clause-pieces facts =
     let middle = facts.middle.result in
     let low : args.from ≤ middle = grind in
     let high : middle ≤ args.to = grind in
-    let (first, second) = facts.join-first.result in
-    let one = facts.join-first.ensures.value.0.lower in
-    let other = facts.join-first.ensures.value.1.lower in
-    subst (λ rows. HoldBuckets like aggs args.table rows 0 facts.borrow-add_pieces.new)
+    let rows = scanned filter args.table args.from middle in
+    let more = scanned filter args.table middle args.to in
+    let both = more_shares like aggs args.table rows more facts.join-first.result.0 facts.join-first.result.1
+      (grind facts.join-first.ensures.value) (grind facts.join-first.ensures.value) in
+    subst (λ rows. AreSharesOf like aggs args.table rows facts.borrow-append-2.new)
       (scanned_join filter args.table args.from middle args.to low high)
-      (hold_more like aggs args.table (scanned filter args.table args.from middle) (scanned filter args.table middle args.to) 0
-        second first facts.borrow-add_pieces.new (one.length ∙ sym other.length) one.pieces other.pieces
-        facts.add_pieces.ensures.value)
+      (subst (AreSharesOf like aggs args.table (rows ++ more)) (sym facts.append.ensures.elements) both)
+
+-- ---- Some buckets
+
+pub split-best_in-loop-bucket-preserved {𝓁} : split-best_in-loop-bucket-preserved-goal {𝓁}
+split-best_in-loop-bucket-preserved facts =
+    let query = facts.args.query.now in
+    let from = facts.args.from in
+    let bucket = facts.loop-bucket.bucket in
+    let like = likeness facts.args.keys.now facts.args.table in
+    let (low, best) = facts.loop-bucket.invariant in
+    (grind,
+      λ small candidate rows numbered are hold.
+        let list = wanted_in query candidate like rows in
+        let gathered = facts.put_together.result in
+        let its_groups = facts.put_together.ensures.value rows grind hold in
+        let so_far = in_buckets list from (bucket - from) in
+        let before = best small candidate rows numbered are hold in
+        let after = facts.offer_groups.ensures.value candidate so_far numbered (are bucket gathered its_groups) before in
+        subst (λ rows. IsBestOf query.order candidate facts.args.count rows facts.borrow-offer_groups.new)
+          (ap (λ firsts. so_far ++ keep (is_wanted query candidate) firsts) its_groups.0.0
+            ∙ ap (λ at. so_far ++ list at) {x = bucket} {y = from + (bucket - from)} omega
+            ∙ ap (in_buckets list from) {x = suc (bucket - from)} {y = (bucket + 1) % address_space facts.target - from} grind)
+          after)
+
+pub split-best_in-returns {𝓁} : split-best_in-returns-goal {𝓁}
+split-best_in-returns facts small candidate rows numbered are hold =
+    let args = facts.args in
+    let order = args.query.now.order in
+    let middle = facts.middle.result in
+    let low : args.from ≤ middle = grind in
+    let high : middle ≤ args.to = grind in
+    let list = wanted_in args.query.now candidate (likeness args.keys.now args.table) rows in
+    let first = middle - args.from in
+    let second = args.to - middle in
+    let one = facts.join-first.ensures.value.0.lower grind candidate rows numbered are hold in
+    let other = facts.join-first.ensures.value.1.lower small candidate rows numbered are hold in
+    let front = in_buckets list args.from first in
+    let back = in_buckets list middle second in
+    let sorted_by = facts.deref.result.now in
+    subst (λ rows. IsBestOf order candidate args.count rows facts.join_best.result)
+      (ap (λ start. front ++ in_buckets list start second) {x = middle} {y = args.from + first} omega
+        ∙ sym (buckets_join list args.from first second)
+        ∙ ap (in_buckets list args.from) {x = first + second} {y = args.to - args.from} omega)
+      (by_same_order (front ++ back) sorted_by order grind
+        (facts.join_best.ensures.value candidate front back numbered
+          (by_same_order front order sorted_by grind one) (by_same_order back order sorted_by grind other)))
+
+-- ---- All of them
+
+pub split-best_groups-returns-then-is_empty {𝓁} : split-best_groups-returns-then-is_empty-goal {𝓁}
+split-best_groups-returns-then-is_empty facts is_grouping =
+    let query = facts.args.query.now in
+    let grouping = facts.args.grouping.now in
+    let table = facts.args.table in
+    let no_keys = sym facts.is_empty.ensures.value ∙ facts.if-is_empty.is in
+    let values_for = finishing.only_values query grouping table in
+    let candidate = candidate_of query.order (λ number. built (values_for number)) values_for in
+    let states = facts.group_all.result in
+    (values_for, keep (is_wanted query candidate) [ 0 ], rising_kept (is_wanted query candidate) [ 0 ] (tt, tt),
+      finishing.only_rows query grouping table no_keys is_grouping,
+      facts.offer_only.ensures.value candidate (λ _. refl)
+        (grind (finishing.only_group query grouping table states no_keys facts.group_all.ensures.value))
+        (nothing_yet query.order candidate (λ _. refl) facts.args.count facts.none_yet-best.result
+          facts.none_yet-best.ensures.rows facts.none_yet-best.ensures.uncut))
+
+pub split-best_groups-returns {𝓁} : split-best_groups-returns-goal {𝓁}
+split-best_groups-returns facts is_grouping =
+    let query = facts.args.query.now in
+    let grouping = facts.args.grouping.now in
+    let table = facts.args.table in
+    let some_keys = sym facts.is_empty.ensures.value ∙ facts.if-is_empty.is in
+    let found = facts.deciding-keys.result in
+    let tells : TellApart grouping.keys found =
+      subst (λ keys. TellApart keys found) {x = facts.deref-2.result.now} {y = grouping.keys} grind facts.deciding-keys.ensures.value in
+    let like = likeness found table in
+    let rows = scanned query.filter table 0 table.now.rows in
+    let shares = facts.share_rows-shares.result in
+    let candidate = finishing.candidate query grouping table found tells in
+    let wanted = is_wanted query candidate in
+    let hold = subst (λ keys. AreSharesOf (likeness keys table) grouping.aggs table rows shares)
+      {x = facts.deref-3.result.now} {y = found} grind facts.share_rows-shares.ensures.value in
+    let best = subst (λ keys. AreBestIn query grouping (likeness keys table) table facts.args.count shares 0 256 facts.best_in.result)
+      {x = facts.deref-4.result.now} {y = found} grind
+      (subst (λ shares. AreBestIn query grouping (likeness facts.deref-4.result.now table) table facts.args.count shares 0 256 facts.best_in.result)
+        {x = facts.deref-5.result.now} {y = shares} grind (facts.best_in.ensures.value omega)) in
+    (finishing.values_for query grouping table found tells, keep wanted (distinct like.alike rows),
+      rising_kept wanted (distinct like.alike rows)
+        (distinct_rise like.alike rows (scanned_rise query table 0 table.now.rows)),
+      finishing.all_groups query grouping table found tells some_keys is_grouping,
+      seen_otherwise query.order candidate (λ _. refl) facts.args.count _ _ facts.best_in.result
+        (wanted_everywhere (is_likeness found table) wanted rows 256 refl)
+        (best candidate rows (λ _. refl) (finishing.its_groups query grouping table found tells) hold))

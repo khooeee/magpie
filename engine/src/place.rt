@@ -1,0 +1,45 @@
+//! Finds the groups of many rows. Each row comes back with the place of its group.
+
+use crate::column::Table;
+use crate::expr::Expr;
+use crate::groups::{Groups, place_row};
+use crate::hashes::hash_rows;
+use crate::slow::{are_slow, hash_key, set_key};
+
+/// The places of rows that each come after their hash.
+pub fn place_hashed<'a>(
+    keys: &[&'a Expr], table: &'a Table, groups: &mut Groups<'a>, hashed: &[(u64, usize)],
+) -> Vec<(usize, usize)>
+    ensures {
+        let like = specs.likeness keys.now table in
+        (rows : List ℕ) → hashed.now ≡ specs.hashed like rows → specs.PlacesRows like rows groups.old groups.new result
+    }
+{
+    let (slow, mut key) = (are_slow(keys), Vec::new());
+    let mut placed = Vec::with_capacity(hashed.len());
+    for it in hashed {
+        let (hash, row) = *it;
+        if slow {
+            set_key(&mut key, keys, table, row);
+        }
+        placed.push((row, place_row(keys, table, groups, hash, row, &key)));
+    }
+    placed
+}
+
+/// The places of rows. A key that is slow to work out gives its own hash, so that it is worked out only once.
+pub fn place_rows<'a>(
+    keys: &[&'a Expr], table: &'a Table, groups: &mut Groups<'a>, rows: &[usize],
+) -> Vec<(usize, usize)>
+    ensures { specs.PlacesRows (specs.likeness keys.now table) rows.now groups.old groups.new result }
+{
+    if !are_slow(keys) {
+        return place_hashed(keys, table, groups, &hash_rows(keys, table, rows));
+    }
+    let (mut key, mut placed) = (Vec::new(), Vec::with_capacity(rows.len()));
+    for row in rows {
+        set_key(&mut key, keys, table, *row);
+        placed.push((*row, place_row(keys, table, groups, hash_key(&key), *row, &key)));
+    }
+    placed
+}

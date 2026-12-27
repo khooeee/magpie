@@ -59,6 +59,23 @@ class ManyRows(Database):
                     sorted(((kind, min(n for n, _ in of), sum(size for _, size in of)) for kind, of in groups.items()),
                            key=lambda group: group[1])[:30])
 
+    def test_numbers_as_keys(self):
+        self.assertEqual(len({row[0] for row in self.rows}), len(self.rows))
+        self.assertLess(min(self.rows)[0], 0)
+        self.expect("SELECT Id, COUNT(*), SUM(Kind), MIN(Page) FROM events GROUP BY Id",
+                    [(number, 1, kind, page) for number, kind, _, page in self.rows])
+        sizes = {}
+        for number, _, size, page in self.rows:
+            sizes.setdefault((size, page[:7]), []).append(number)
+        self.expect("SELECT Size, REGEXP_REPLACE(Page, '^(/page/.).*$', '\\1') AS k, COUNT(*), SUM(Id), MIN(Id), MAX(Id) "
+                    "FROM events GROUP BY Size, k",
+                    [(size, page, len(of), sum(of), min(of), max(of)) for (size, page), of in sizes.items()])
+        # Keys that differ only above their lowest 64 bits.
+        counts = {}
+        for _, _, size, _ in self.rows:
+            counts[size << 64] = counts.get(size << 64, 0) + 1
+        self.expect("SELECT Size * 4294967296 * 4294967296 AS k, COUNT(*) FROM events GROUP BY k", counts.items())
+
     def test_keys_that_others_decide(self):
         groups = {}
         for _, kind, size, _ in self.rows:

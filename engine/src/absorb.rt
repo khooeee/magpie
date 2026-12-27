@@ -1,0 +1,83 @@
+//! Takes what an aggregate knows of the groups of later rows into the groups with the same keys.
+//!
+//! Each move is the place of a group of later rows, and then the place of the group that it goes to.
+
+use crate::aggregate::{Accumulator, plus_count};
+use crate::fraction::plus;
+use crate::plan::Agg;
+use crate::tally::{Tally, make_room};
+
+fn absorb_counts(counts: &mut Vec<u64>, later: &[u64], moves: &[(usize, usize)])
+    ensures { specs.Absorbs specs.IsCount later.now moves.now counts.old counts.new }
+{
+    for it in moves {
+        let (from, to) = *it;
+        match (counts.get_mut(to), later.get(from)) {
+            (Some(count), Some(more)) => *count = plus_count(*count, *more),
+            _ => {}
+        }
+    }
+}
+
+fn absorb_sums(sums: &mut Vec<(u64, i128)>, later: &[(u64, i128)], moves: &[(usize, usize)])
+    ensures { specs.Absorbs specs.IsSum later.now moves.now sums.old sums.new }
+{
+    for it in moves {
+        let (from, to) = *it;
+        match (sums.get_mut(to), later.get(from)) {
+            (Some(sum), Some(more)) => *sum = (plus_count(sum.0, more.0), plus(sum.1, more.1)),
+            _ => {}
+        }
+    }
+}
+
+fn absorb_states<'a>(states: &mut Vec<Accumulator<'a>>, later: &[Accumulator<'a>], moves: &[(usize, usize)])
+    ensures {
+        (function : types.plan-AggFn) → specs.Absorbs (specs.IsStateOf function) later.now moves.now states.old states.new
+    }
+{
+    for it in moves {
+        let (from, to) = *it;
+        match (states.get_mut(to), later.get(from)) {
+            (Some(state), Some(more)) => state.absorb(more),
+            _ => {}
+        }
+    }
+}
+
+fn absorb<'a>(agg: &Agg, tally: &mut Tally<'a>, later: &Tally<'a>, count: usize, moves: &[(usize, usize)])
+    ensures {
+        (rows_for later_for : ℕ → List types.row-Row)
+        → specs.AreWithin count moves.now
+        → specs.IsTallyFor agg.now rows_for tally.old
+        → specs.IsTallyFor agg.now later_for later.now
+        → specs.IsTallyFor agg.now (specs.with_given rows_for later_for moves.now) tally.new
+    }
+{
+    make_room(agg.function, tally, count);
+    match (tally, later) {
+        (Tally::Counts(counts), Tally::Counts(more)) => absorb_counts(counts, more, moves),
+        (Tally::Sums(_, sums), Tally::Sums(_, more)) => absorb_sums(sums, more, moves),
+        (Tally::States(states), Tally::States(more)) => absorb_states(states, more, moves),
+        _ => {}
+    }
+}
+
+/// Does so for every aggregate. There are `count` groups now.
+pub fn absorb_all<'a>(aggs: &[Agg], tallies: &mut [Tally<'a>], later: &[Tally<'a>], count: usize, moves: &[(usize, usize)])
+    ensures {
+        (rows_for later_for : ℕ → List types.row-Row)
+        → specs.AreWithin count moves.now
+        → specs.AreTallies aggs.now rows_for tallies.old
+        → specs.AreTallies aggs.now later_for later.now
+        → specs.AreTallies aggs.now (specs.with_given rows_for later_for moves.now) tallies.new
+    }
+{
+    match (aggs.split_first(), tallies.split_first_mut(), later.split_first()) {
+        (Some((agg, later_aggs)), Some((tally, others)), Some((first, rest))) => {
+            absorb(agg, tally, first, count, moves);
+            absorb_all(later_aggs, others, rest, count, moves);
+        }
+        _ => {}
+    }
+}

@@ -1,0 +1,137 @@
+//! What each thread makes of its rows, shared out by the hashes of their keys, so that each bucket has all there is of
+//! its keys.
+
+use crate::column::Table;
+use crate::expr::Expr;
+use crate::gather::{Gathered, gather, gather_hashed, merge, none_gathered};
+use crate::groups::Group;
+use crate::hashes::hash_rows;
+use crate::plan::Grouping;
+
+ghost { from native.List use length };
+
+pub const BUCKETS: usize = 256;
+
+/// So many rows are handled at a time. What is known of them fits in the cache.
+const BATCH: usize = 4096;
+
+/// Beyond this many groups, a thread's rows are no longer grouped at first, since most would only make a group that is
+/// then taken into another.
+const MOST: usize = 4096;
+
+#[derive(Drop)]
+pub struct Share<'a> {
+    /// The groups of the first rows.
+    pub gathered: Gathered<'a>,
+    /// By bucket, the places of those groups, each after its hash.
+    pub places: Vec<Vec<(u64, usize)>>,
+    /// By bucket, the rows that are yet to be grouped, each after its hash.
+    pub rows: Vec<Vec<(u64, usize)>>,
+}
+
+/// The high bits pick the bucket, since the low ones pick a slot.
+fn bucket_of(hash: u64) -> usize
+    ensures { result ≡ specs.bucket_of hash }
+{
+    (hash >> 56) as usize
+}
+
+/// Nothing in any bucket yet, with room for so many in each.
+fn no_buckets(room: usize) -> Vec<Vec<(u64, usize)>>
+    ensures length { length result ≡ 256 }
+    ensures empty { (bucket : ℕ) → specs.in_bucket result bucket ≡ [] }
+{
+    let mut buckets = Vec::with_capacity(BUCKETS);
+    for _ in 0..BUCKETS {
+        buckets.push(Vec::with_capacity(room));
+    }
+    buckets
+}
+
+/// Puts each of these in the bucket of its hash.
+fn spread(buckets: &mut Vec<Vec<(u64, usize)>>, hashed: Vec<(u64, usize)>)
+    ensures { specs.Spreads hashed buckets.old buckets.new }
+{
+    for (hash, it) in hashed {
+        match buckets.get_mut(bucket_of(hash)) {
+            Some(bucket) => bucket.push((hash, it)),
+            None => {}
+        }
+    }
+}
+
+/// The places of groups, each after its hash.
+fn hashed_places(groups: &[Group]) -> Vec<(u64, usize)>
+    ensures { result ≡ specs.numbered 0 groups.now }
+{
+    let mut hashed = Vec::with_capacity(groups.len());
+    for group in groups {
+        hashed.push((group.hash, hashed.len()));
+    }
+    hashed
+}
+
+fn least(one: usize, other: usize) -> usize
+    ensures { result ≤ other }
+{
+    if one < other { one } else { other }
+}
+
+/// Groups the first of the rows, and spreads what is found and the other rows over the buckets.
+pub fn share_out<'a>(grouping: &'a Grouping, keys: &[&'a Expr], table: &'a Table, mut rows: &[usize]) -> Share<'a>
+    ensures { specs.IsShareOf (specs.likeness keys.now table) grouping.now.aggs table rows.now result }
+{
+    let mut gathered = none_gathered(&grouping.aggs, MOST);
+    while !rows.is_empty() && gathered.groups.list.len() <= MOST {
+        let (batch, rest) = rows.split_at(least(BATCH, rows.len()));
+        gather(grouping, keys, table, &mut gathered, batch);
+        rows = rest;
+    }
+    let (mut places, mut spread_rows) = (no_buckets(0), no_buckets(rows.len() / BUCKETS / 4 * 5));
+    spread(&mut places, hashed_places(&gathered.groups.list));
+    while !rows.is_empty() {
+        let (batch, rest) = rows.split_at(least(BATCH, rows.len()));
+        spread(&mut spread_rows, hash_rows(keys, table, batch));
+        rows = rest;
+    }
+    Share { gathered, places, rows: spread_rows }
+}
+
+/// What a bucket has.
+fn in_bucket(buckets: &[Vec<(u64, usize)>], bucket: usize) -> &[(u64, usize)]
+    ensures { result.now ≡ specs.in_bucket buckets.now bucket }
+{
+    match buckets.get(bucket) {
+        Some(found) => found,
+        None => &[],
+    }
+}
+
+/// Room for this many groups is enough.
+fn most_groups(shares: &[Share<'_>], bucket: usize) -> usize {
+    let mut most: usize = 0;
+    for share in shares {
+        most = most.saturating_add(in_bucket(&share.places, bucket).len()).saturating_add(in_bucket(&share.rows, bucket).len());
+    }
+    most
+}
+
+/// All the groups of a bucket.
+pub fn put_together<'a>(
+    grouping: &'a Grouping, keys: &[&'a Expr], table: &'a Table, shares: &[Share<'a>], bucket: usize,
+) -> Gathered<'a>
+    ensures {
+        let like = specs.likeness keys.now table in
+        (rows : List ℕ)
+        → bucket < 256
+        → specs.AreSharesOf like grouping.now.aggs table rows shares.now
+        → specs.AreGathered like grouping.now.aggs table (specs.rows_in like bucket rows) result
+    }
+{
+    let mut gathered = none_gathered(&grouping.aggs, most_groups(shares, bucket));
+    for share in shares {
+        merge(grouping, keys, table, &mut gathered, &share.gathered, in_bucket(&share.places, bucket));
+        gather_hashed(grouping, keys, table, &mut gathered, in_bucket(&share.rows, bucket));
+    }
+    gathered
+}

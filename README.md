@@ -49,7 +49,7 @@ Joins, subqueries, decimal literals, other regular expression functions and appe
 
 ## What is proved
 
-The build runs `rattle-mac --prove` on all five crates. The engine's [contract](engine/src/run.rt) says that for a given plan and in-memory table, any returned rows satisfy [IsAnswer](engine/specs/Answer.antt). The specification defines a group by selecting all rows with the same key. The implementation uses hash tables and updates each group's aggregates in one pass. Several threads each filter a share of the rows and spread them over 256 buckets by the hash of their key. They then group a bucket at a time, and each keeps only as many of the first rows as the answer needs. The contract holds for any number of shares.
+The build runs `rattle-mac --prove` on all five crates. The engine's [contract](engine/src/run.rt) says that for a given plan and in-memory table, any returned rows satisfy [IsAnswer](engine/specs/Answer.antt). The specification defines a group by selecting all rows with the same key. The implementation uses hash tables. Several threads each filter a share of the rows and group them a batch at a time: they hash the keys a column at a time, find each row's group and then update one aggregate after another. A thread that finds many groups only hashes the rest of its rows. The threads then spread their groups and those rows over 256 buckets by hash and put together a bucket at a time. Each keeps only as many of the first rows as the answer needs. The contract holds for any number of shares.
 
 The proof covers reading values from columns in memory, evaluating expressions, `LIKE` and `REGEXP_REPLACE`, filtering, grouping, all six aggregates, sharing and merging that work, stable ordering, paging and projection. It includes the shortcuts for comparing a column with a number, totaling a column, looking for four bytes of a `LIKE` pattern at once, leaving out keys that other keys decide, storing keys that are slow to work out and dropping rows that come too late for `LIMIT`. It also checks that equal values hash alike. Calendar calculations are checked against the formulas in the specification.
 
@@ -91,7 +91,7 @@ Total time for the 43 queries on an Apple M5:
 
 | Rows | Magpie, optimized | ClickHouse |
 | --- | --- | --- |
-| 1 million | **0.44 s** | **0.24 s** |
-| 10 million | **4.9 s** | **1.4 s** |
+| 1 million | **0.36 s** | **0.23 s** |
+| 10 million | **3.1 s** | **1.1 s** |
 
-These are local sample measurements. Each total adds the faster of the second and third runs of each query. The ten-million totals use each query's best time from five such passes, because other programs were using the machine during some of them. Magpie times planning, column reads and execution before formatting. Both use all the cores.
+These are local sample measurements. Each total adds the faster of the second and third runs of each query. The ten-million totals are the middle ones of three such passes. Magpie times planning, column reads and execution before formatting. Both use all the cores.

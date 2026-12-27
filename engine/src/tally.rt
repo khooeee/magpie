@@ -1,0 +1,70 @@
+//! One aggregate of many groups, which are known by their places.
+
+use crate::aggregate::Accumulator;
+use crate::plan::AggFn;
+use crate::value::Value;
+
+/// What an aggregate knows of each group so far. There may be groups past the end, which haven't taken in anything.
+#[derive(Drop)]
+pub enum Tally<'a> {
+    Counts(Vec<u64>),
+    /// Whether these are for `AVG`, and then how many values each group had and their total.
+    Sums(bool, Vec<(u64, i128)>),
+    States(Vec<Accumulator<'a>>),
+}
+
+pub fn new_tally<'a>(function: AggFn) -> Tally<'a>
+    ensures { specs.IsTallyOf function (λ _. []) result }
+{
+    match function {
+        AggFn::Count => Tally::Counts(Vec::new()),
+        AggFn::Sum => Tally::Sums(false, Vec::new()),
+        AggFn::Avg => Tally::Sums(true, Vec::new()),
+        _ => Tally::States(Vec::new()),
+    }
+}
+
+/// Makes sure that there is something for this many groups.
+pub fn make_room<'a>(function: AggFn, tally: &mut Tally<'a>, count: usize)
+    ensures {
+        (values_for : ℕ → List types.value-Value)
+        → specs.IsTallyOf function values_for tally.old
+        → specs.IsTallyOf function values_for tally.new × specs.HasRoom count tally.new
+    }
+{
+    match tally {
+        Tally::Counts(counts) => if counts.len() < count { counts.resize(count, 0); },
+        Tally::Sums(_, sums) => if sums.len() < count { sums.resize(count, (0, 0)); },
+        Tally::States(states) => while states.len() < count {
+            states.push(Accumulator::new(function));
+        },
+    }
+}
+
+/// What the aggregate comes to for the group in a place.
+pub fn result_at<'a>(tally: &Tally<'a>, place: usize) -> Value<'a>
+    ensures { result ≡ specs.result_in place tally.now }
+{
+    match tally {
+        Tally::Counts(counts) => match counts.get(place) {
+            Some(count) => Value::Int(*count as i128),
+            None => Value::Null,
+        },
+        Tally::Sums(is_average, sums) => match sums.get(place) {
+            Some((count, total)) => {
+                if *count == 0 {
+                    Value::Null
+                } else if *is_average {
+                    Value::Ratio(*total, *count - 1)
+                } else {
+                    Value::Int(*total)
+                }
+            }
+            None => Value::Null,
+        },
+        Tally::States(states) => match states.get(place) {
+            Some(state) => state.result(),
+            None => Value::Null,
+        },
+    }
+}

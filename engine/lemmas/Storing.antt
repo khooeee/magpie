@@ -5,7 +5,7 @@ from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
 from Rattle.engine.specs.Grouping use HaveKeys, firsts_of
 from Rattle.engine.specs.Keys use Likeness
 from Rattle.engine.specs.Lemmas.Linking use or_last
-from Rattle.engine.types use group-Group as Group, groups-Groups as Groups, value-Value as Value
+from Rattle.engine.types use groups-Group as Group, groups-Groups as Groups, value-Value as Value
 from native.List use get_elem?, length, length-append, length-map
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use inl, inr
