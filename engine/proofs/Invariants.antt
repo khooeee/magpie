@@ -5,22 +5,23 @@ from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.core.specs.Traits.Iterator.Counted use firsts
 use Rattle.engine.crate.given {𝓁} as given
 from Rattle.engine.specs use
-    Absorbs, AgreeOn, AreBestIn, AreGathered, AreLinked, AreOf, AreSharesOf, AreStatesOf, AreTallies, Feeds, FeedsRows,
-    HasTotal, IsBestOf, IsCount, IsIndexed, IsKeyIfAny, IsLeft, IsOther, IsSetOf, IsStateOf, IsSum, IsTallyOf,
-    PlacesGroups, PlacesRows, Spreads, Stops, TakeGroups, TellGroups, alike_by, at, bare, before, built, by_values, eval, eval_all, find,
-    firsts_of, from_anywhere, going_back, has_run, hash_of_key, hashed, holds_at, in_bucket, in_ranges, is_among, keep,
-    key_at, known, likeness, links_of, matches, meets, mix_all, mixed, most, no_hash, numbered, numbers, passes_at, reach,
+    Absorbs, AgreeOn, AreBestIn, AreGathered, AreLinked, AreOf, ArePartsOf, AreSharesOf, AreTallies, Feeds, FeedsRows,
+    HasTotal, HaveSameGroups, IsBestOf, IsCount, IsIndexed, IsKeyIfAny, IsKnown, IsLeft, IsOther, IsSetOf, IsStateOf, IsSum, IsTallyOf,
+    PlacesGroups, PlacesRows, Spreads, Stops, TakeGroups, TellGroups, alike_by, among, at, bare, before, built, by_value, by_values, eval, eval_all, find,
+    firsts_of, from_anywhere, going_back, has_run, hash_of_key, hashed, holds_at, in_bucket, in_buckets, in_ranges, is_among, keep,
+    key_at, known, known_in, known_rows, likeness, links_of, matches, meets, mix_all, mixed, most, no_hash, numbered, numbers, passes_at, reach,
     reach_after, result_in, result_of, rows_in, same_key, scanned, skip_character, stored, stored_candidate, text_passes_at,
     values_in, values_of, word_at, word_on
 from Rattle.engine.types use
-    aggregate-Accumulator as Accumulator, best-Candidate as Candidate, expr-Expr as Expr, groups-Group as Group,
+    aggregate-Accumulator as Accumulator, best-Candidate as Candidate, expr-Expr as Expr, group-Part as Part, groups-Group as Group,
     like-Tok as Tok, plan-Agg as Agg, row-Row as Row, tally-Tally as Tally,
     value-Value as Value
 from Rattle.engine.specs.Lemmas.Deciding use IsDecided
 from RattleOwnership.References use RefValue
 from native.List use drop, length, take
-from std.Bool use false, ◌||◌
+from std.Bool use false, true, ◌||◌
 from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Option use some
 from std.Path use ◌≡◌
 
 abbrev pub like-skip_character : given.like-skip_character-given
@@ -95,12 +96,43 @@ like-has_run = record {
 }
 
 -- Each aggregate that is left would add the state that belongs to it.
-abbrev pub group-new_states : given.group-new_states-given
-group-new_states = record {
+abbrev pub group-new_parts : given.group-new_parts-given
+group-new_parts = record {
   loop-agg = λ now.
-      (later : List Accumulator)
-      → AreStatesOf now.agg-iterator [] later
-      → AreStatesOf now.args.aggs.now [] (now.states ++ later);
+      let rows = now.args.rows.now in
+      IsKnown now.args.table rows now.known
+      × ((later : List Part)
+        → ArePartsOf now.agg-iterator now.args.table rows later
+        → ArePartsOf now.args.aggs.now now.args.table rows (now.parts ++ later));
+}
+
+abbrev pub distinct-without_repeats : given.distinct-without_repeats-given
+distinct-without_repeats = record {
+  loop-row = λ now.
+      let like = likeness now.args.keys.now now.args.table in
+      (done : List ℕ)
+      × (now.args.rows.now ≡ done ++ now.row-iterator)
+      × HaveSameGroups like done now.kept
+      × ((before : ℕ) → now.last ≡ some before → among like.alike before done ≡ true);
+}
+
+abbrev pub distinct-count_known : given.distinct-count_known-given
+distinct-count_known = record {
+  loop-group = λ now.
+      let known_of = λ (groups : List Group). length (known_rows now.args.value.now now.args.table (firsts_of groups)) in
+      now.count + known_of now.group-iterator ≡ known_of now.args.groups.now;
+}
+
+abbrev pub distinct-count_in : given.distinct-count_in-given
+distinct-count_in = record {
+  loop-bucket = λ now.
+      let value = now.args.value.now in
+      let table = now.args.table in
+      (now.args.from ≤ now.bucket)
+      × ((rows : List ℕ)
+        → now.args.to ≤ 256
+        → AreSharesOf (by_value value table) [] table rows now.args.shares.now
+        → now.count ≡ length (in_buckets (known_in value table rows) now.args.from (now.bucket - now.args.from)));
 }
 
 abbrev pub keys-has_slot : given.keys-has_slot-given
@@ -350,12 +382,12 @@ share-share_out = record {
       let like = likeness now.args.keys.now now.args.table in
       (done : List ℕ)
       × (now.args.rows.now ≡ done ++ now.rows.now)
-      × AreGathered like now.args.grouping.now.aggs now.args.table done now.gathered;
+      × AreGathered like now.args.aggs.now now.args.table done now.gathered;
   loop-rows-2 = λ now.
       let like = likeness now.args.keys.now now.args.table in
       (early late : List ℕ)
       × (now.args.rows.now ≡ (early ++ late) ++ now.rows.now)
-      × AreGathered like now.args.grouping.now.aggs now.args.table early now.gathered
+      × AreGathered like now.args.aggs.now now.args.table early now.gathered
       × (length now.spread_rows ≡ 256)
       × ((bucket : ℕ) → bucket < 256 → in_bucket now.spread_rows bucket ≡ hashed like (rows_in like bucket late));
 }
@@ -364,7 +396,7 @@ abbrev pub share-put_together : given.share-put_together-given
 share-put_together = record {
   loop-share = λ now.
       let like = likeness now.args.keys.now now.args.table in
-      let aggs = now.args.grouping.now.aggs in
+      let aggs = now.args.aggs.now in
       (rows : List ℕ)
       → now.args.bucket < 256
       → AreSharesOf like aggs now.args.table rows now.args.shares.now
@@ -402,11 +434,6 @@ offer-offer_groups = record {
       × (now.next ≡ length done)
       × TakeGroups now.args.query.now now.args.grouping.now now.args.table now.args.count (firsts_of done)
         now.args.gathered.now.tallies now.args.best.old now.best.old;
-}
-
-abbrev pub offer-offer_only : given.offer-offer_only-given
-offer-offer_only = record {
-  loop-state = λ now. map result_of now.args.states.now ≡ now.values ++ map result_of now.state-iterator;
 }
 
 abbrev pub split-best_in : given.split-best_in-given

@@ -19,7 +19,8 @@ from Rattle.engine.specs.Lemmas.Scanning use scanned_join
 from Rattle.engine.specs.Lemmas.Sharing use more_shares
 from Rattle.engine.specs.Lemmas.Splitting use buckets_join, wanted_everywhere
 from Rattle.engine.specs.Scanning use scanned
-from Rattle.engine.specs.Sharing use AreSharesOf
+from Rattle.engine.specs.Sharing use AreSharesOf, rows_in
+from Rattle.engine.specs.Tallies use AreGathered
 from Rattle.engine.specs.Splitting use AreBestIn, in_buckets, is_wanted, wanted_in
 from RattleLanguage.Target use address_space
 from std.List use [], ◌++◌, ◌∷◌
@@ -50,12 +51,17 @@ split-best_in-loop-bucket-preserved facts =
     let from = facts.args.from in
     let bucket = facts.loop-bucket.bucket in
     let like = likeness facts.args.keys.now facts.args.table in
+    let aggs = facts.deref.result.now in
     let (low, best) = facts.loop-bucket.invariant in
     (grind,
       λ small candidate rows numbered are hold.
         let list = wanted_in query candidate like rows in
         let gathered = facts.put_together.result in
-        let its_groups = facts.put_together.ensures.value rows grind hold in
+        let its_groups = subst (λ aggs. AreGathered like aggs facts.args.table (rows_in like bucket rows) gathered)
+          {x = aggs} {y = facts.args.grouping.now.aggs} grind
+          (facts.put_together.ensures.value rows grind
+            (subst (λ aggs. AreSharesOf like aggs facts.args.table rows facts.args.shares.now)
+              {x = facts.args.grouping.now.aggs} {y = aggs} grind hold)) in
         let so_far = in_buckets list from (bucket - from) in
         let before = best small candidate rows numbered are hold in
         let after = facts.offer_groups.ensures.value candidate so_far numbered (are bucket gathered its_groups) before in
@@ -79,7 +85,7 @@ split-best_in-returns facts small candidate rows numbered are hold =
     let other = facts.join-first.ensures.value.1.lower small candidate rows numbered are hold in
     let front = in_buckets list args.from first in
     let back = in_buckets list middle second in
-    let sorted_by = facts.deref.result.now in
+    let sorted_by = facts.deref-2.result.now in
     subst (λ rows. IsBestOf order candidate args.count rows facts.join_best.result)
       (ap (λ start. front ++ in_buckets list start second) {x = middle} {y = args.from + first} omega
         ∙ sym (buckets_join list args.from first second)
@@ -98,11 +104,10 @@ split-best_groups-returns-then-is_empty facts is_grouping =
     let no_keys = sym facts.is_empty.ensures.value ∙ facts.if-is_empty.is in
     let values_for = finishing.only_values query grouping table in
     let candidate = candidate_of query.order (λ number. built (values_for number)) values_for in
-    let states = facts.group_all.result in
     (values_for, keep (is_wanted query candidate) [ 0 ], rising_kept (is_wanted query candidate) [ 0 ] (tt, tt),
       finishing.only_rows query grouping table no_keys is_grouping,
       facts.offer_only.ensures.value candidate (λ _. refl)
-        (grind (finishing.only_group query grouping table states no_keys facts.group_all.ensures.value))
+        (grind (finishing.only_group query grouping table facts.group_all.result facts.group_all.ensures.value))
         (nothing_yet query.order candidate (λ _. refl) facts.args.count facts.none_yet-best.result
           facts.none_yet-best.ensures.rows facts.none_yet-best.ensures.uncut))
 
@@ -114,18 +119,18 @@ split-best_groups-returns facts is_grouping =
     let some_keys = sym facts.is_empty.ensures.value ∙ facts.if-is_empty.is in
     let found = facts.deciding-keys.result in
     let tells : TellApart grouping.keys found =
-      subst (λ keys. TellApart keys found) {x = facts.deref-2.result.now} {y = grouping.keys} grind facts.deciding-keys.ensures.value in
+      subst (λ keys. TellApart keys found) {x = facts.deref.result.now} {y = grouping.keys} grind facts.deciding-keys.ensures.value in
     let like = likeness found table in
     let rows = scanned query.filter table 0 table.now.rows in
     let shares = facts.share_rows-shares.result in
     let candidate = finishing.candidate query grouping table found tells in
     let wanted = is_wanted query candidate in
     let hold = subst (λ keys. AreSharesOf (likeness keys table) grouping.aggs table rows shares)
-      {x = facts.deref-3.result.now} {y = found} grind facts.share_rows-shares.ensures.value in
+      {x = facts.deref-2.result.now} {y = found} grind facts.share_rows-shares.ensures.value in
     let best = subst (λ keys. AreBestIn query grouping (likeness keys table) table facts.args.count shares 0 256 facts.best_in.result)
-      {x = facts.deref-4.result.now} {y = found} grind
-      (subst (λ shares. AreBestIn query grouping (likeness facts.deref-4.result.now table) table facts.args.count shares 0 256 facts.best_in.result)
-        {x = facts.deref-5.result.now} {y = shares} grind (facts.best_in.ensures.value omega)) in
+      {x = facts.deref-3.result.now} {y = found} grind
+      (subst (λ shares. AreBestIn query grouping (likeness facts.deref-3.result.now table) table facts.args.count shares 0 256 facts.best_in.result)
+        {x = facts.deref-4.result.now} {y = shares} grind (facts.best_in.ensures.value omega)) in
     (finishing.values_for query grouping table found tells, keep wanted (distinct like.alike rows),
       rising_kept wanted (distinct like.alike rows)
         (distinct_rise like.alike rows (scanned_rise query table 0 table.now.rows)),

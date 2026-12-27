@@ -1,85 +1,113 @@
-//! All the rows as one group, for a query without keys: the state of each aggregate.
+//! All the rows as one group, for a query without keys.
 
 use crate::aggregate::Accumulator;
 use crate::column::Table;
+use crate::distinct::{count_values, share_values};
 use crate::expr::Expr;
-use crate::plan::{Agg, Grouping};
+use crate::plan::{Agg, AggFn, Grouping};
 use crate::scan::{FEWEST, scan};
+use crate::share::Share;
 use crate::sum::{Known, add_rows};
+use crate::value::Value;
 use std::thread::join;
 
-/// The states of the aggregates of no rows.
-fn new_states<'a>(aggs: &[Agg]) -> Vec<Accumulator<'a>>
-    ensures { specs.AreStatesOf aggs.now [] result }
+/// What an aggregate makes of some rows.
+#[derive(Drop)]
+pub enum Part<'a> {
+    State(Accumulator<'a>),
+    /// For `COUNT(DISTINCT ..)`, the rows by the hashes of their values.
+    Values(Vec<Share<'a>>),
+}
+
+/// What each aggregate makes of these rows.
+fn new_parts<'a>(aggs: &'a [Agg], table: &'a Table, rows: &[usize]) -> Vec<Part<'a>>
+    ensures { specs.ArePartsOf aggs.now table rows.now result }
 {
-    let mut states = Vec::with_capacity(aggs.len());
+    let (mut parts, mut known) = (Vec::with_capacity(aggs.len()), Known::Nothing);
     for agg in aggs {
-        states.push(Accumulator::new(agg.function));
+        match agg.function {
+            AggFn::CountDistinct => parts.push(Part::Values(share_values(&agg.argument, table, rows))),
+            _ => {
+                let mut state = Accumulator::new(agg.function);
+                add_rows(agg, &mut state, table, rows, &mut known);
+                parts.push(Part::State(state));
+            }
+        }
     }
-    states
+    parts
 }
 
-/// Feeds many rows to every aggregate, an aggregate at a time.
-fn add_all<'a>(aggs: &'a [Agg], states: &mut [Accumulator<'a>], table: &'a Table, rows: &[usize], known: &mut Known)
+/// Takes in what the aggregates make of some later rows.
+fn absorb_parts<'a>(parts: &mut [Part<'a>], later: &mut [Part<'a>])
     ensures {
-        (before : List types.row-Row)
-        → specs.IsKnown table rows.now known.old
-        → specs.AreStatesOf aggs.now before states.old
-        → specs.AreStatesOf aggs.now (before ++ specs.stored table rows.now) states.new
+        (aggs : List types.plan-Agg) (table : _) (rows more : List ℕ)
+        → specs.ArePartsOf aggs table rows parts.old
+        → specs.ArePartsOf aggs table more later.old
+        → specs.ArePartsOf aggs table (rows ++ more) parts.new
     }
 {
-    match (aggs.split_first(), states.split_first_mut()) {
-        (Some((agg, later_aggs)), Some((state, later_states))) => {
-            add_rows(agg, state, table, rows, known);
-            add_all(later_aggs, later_states, table, rows, known);
+    match (parts.split_first_mut(), later.split_first_mut()) {
+        (Some((part, others)), Some((first, rest))) => {
+            match (part, first) {
+                (Part::State(state), Part::State(more)) => state.absorb(more),
+                (Part::Values(shares), Part::Values(more)) => shares.append(more),
+                _ => {}
+            }
+            absorb_parts(others, rest);
         }
         _ => {}
     }
 }
 
-/// Takes in the states that some later rows give.
-fn absorb_states<'a>(states: &mut [Accumulator<'a>], later: &[Accumulator<'a>])
-    ensures {
-        (aggs : List types.plan-Agg) (rows more : List types.row-Row)
-        → specs.AreStatesOf aggs rows states.old
-        → specs.AreStatesOf aggs more later.now
-        → specs.AreStatesOf aggs (rows ++ more) states.new
-    }
-{
-    match (states.split_first_mut(), later.split_first()) {
-        (Some((state, others)), Some((first, rest))) => {
-            state.absorb(first);
-            absorb_states(others, rest);
-        }
-        _ => {}
-    }
-}
-
-/// All the rows as one group.
-pub fn group_all<'a>(
-    grouping: &'a Grouping, filter: &'a Option<Expr>, table: &'a Table, from: usize, to: usize, parts: usize,
-) -> Vec<Accumulator<'a>>
+/// What each aggregate makes of the rows from `from` up to `to`.
+fn group_rows<'a>(
+    aggs: &'a [Agg], filter: &'a Option<Expr>, table: &'a Table, from: usize, to: usize, parts: usize,
+) -> Vec<Part<'a>>
     requires { from ≤ to }
-    ensures { specs.AreStatesOf grouping.now.aggs (specs.stored table (specs.scanned filter.now table from to)) result }
+    ensures { specs.ArePartsOf aggs.now table (specs.scanned filter.now table from to) result }
 {
     if parts < 2 || to - from < FEWEST {
-        let mut states = new_states(&grouping.aggs);
-        add_all(&grouping.aggs, &mut states, table, &scan(filter, table, from, to), &mut Known::Nothing);
-        return states;
+        return new_parts(aggs, table, &scan(filter, table, from, to));
     }
     let middle = from + (to - from) / 2;
-    let (mut first, second) = join(
+    let (mut first, mut second) = join(
         move || requires { from ≤ middle }
-        ensures {
-            specs.AreStatesOf grouping.now.aggs (specs.stored table (specs.scanned filter.now table from middle)) result
-        }
-        { group_all(grouping, filter, table, from, middle, parts / 2) },
+        ensures { specs.ArePartsOf aggs.now table (specs.scanned filter.now table from middle) result }
+        { group_rows(aggs, filter, table, from, middle, parts / 2) },
         move || requires { middle ≤ to }
-        ensures {
-            specs.AreStatesOf grouping.now.aggs (specs.stored table (specs.scanned filter.now table middle to)) result
-        }
-        { group_all(grouping, filter, table, middle, to, parts / 2) },
+        ensures { specs.ArePartsOf aggs.now table (specs.scanned filter.now table middle to) result }
+        { group_rows(aggs, filter, table, middle, to, parts / 2) },
     );
-    absorb_states(&mut first, &second);
+    absorb_parts(&mut first, &mut second);
     first
+}
+
+/// Adds what each aggregate comes to.
+fn add_results<'a>(values: &mut Vec<Value<'a>>, aggs: &'a [Agg], table: &'a Table, found: &[Part<'a>], parts: usize)
+    ensures {
+        (rows : List ℕ)
+        → specs.ArePartsOf aggs.now table rows found.now
+        → values.new ≡ values.old ++ specs.aggregates aggs.now (specs.stored table rows)
+    }
+{
+    match (aggs.split_first(), found.split_first()) {
+        (Some((agg, later_aggs)), Some((part, others))) => {
+            values.push(match part {
+                Part::State(state) => state.result(),
+                Part::Values(shares) => Value::Int(count_values(&agg.argument, table, shares, parts) as i128),
+            });
+            add_results(values, later_aggs, table, others, parts);
+        }
+        _ => {}
+    }
+}
+
+/// The aggregates of all the rows.
+pub fn group_all<'a>(grouping: &'a Grouping, filter: &'a Option<Expr>, table: &'a Table, parts: usize) -> Vec<Value<'a>>
+    ensures { result ≡ specs.aggregates grouping.now.aggs (specs.stored table (specs.scanned filter.now table 0 table.now.rows)) }
+{
+    let found = group_rows(&grouping.aggs, filter, table, 0, table.rows, parts);
+    let mut values = Vec::with_capacity(found.len());
+    add_results(&mut values, &grouping.aggs, table, &found, parts);
+    values
 }

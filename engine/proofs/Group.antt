@@ -5,23 +5,66 @@ mod Group ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ◌≤◌
 from Rattle.engine.crate.needs use
-    group-absorb_states-returns-goal, group-group_all-returns-goal, group-new_states-returns-goal
+    group-absorb_parts-returns-goal, group-group_rows-returns-goal, group-new_parts-loop-agg-preserved-goal,
+    group-new_parts-returns-goal
+from Rattle.engine.specs.Expressions use eval
 from Rattle.engine.specs.Lemmas.Aggregates use known_join
-from Rattle.engine.specs.Lemmas.Scanning use stored_scanned_join
-from std.List use [], append-nil, ◌∷◌
+from Rattle.engine.specs.Lemmas.Counting use values_join
+from Rattle.engine.specs.Lemmas.Lists use map_append
+from Rattle.engine.specs.Lemmas.Scanning use scanned_join
+from Rattle.engine.specs.Parts use ArePartsOf, IsPartOf
+from Rattle.engine.specs.Scanning use IsKnown, scanned, stored
+from Rattle.engine.types use group-Part as Part, row-Row as Row
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
 
-pub group-new_states-returns {𝓁} : group-new_states-returns-goal {𝓁}
-group-new_states-returns facts =
-    grind (facts.loop-agg.invariant [], append-nil facts.loop-agg.states)
+pub group-new_parts-loop-agg-preserved {𝓁} : group-new_parts-loop-agg-preserved-goal {𝓁}
+group-new_parts-loop-agg-preserved facts =
+    let aggs = facts.args.aggs.now in
+    let rows = facts.args.rows.now in
+    let agg = facts.in-Some.field-0.now in
+    let parts = facts.loop-agg.parts in
+    let (is_known, hold) = facts.loop-agg.invariant in
+    let one_more = λ (part : Part) (new : List Part) (is : new ≡ parts ++ [ part ])
+        (its : IsPartOf agg facts.args.table rows part) (later : List Part) (it : ArePartsOf facts.borrow-next.new facts.args.table rows later).
+      subst (ArePartsOf aggs facts.args.table rows) {x = parts ++ part ∷ later} {y = new ++ later}
+        (sym (ap (◌++ later) is ∙ append_assoc parts [ part ] later))
+        (hold (part ∷ later)
+          (subst (λ aggs. ArePartsOf aggs facts.args.table rows (part ∷ later)) {x = agg ∷ facts.borrow-next.new} grind
+            (its, it))) in
+    elim facts.match-function.branch [
+      | inl way ↦
+          (subst (IsKnown facts.args.table rows) (sym way.known-is) is_known,
+            one_more (Part.Values way.share_values.result) facts.match-function.parts (way.parts-is ∙ way.push.ensures.value)
+              (way.in-CountDistinct.is, way.share_values.ensures.value))
+      | inr way ↦
+          (subst (IsKnown facts.args.table rows) (sym way.known-is) (way.add_rows.ensures.known is_known),
+            one_more (Part.State way.borrow-add_rows.new) facts.match-function.parts
+              (way.parts-is ∙ way.push-in_default.ensures.value) (grind way.in_default.is, way.add_rows.ensures.state [] is_known way.new-state.ensures.value))
+    ]
 
-pub group-absorb_states-returns {𝓁} : group-absorb_states-returns-goal {𝓁}
-group-absorb_states-returns facts [] rows more before is_later = grind (before, is_later)
-group-absorb_states-returns facts (agg ∷ aggs) rows more before is_later = grind (known_join, before, is_later)
+pub group-new_parts-returns {𝓁} : group-new_parts-returns-goal {𝓁}
+group-new_parts-returns facts =
+    grind (facts.loop-agg.invariant.1 [], append-nil facts.loop-agg.parts)
 
-pub group-group_all-returns {𝓁} : group-group_all-returns-goal {𝓁}
-group-group_all-returns facts =
+pub group-absorb_parts-returns {𝓁} : group-absorb_parts-returns-goal {𝓁}
+group-absorb_parts-returns facts [] table rows more before is_later = grind (before, is_later)
+group-absorb_parts-returns facts (agg ∷ aggs) table rows more before is_later =
+    grind (known_join (eval agg.argument) (stored table rows) (stored table more), map_append (Row.Stored table) rows more,
+      values_join agg.argument table rows more, before, is_later)
+
+pub group-group_rows-returns {𝓁} : group-group_rows-returns-goal {𝓁}
+group-group_rows-returns facts =
     let args = facts.args in
-    let low : args.from ≤ facts.middle.result = grind in
-    let high : facts.middle.result ≤ args.to = grind in
-    grind (stored_scanned_join args.filter.now args.table args.from facts.middle.result args.to low high,
-      facts.join-first.ensures.value, facts.absorb_states.ensures.value)
+    let middle = facts.middle.result in
+    let low : args.from ≤ middle = grind in
+    let high : middle ≤ args.to = grind in
+    let filter = args.filter.now in
+    let front = scanned filter args.table args.from middle in
+    let back = scanned filter args.table middle args.to in
+    subst (λ rows. ArePartsOf args.aggs.now args.table rows facts.borrow-deref_mut.new)
+      (scanned_join filter args.table args.from middle args.to low high)
+      (subst (ArePartsOf args.aggs.now args.table (front ++ back)) {x = facts.deref_mut.result.new} grind
+        (facts.absorb_parts.ensures.value args.aggs.now args.table front back (grind facts.join-first.ensures.value)
+          (grind facts.join-first.ensures.value)))

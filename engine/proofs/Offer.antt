@@ -16,7 +16,6 @@ from Rattle.engine.specs.Grouping use firsts_of
 from Rattle.engine.specs.Lemmas.Best use by_same_order, passed_over
 from Rattle.engine.specs.Lemmas.Lists use at_last, at_map, behind_all, in_front, keep_none, keep_one, map_append
 from Rattle.engine.specs.Splitting use AreCandidates, candidate_in, is_wanted
-from Rattle.engine.specs.Progress use result_of
 from Rattle.engine.specs.Tallies use result_in, values_in
 from Rattle.engine.types use
     best-Candidate as Candidate, column-Table as Table, expr-Expr as Expr, groups-Group as Group, plan-Grouping as Grouping,
@@ -196,15 +195,13 @@ offer-offer_only-returns facts candidate numbered is it =
     let query = facts.args.query.now in
     let count = facts.args.count in
     let wanted = is_wanted query candidate in
-    let values : facts.loop-state.values ≡ map result_of facts.args.states.now =
-      grind (facts.loop-state.invariant, append-nil facts.loop-state.values) in
-    let test : facts.meets.result ≡ wanted 0 = grind (is, values, facts.meets.ensures.value) in
+    let test : facts.meets.result ≡ wanted 0 = grind (is, facts.meets.ensures.value) in
     elim facts.if-meets.branch [
       | inl way ↦
           subst (λ rows. IsBestOf query.order candidate count rows facts.args.best.new) {x = [ 0 ]} {y = keep wanted [ 0 ]}
             (grind (test, way.if-meets.is))
             (by_same_order [ 0 ] way.deref-then-meets.result.now query.order grind
-              (way.offer.ensures.value candidate [] numbered (grind (is, values))
+              (way.offer.ensures.value candidate [] numbered (grind is)
                 (by_same_order [] query.order way.deref-then-meets.result.now grind it)))
       | inr way ↦
           subst (IsBestOf query.order candidate count (keep wanted [ 0 ])) (sym way.end-best)

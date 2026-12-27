@@ -1,6 +1,5 @@
 //! Offers the groups for the answer.
 
-use crate::aggregate::Accumulator;
 use crate::best::{Best, is_late, offer};
 use crate::choose::meets;
 use crate::column::Table;
@@ -99,22 +98,17 @@ pub fn offer_groups<'a>(
 }
 
 /// Offers the only group of a query without keys.
-pub fn offer_only<'a>(query: &'a Query, best: &mut Best<'a>, states: &[Accumulator<'a>], count: Option<usize>)
+pub fn offer_only<'a>(query: &'a Query, best: &mut Best<'a>, values: &Vec<Value<'a>>, count: Option<usize>)
     ensures {
-        let values = map specs.result_of states.now in
         (candidate : ℕ → types.best-Candidate)
         → specs.AreNumbered candidate
-        → candidate 0 ≡ record { keys = specs.values_of query.now.order (specs.built values); first = 0; values = values }
+        → candidate 0 ≡ record { keys = specs.values_of query.now.order (specs.built values.now); first = 0; values = values.now }
         → specs.IsBestOf query.now.order candidate count [] best.old
         → specs.IsBestOf query.now.order candidate count (specs.keep (specs.is_wanted query.now candidate) [ 0 ]) best.new
     }
 {
-    let mut values = Vec::with_capacity(states.len());
-    for state in states {
-        values.push(state.result());
-    }
-    let row = Row::Built(&values);
+    let row = Row::Built(values);
     if meets(&query.having, row) {
-        offer(&query.order, best, count, &mut Vec::new(), 0, row, &values);
+        offer(&query.order, best, count, &mut Vec::new(), 0, row, values);
     }
 }

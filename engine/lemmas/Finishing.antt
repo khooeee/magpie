@@ -18,14 +18,14 @@ from Rattle.engine.specs.Lemmas.Merging use rows_still
 from Rattle.engine.specs.Lemmas.Rising use all_pass, each_distinct, each_there
 from Rattle.engine.specs.Lemmas.Scanning use all_scanned
 from Rattle.engine.specs.Lemmas.Tallies use lacking, there
-from Rattle.engine.specs.Progress use AreStatesOf, IsStateOf, among, known, result_of
+from Rattle.engine.specs.Progress use IsStateOf, among, known
 from Rattle.engine.specs.Scanning use scanned, stored
 from Rattle.engine.specs.Sharing use goes_in, rows_in
 from Rattle.engine.specs.Sorting use values_of
 from Rattle.engine.specs.Splitting use AreCandidates, is_wanted
 from Rattle.engine.specs.Tallies use AreGathered, AreTallies, IsCount, IsSum, IsTallyFor, result_in, rows_at
 from Rattle.engine.types use
-    aggregate-Accumulator as Accumulator, best-Candidate as Candidate, column-Table as Table, expr-Expr as Expr,
+    best-Candidate as Candidate, column-Table as Table, expr-Expr as Expr,
     gather-Gathered as Gathered, plan-Agg as Agg, plan-AggFn as AggFn, plan-Grouping as Grouping, plan-Query as Query, row-Row as Row,
     tally-Tally as Tally, value-Value as Value
 from Rattle.std.specs.Lemmas.Hashed use by_option
@@ -38,17 +38,6 @@ from std.List use List, [], map, map-map, ◌++◌, ◌∷◌
 from std.Logic use inl, inr
 from std.Option use some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
-
-results : (aggs : List Agg) (rows : List Row) (states : List Accumulator)
-    → AreStatesOf aggs rows states
-    → map result_of states ≡ aggregates aggs rows
-results [] _ [] _ = refl
-results [] _ (_ ∷ _) it = absurd it
-results (_ ∷ _) _ [] it = absurd it
-results (agg ∷ aggs) rows (state ∷ states) it =
-    let values = known (map (eval agg.argument) rows) in
-    ap (◌∷ map result_of states) (state_result agg.function values state it.0)
-    ∙ ap (aggregate_known agg.function values ∷◌) (results aggs rows states it.1)
 
 sum_result : (is_average : Bool) (values : List Value) (it : ℕ × ℤ)
     → IsSum values it
@@ -146,15 +135,12 @@ mod _ (query : Query) (grouping : Grouping) (table : RefValue Table) where
   abbrev pub only_values : ℕ → List Value
   only_values _ = group_row grouping [] (stored table rows)
 
-  pub only_group : (states : List Accumulator)
-      → eqb (length grouping.keys) 0 ≡ true
-      → AreStatesOf grouping.aggs (stored table rows) states
-      → (let values = map result_of states in
-        candidate_of query.order (λ number. built (only_values number)) only_values 0
-        ≡ record { keys = values_of query.order (built values); first = 0; values = values })
-  only_group states no_keys it =
-      ap (λ values. record { keys = values_of query.order (built values); first = 0; values = values })
-        (sym (results grouping.aggs (stored table rows) states it))
+  pub only_group : (values : List Value)
+      → values ≡ aggregates grouping.aggs (stored table rows)
+      → candidate_of query.order (λ number. built (only_values number)) only_values 0
+        ≡ record { keys = values_of query.order (built values); first = 0; values = values }
+  only_group values is =
+      ap (λ values. record { keys = values_of query.order (built values); first = 0; values = values }) (sym is)
 
   pub only_rows : eqb (length grouping.keys) 0 ≡ true
       → query.grouping ≡ some grouping

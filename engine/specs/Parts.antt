@@ -1,0 +1,53 @@
+-- What the aggregates of a query without keys make of some rows. `COUNT(DISTINCT ..)` groups the rows by their values.
+
+from Rattle.engine.specs.Aggregates use distinct, keep
+from Rattle.engine.specs.Expressions use eval
+from Rattle.engine.specs.Keys use Likeness, likeness
+from Rattle.engine.specs.Progress use IsStateOf, known
+from Rattle.engine.specs.Scanning use stored
+from Rattle.engine.specs.Sharing use AreSharesOf, rows_in
+from Rattle.engine.specs.Values use is_null
+from Rattle.engine.types use
+    column-Table as Table, expr-Expr as Expr, group-Part as Part, plan-Agg as Agg, plan-AggFn as AggFn, row-Row as Row,
+    share-Share as Share
+from Prim.Native.Nat use ℕ
+from RattleGenerated.Prelude use ⊤
+from RattleOwnership.References use RefValue
+from std.Bool use not
+from std.List use List, [], map, ◌∷◌
+from std.Logic use ◌≢◌
+from std.Path use ◌≡◌
+
+-- Two rows are alike if they have the same value.
+abbrev pub by_value : Expr → RefValue Table → Likeness
+by_value value table = likeness [ record { now = value } ] table
+
+-- These rows make the same groups, with the same first rows.
+abbrev pub HaveSameGroups : Likeness → (rows kept : List ℕ) → Type 0
+HaveSameGroups like rows kept = distinct like.alike kept ≡ distinct like.alike rows
+
+-- The rows whose value isn't null.
+abbrev pub known_rows : Expr → RefValue Table → List ℕ → List ℕ
+known_rows value table = keep λ row. not (is_null (eval value (Row.Stored table row)))
+
+-- In a bucket, the first row of each value.
+abbrev pub known_in : Expr → RefValue Table → List ℕ → (bucket : ℕ) → List ℕ
+known_in value table rows bucket =
+    let like = by_value value table in
+    known_rows value table (distinct like.alike (rows_in like bucket rows))
+
+-- The shares may leave out rows whose value another row has.
+abbrev pub HasValuesOf : Expr → RefValue Table → List ℕ → List Share → Type 0
+HasValuesOf value table rows shares =
+    let like = by_value value table in
+    (kept : List ℕ) × HaveSameGroups like rows kept × AreSharesOf like [] table kept shares
+
+abbrev pub IsPartOf : Agg → RefValue Table → List ℕ → Part → Type 0
+IsPartOf agg table rows (Part.State state) =
+    (agg.function ≢ AggFn.CountDistinct) × IsStateOf agg.function (known (map (eval agg.argument) (stored table rows))) state
+IsPartOf agg table rows (Part.Values shares) = (agg.function ≡ AggFn.CountDistinct) × HasValuesOf agg.argument table rows shares
+
+abbrev pub ArePartsOf : List Agg → RefValue Table → List ℕ → List Part → Type 0
+ArePartsOf [] _ _ [] = ⊤
+ArePartsOf (agg ∷ aggs) table rows (part ∷ parts) = IsPartOf agg table rows part × ArePartsOf aggs table rows parts
+ArePartsOf _ _ _ _ = ⊥

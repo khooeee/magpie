@@ -1,0 +1,114 @@
+-- Counting the values of some rows by the groups that they make.
+
+from Prim.Native.Nat use ℕ
+from Rattle.core.specs.Traits.Cmp use IsEquivalence
+from Rattle.engine.specs.Aggregates use distinct, keep
+from Rattle.engine.specs.Expressions use eval
+from Rattle.engine.specs.Keys use Likeness
+from Rattle.engine.specs.Lemmas.Distinct use
+    among_distinct, among_same, distinct_append, distinct_keep, distinct_map, distinct_same, distinct_two
+from Rattle.engine.specs.Lemmas.Keys use is_likeness
+from Rattle.engine.specs.Lemmas.Lists use keep_map, keep_same
+from Rattle.engine.specs.Lemmas.Sharing use more_shares
+from Rattle.engine.specs.Lemmas.Splitting use wanted_everywhere
+from Rattle.engine.specs.Parts use HasValuesOf, HaveSameGroups, by_value, known_in, known_rows
+from Rattle.engine.specs.Progress use among, known
+from Rattle.engine.specs.Scanning use stored
+from Rattle.engine.specs.Splitting use in_buckets
+from Rattle.engine.specs.Values use is_null, same
+from Rattle.engine.types use
+    column-Table as Table, expr-Expr as Expr, row-Row as Row, share-Share as Share, value-Value as Value
+from RattleOwnership.References use RefValue
+from native.List use Perm-length-eq, length, length-map
+from std.Bool use Bool, not, true
+from std.List use List, Perm, [], map, map-map, ◌++◌, ◌∷◌
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+-- ---- Rows that make the same groups
+
+mod _ (like : Likeness) (laws : IsEquivalence like.alike) where
+  same_among : (rows kept : List ℕ) → HaveSameGroups like rows kept → (row : ℕ)
+      → among like.alike row kept ≡ among like.alike row rows
+  same_among rows kept same row =
+      sym (among_distinct laws row kept) ∙ ap (among like.alike row) same ∙ among_distinct laws row rows
+
+  pub groups_join : (rows more kept others : List ℕ)
+      → HaveSameGroups like rows kept
+      → HaveSameGroups like more others
+      → HaveSameGroups like (rows ++ more) (kept ++ others)
+  groups_join rows more kept others same same_later =
+      distinct_two laws kept others
+      ∙ ap (◌++ keep (λ row. not (among like.alike row kept)) (distinct like.alike others)) same
+      ∙ ap (distinct like.alike rows ++◌)
+        (keep_same (λ row. not (among like.alike row kept)) (λ row. not (among like.alike row rows))
+            (λ row. ap not (same_among rows kept same row)) (distinct like.alike others)
+          ∙ ap (keep λ row. not (among like.alike row rows)) same_later)
+      ∙ sym (distinct_two laws rows more)
+
+  -- A row like one before it makes no group.
+  pub repeated : (rows kept : List ℕ) (before row : ℕ)
+      → HaveSameGroups like rows kept
+      → among like.alike before rows ≡ true
+      → like.alike before row ≡ true
+      → HaveSameGroups like (rows ++ [ row ]) kept
+  repeated rows kept before row same is_there alike =
+      let there : among like.alike row rows ≡ true = sym (among_same laws before row rows alike) ∙ is_there in
+      grind (same, there, distinct_append laws rows row)
+
+-- ---- Values
+
+same_nulls : (one other : Value) → same one other ≡ true → is_null one ≡ is_null other
+same_nulls Value.Null other e = grind e
+same_nulls one other e = grind e
+
+mod _ (value : Expr) (table : RefValue Table) where
+  abbrev like : Likeness
+  like = by_value value table
+
+  abbrev value_at : ℕ → Value
+  value_at row = eval value (Row.Stored table row)
+
+  abbrev is_known : ℕ → Bool
+  is_known row = not (is_null (value_at row))
+
+  alike_is : (one other : ℕ) → like.alike one other ≡ same (value_at one) (value_at other)
+  alike_is one other = grind
+
+  -- The groups whose value isn't null are as many as the values.
+  as_many : (rows : List ℕ)
+      → length (known_rows value table (distinct like.alike rows))
+        ≡ length (distinct same (known (map (eval value) (stored table rows))))
+  as_many rows =
+      let is_like = is_likeness [ record { now = value } ] table in
+      let some_rows = known_rows value table rows in
+      ap length
+        (sym
+          (distinct_keep is_like.laws is_known
+            (λ one other e. ap not (same_nulls (value_at one) (value_at other) (sym (alike_is one other) ∙ e))) rows))
+      ∙ sym (length-map (distinct like.alike some_rows) value_at)
+      ∙ ap length
+        (ap (map value_at) (distinct_same like.alike (λ one other. same (value_at one) (value_at other)) alike_is some_rows)
+          ∙ sym (distinct_map same value_at some_rows)
+          ∙ ap (distinct same)
+            (sym (keep_map (λ value. not (is_null value)) value_at rows)
+              ∙ ap known (sym (map-map (eval value) (Row.Stored table) rows))))
+
+  -- Each group is in one bucket, so the buckets have as many between them.
+  pub counted : (rows kept : List ℕ) (buckets : ℕ)
+      → HaveSameGroups like rows kept
+      → buckets ≡ 256
+      → length (in_buckets (known_in value table kept) 0 buckets)
+        ≡ length (distinct same (known (map (eval value) (stored table rows))))
+  counted rows kept buckets same all =
+      Perm-length-eq (wanted_everywhere (is_likeness [ record { now = value } ] table) is_known kept buckets all)
+      ∙ ap (λ firsts. length (known_rows value table firsts)) same
+      ∙ as_many rows
+
+  pub values_join : (rows more : List ℕ) (shares later : List Share)
+      → HasValuesOf value table rows shares
+      → HasValuesOf value table more later
+      → HasValuesOf value table (rows ++ more) (shares ++ later)
+  values_join rows more shares later (kept, same, are) (others, same_later, are_later) =
+      let laws = (is_likeness [ record { now = value } ] table).laws in
+      (kept ++ others, groups_join like laws rows more kept others same same_later,
+        more_shares like [] table kept others shares later are are_later)

@@ -1,0 +1,104 @@
+//! `COUNT(DISTINCT ..)` of all the rows. There are as many values as the rows make groups with the value as their key.
+
+use crate::aggregate::{one_more, plus_count};
+use crate::column::Table;
+use crate::eval::value_of;
+use crate::expr::Expr;
+use crate::groups::Group;
+use crate::keys::have_same_key;
+use crate::row::Row;
+use crate::share::{BUCKETS, Share, put_together, share_out};
+use std::thread::join;
+
+ghost { from native.List use length };
+ghost { from std.List use map };
+
+/// Leaves out each row that has the same key as the row before it. Often most rows do.
+fn without_repeats(keys: &[&Expr], table: &Table, rows: &[usize]) -> Vec<usize>
+    ensures { specs.HaveSameGroups (specs.likeness keys.now table) rows.now result }
+{
+    let mut kept = Vec::with_capacity(rows.len());
+    let mut last = None;
+    for row in rows {
+        let repeats = match last {
+            Some(before) => have_same_key(keys, table, before, *row),
+            None => false,
+        };
+        if !repeats {
+            kept.push(*row);
+        }
+        last = Some(*row);
+    }
+    kept
+}
+
+/// The rows, shared out by the hashes of their values.
+pub fn share_values<'a>(value: &'a Expr, table: &'a Table, rows: &[usize]) -> Vec<Share<'a>>
+    ensures { specs.HasValuesOf value.now table rows.now result }
+{
+    let keys = [value];
+    vec![share_out(&[], &keys, table, &without_repeats(&keys, table, rows))]
+}
+
+/// How many of the groups have a value that isn't null.
+fn count_known(value: &Expr, table: &Table, groups: &[Group]) -> u64
+    ensures { result ≡ length (specs.known_rows value.now table (specs.firsts_of groups.now)) }
+{
+    let mut count = 0;
+    for group in groups {
+        if !value_of(value, Row::Stored(table, group.first)).is_null() {
+            count = one_more(count);
+        }
+    }
+    count
+}
+
+/// How many values there are in the buckets from `from` up to `to`.
+fn count_in<'a>(value: &'a Expr, table: &'a Table, shares: &[Share<'a>], from: usize, to: usize, parts: usize) -> u64
+    requires { from ≤ to }
+    ensures {
+        (rows : List ℕ)
+        → to ≤ 256
+        → specs.AreSharesOf (specs.by_value value.now table) [] table rows shares.now
+        → result ≡ length (specs.in_buckets (specs.known_in value.now table rows) from (to - from))
+    }
+{
+    if parts < 2 || to - from < 2 {
+        let mut count = 0;
+        for bucket in from..to {
+            count = plus_count(count, count_known(value, table, &put_together(&[], &[value], table, shares, bucket).groups.list));
+        }
+        return count;
+    }
+    let middle = from + (to - from) / 2;
+    let (first, second) = join(
+        move || requires { from ≤ middle }
+        ensures {
+            (rows : List ℕ)
+            → middle ≤ 256
+            → specs.AreSharesOf (specs.by_value value.now table) [] table rows shares.now
+            → result ≡ length (specs.in_buckets (specs.known_in value.now table rows) from (middle - from))
+        }
+        { count_in(value, table, shares, from, middle, parts / 2) },
+        move || requires { middle ≤ to }
+        ensures {
+            (rows : List ℕ)
+            → to ≤ 256
+            → specs.AreSharesOf (specs.by_value value.now table) [] table rows shares.now
+            → result ≡ length (specs.in_buckets (specs.known_in value.now table rows) middle (to - middle))
+        }
+        { count_in(value, table, shares, middle, to, parts / 2) },
+    );
+    plus_count(first, second)
+}
+
+/// How many different values there are, without null.
+pub fn count_values<'a>(value: &'a Expr, table: &'a Table, shares: &[Share<'a>], parts: usize) -> u64
+    ensures {
+        (rows : List ℕ)
+        → specs.HasValuesOf value.now table rows shares.now
+        → result ≡ length (specs.distinct specs.same (specs.known (map (specs.eval value.now) (specs.stored table rows))))
+    }
+{
+    count_in(value, table, shares, 0, BUCKETS, parts)
+}

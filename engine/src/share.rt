@@ -6,7 +6,7 @@ use crate::expr::Expr;
 use crate::gather::{Gathered, gather, gather_hashed, merge, none_gathered};
 use crate::groups::Group;
 use crate::hashes::hash_rows;
-use crate::plan::Grouping;
+use crate::plan::Agg;
 use crate::slow::are_slow;
 
 ghost { from native.List use length };
@@ -84,14 +84,14 @@ fn pays(slow: bool, rows: usize, groups: usize) -> bool {
 }
 
 /// Groups the first of the rows, and spreads what is found and the other rows over the buckets.
-pub fn share_out<'a>(grouping: &'a Grouping, keys: &[&'a Expr], table: &'a Table, mut rows: &[usize]) -> Share<'a>
-    ensures { specs.IsShareOf (specs.likeness keys.now table) grouping.now.aggs table rows.now result }
+pub fn share_out<'a>(aggs: &'a [Agg], keys: &[&'a Expr], table: &'a Table, mut rows: &[usize]) -> Share<'a>
+    ensures { specs.IsShareOf (specs.likeness keys.now table) aggs.now table rows.now result }
 {
-    let mut gathered = none_gathered(&grouping.aggs, MOST);
+    let mut gathered = none_gathered(aggs, MOST);
     let (slow, all) = (are_slow(keys), rows.len());
     while !rows.is_empty() && pays(slow, all - rows.len(), gathered.groups.list.len()) {
         let (batch, rest) = rows.split_at(least(BATCH, rows.len()));
-        gather(grouping, keys, table, &mut gathered, batch);
+        gather(aggs, keys, table, &mut gathered, batch);
         rows = rest;
     }
     let (mut places, mut spread_rows) = (no_buckets(0), no_buckets(rows.len() / BUCKETS / 4 * 5));
@@ -125,20 +125,20 @@ fn most_groups(shares: &[Share<'_>], bucket: usize) -> usize {
 
 /// All the groups of a bucket.
 pub fn put_together<'a>(
-    grouping: &'a Grouping, keys: &[&'a Expr], table: &'a Table, shares: &[Share<'a>], bucket: usize,
+    aggs: &'a [Agg], keys: &[&'a Expr], table: &'a Table, shares: &[Share<'a>], bucket: usize,
 ) -> Gathered<'a>
     ensures {
         let like = specs.likeness keys.now table in
         (rows : List ℕ)
         → bucket < 256
-        → specs.AreSharesOf like grouping.now.aggs table rows shares.now
-        → specs.AreGathered like grouping.now.aggs table (specs.rows_in like bucket rows) result
+        → specs.AreSharesOf like aggs.now table rows shares.now
+        → specs.AreGathered like aggs.now table (specs.rows_in like bucket rows) result
     }
 {
-    let mut gathered = none_gathered(&grouping.aggs, most_groups(shares, bucket));
+    let mut gathered = none_gathered(aggs, most_groups(shares, bucket));
     for share in shares {
-        merge(grouping, keys, table, &mut gathered, &share.gathered, in_bucket(&share.places, bucket));
-        gather_hashed(grouping, keys, table, &mut gathered, in_bucket(&share.rows, bucket));
+        merge(aggs, keys, table, &mut gathered, &share.gathered, in_bucket(&share.places, bucket));
+        gather_hashed(aggs, keys, table, &mut gathered, in_bucket(&share.rows, bucket));
     }
     gathered
 }
