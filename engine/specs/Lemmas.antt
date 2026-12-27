@@ -15,6 +15,7 @@ pub mod Gathering
 pub mod Merging
 pub mod Sharing
 pub mod Scanning
+pub mod Narrowing
 pub mod Reaching
 pub mod Columns
 pub mod Inserting

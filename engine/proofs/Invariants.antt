@@ -9,7 +9,8 @@ from Rattle.engine.specs use
     HavePieces, HaveRows, IsBestOf, IsIndexed, IsKeyIfAny, IsLeft, IsSetOf, IsStateOf, TakeGroups, alike_by, at, bare, built,
     by_values, eval, eval_all, find, firsts_of, from_anywhere, going_back, has_run, hash_of, hashed, holds_at,
     in_ranges, is_among, keep, key_at, known, likeness, links_of, matches, meets, most, no_piece, numbers, passes_at,
-    reach, reach_after, result_of, same_key, scanned, skip_character, stored, stored_candidate, values_in, values_of
+    reach, reach_after, result_of, same_key, scanned, skip_character, stored, stored_candidate, text_passes_at, values_in,
+    values_of
 from Rattle.engine.types use
     aggregate-Accumulator as Accumulator, best-Candidate as Candidate, expr-Expr as Expr, group-Group as Group,
     like-Tok as Tok, pieces-Piece as Piece, plan-Agg as Agg, row-Row as Row, value-Value as Value
@@ -295,6 +296,13 @@ abbrev pub select-pick : (g : _) → given.select-pick-given g
 select-pick g = record {
   loop-row = λ now.
       let test = passes_at now.args.op g.T-Whole.whole now.args.items.now now.args.n in
+      keep test now.args.rows ≡ now.kept ++ keep test now.row-iterator;
+}
+
+abbrev pub select-pick_texts : given.select-pick_texts-given
+select-pick_texts = record {
+  loop-row = λ now.
+      let test = text_passes_at now.args.op now.args.bytes.now now.args.ends.now now.args.other.now in
       keep test now.args.rows ≡ now.kept ++ keep test now.row-iterator;
 }
 

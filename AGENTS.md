@@ -7,10 +7,10 @@ Magpie is a column-store SQL database for ClickBench. Write the database in Ratt
 - `magpie.crates` describes the command and its dependencies. `cli/src/` handles options, loading and query output.
 - `magpie/src/` prepares a query, reads its columns and formats results.
 - `sql/src/` turns SQL into a plan. Start at `parse_statement.rt` for parsing, `resolve.rt` for names and `plan.rt` for planning. `bind.rt`, `coerce.rt` and `size.rt` check types and numeric bounds. `regex.rt` reads `REGEXP_REPLACE` patterns.
-- `storage/src/` loads CSV records in chunks and reads and writes column files. `bytes.rt` shares out the reading of large files among threads.
+- `storage/src/` loads CSV records in chunks and reads and writes column files. `bytes.rt` shares out the reading of large files among threads. `cells.rt` reads some rows of a column.
 - `engine/src/` runs a plan over an in-memory table. Start at `run.rt`. Expressions, aggregates and sorting each have their own module.
   - Text: `like.rt` matches `LIKE` patterns and `regex.rt` finds the part that `REGEXP_REPLACE` keeps.
-  - Filtering: `scan.rt` finds the rows and `select.rt` applies one condition at a time.
+  - Filtering: `scan.rt` finds the rows and `select.rt` applies one condition at a time. `narrow.rt` rules out rows by the conditions on numbers, before `magpie/src/prepare.rt` reads the other columns.
   - First rows of an answer: `best.rt` keeps as many as `LIMIT` needs. `choose.rt` finds them without `GROUP BY`, shared out among threads.
   - Grouping: `split.rt` shares out the work. `pieces.rt` spreads rows and groups over buckets by hash, `gather.rt` takes many of them in, `groups.rt` finds each row's group and `group.rt` handles one group. `keys.rt` compares keys and leaves out those that others decide. `slow.rt` works out a `REGEXP_REPLACE` key once per row, to be stored with its group. `sum.rt` totals a whole column.
   - `slots.rt` lists the columns to read. Without `GROUP BY`, `magpie/src/prepare.rt` reads the columns that are only shown after it knows the rows.

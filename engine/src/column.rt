@@ -22,7 +22,7 @@ pub struct Table {
 }
 
 /// The text of one row, or nothing if the ends are damaged.
-fn text_at<'a>(bytes: &'a [u8], ends: &[u64], row: usize) -> Option<&'a [u8]>
+pub fn text_at<'a>(bytes: &'a [u8], ends: &[u64], row: usize) -> Option<&'a [u8]>
     ensures { specs.text_or_null result ≡ specs.text_at bytes.now ends.now row }
 {
     let stop = *ends.get(row)? as usize;

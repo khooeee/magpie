@@ -1,13 +1,54 @@
-//! Reads a few rows of a column, without the rest of its file.
+//! Reads some rows of a column, without the rest of its file.
 
 use crate::bytes::{Stored, open, wrong};
 use std::fs::File;
+use std::lang::rust::native::thread::join;
 use std::os::unix::fs::FileExt;
 
-fn read_item<T: Stored>(file: &File, row: usize) -> std::io::Result<T> {
-    let mut bytes = [0u8; 8];
-    file.read_exact_at(&mut bytes[..T::SIZE], (row * T::SIZE) as u64)?;
-    Ok(T::decode(&bytes[..T::SIZE]))
+/// The rows that one thread reads.
+const SHARE: usize = 32 << 10;
+/// The rows that are read together, if they are near one another.
+const SPAN: usize = 8 << 10;
+/// Texts are read together up to this many bytes, along with the bytes between them if those are few.
+const BLOCK: u64 = 256 << 10;
+const GAP: u64 = 4 << 10;
+
+/// How many of these rows are near the first, and one more than the last of them.
+fn near(rows: &[usize]) -> (usize, usize) {
+    let (first, mut last) = (rows[0], rows[0]);
+    let mut count = 0;
+    for row in rows {
+        if *row < first || *row >= first + SPAN {
+            break;
+        }
+        last = last.max(*row);
+        count += 1;
+    }
+    (count, last + 1)
+}
+
+/// Reads the items in these rows, sharing them out among threads.
+fn fill_at<T: Stored>(file: &File, rows: &[usize], into: &mut [T]) -> std::io::Result<()> {
+    if rows.len() > SHARE {
+        let middle = rows.len() / 2;
+        let (first, second) = into.split_at_mut(middle);
+        let (one, other) = join(|| fill_at(file, &rows[..middle], first), || fill_at(file, &rows[middle..], second));
+        return one.and(other);
+    }
+    let mut block = Vec::new();
+    let mut done = 0;
+    while done < rows.len() {
+        let first = rows[done];
+        let (count, end) = near(&rows[done..]);
+        block.resize((end - first) * T::SIZE, 0u8);
+        file.read_exact_at(&mut block, (first * T::SIZE) as u64)?;
+        for i in done..done + count {
+            let at = (rows[i] - first) * T::SIZE;
+            into[i] = T::decode(&block[at..at + T::SIZE]);
+        }
+        done += count;
+    }
+    Ok(())
 }
 
 /// The items in these rows, or nothing if the file doesn't hold `count` items.
@@ -16,8 +57,42 @@ pub fn read_items_at<T: Stored>(path: &str, count: usize, rows: &[usize]) -> Res
     if Some(size) != count.checked_mul(T::SIZE) {
         return Ok(None);
     }
-    let items: std::io::Result<Vec<T>> = rows.iter().map(|row| read_item(&file, *row)).collect();
-    items.map(Some).map_err(|error| wrong(path, error))
+    let mut items = vec![T::ZERO; rows.len()];
+    fill_at(&file, rows, &mut items).map_err(|error| wrong(path, error))?;
+    Ok(Some(items))
+}
+
+/// Reads texts that start and stop at these places, sharing them out among threads.
+fn fill_texts(file: &File, places: &[(u64, u64)], into: &mut [u8]) -> std::io::Result<()> {
+    if places.len() > SHARE {
+        let (early, late) = places.split_at(places.len() / 2);
+        let size: u64 = early.iter().map(|(start, stop)| stop - start).sum();
+        let (first, second) = into.split_at_mut(size as usize);
+        let (one, other) = join(|| fill_texts(file, early, first), || fill_texts(file, late, second));
+        return one.and(other);
+    }
+    let (mut block, mut done, mut filled) = (Vec::new(), 0, 0);
+    while done < places.len() {
+        let (start, mut end) = places[done];
+        let mut next = done + 1;
+        while next < places.len() {
+            let (from, to) = places[next];
+            if from < end || from - end > GAP || to - start > BLOCK {
+                break;
+            }
+            end = to;
+            next += 1;
+        }
+        block.resize((end - start) as usize, 0u8);
+        file.read_exact_at(&mut block, start)?;
+        for (from, to) in &places[done..next] {
+            let size = (to - from) as usize;
+            into[filled..filled + size].copy_from_slice(&block[(from - start) as usize..(to - start) as usize]);
+            filled += size;
+        }
+        done = next;
+    }
+    Ok(())
 }
 
 /// The texts in these rows joined up, and where each ends. It is nothing if the file of ends is damaged.
@@ -25,22 +100,24 @@ pub fn read_texts_at(
     path: &str, ends_path: &str, count: usize, rows: &[usize],
 ) -> Result<Option<(Vec<u8>, Vec<u64>)>, String> {
     let before: Vec<usize> = rows.iter().map(|row| row.saturating_sub(1)).collect();
-    let (starts, stops) = match (read_items_at(ends_path, count, &before)?, read_items_at(ends_path, count, rows)?) {
+    let (starts, stops) = join(|| read_items_at(ends_path, count, &before), || read_items_at(ends_path, count, rows));
+    let (starts, stops): (Vec<u64>, Vec<u64>) = match (starts?, stops?) {
         (Some(starts), Some(stops)) => (starts, stops),
         _ => return Ok(None),
     };
     let (file, size) = open(path).map_err(|error| wrong(path, error))?;
-    let (mut texts, mut ends) = (Vec::new(), Vec::new());
+    let (mut places, mut ends, mut end) = (Vec::with_capacity(rows.len()), Vec::with_capacity(rows.len()), 0);
     for i in 0..rows.len() {
-        let start: u64 = if rows[i] == 0 { 0 } else { starts[i] };
-        let stop: u64 = stops[i];
+        let start = if rows[i] == 0 { 0 } else { starts[i] };
+        let stop = stops[i];
         if stop < start || (size as u64) < stop {
             return Ok(None);
         }
-        let mut text = vec![0u8; (stop - start) as usize];
-        file.read_exact_at(&mut text, start).map_err(|error| wrong(path, error))?;
-        texts.append(&mut text);
-        ends.push(texts.len() as u64);
+        places.push((start, stop));
+        end += stop - start;
+        ends.push(end);
     }
+    let mut texts = vec![0u8; end as usize];
+    fill_texts(&file, &places, &mut texts).map_err(|error| wrong(path, error))?;
     Ok(Some((texts, ends)))
 }
