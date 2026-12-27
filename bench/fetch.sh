@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Download the first million lines of ClickBench and load them once.
-# Usage: bench/fetch.sh [DATA_DIR]
+# Download the first lines of ClickBench, a million unless you say how many, and load them once.
+# Usage: bench/fetch.sh [DATA_DIR] [LINES]
 set -euo pipefail
 
 data=${1:-data}
+lines=${2:-1000000}
 repo=https://raw.githubusercontent.com/ClickHouse/ClickBench/main/postgresql
 root=$(cd "$(dirname "$0")/.." && pwd)
 magpie=${MAGPIE:-"$root/build/magpie"}
@@ -19,8 +20,8 @@ done
 if [ ! -f "$data/hits.csv" ]; then
   # head closes the pipe early. Check the length before publishing the sample.
   { curl -fs https://datasets.clickhouse.com/hits_compatible/hits.csv.gz || true; } |
-    { gunzip 2>/dev/null || true; } | head -n 1000000 > "$data/hits.csv.part"
-  if [ "$(wc -l < "$data/hits.csv.part")" -ne 1000000 ]; then
+    { gunzip 2>/dev/null || true; } | head -n "$lines" > "$data/hits.csv.part"
+  if [ "$(wc -l < "$data/hits.csv.part")" -ne "$lines" ]; then
     echo "Incomplete ClickBench download. Run bench/fetch.sh again." >&2
     exit 1
   fi

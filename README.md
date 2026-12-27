@@ -67,6 +67,14 @@ python3 bench/time.py
 
 The comparison checks each query with and without paging, adding sort keys to resolve ties. **All 43 queries match ClickHouse** on this sample. The comparison reports any that differ and exits with status 1.
 
+For a larger sample, name a folder and the number of lines. Ten million lines need about 17 GB of disk and contain 9,999,505 records. All 43 queries match on these too.
+
+```sh
+bench/fetch.sh data/10m 10000000
+python3 bench/check.py data/10m
+python3 bench/time.py data/10m
+```
+
 ### Optimized build
 
 For timing, point `RATTLE_SRC` at an unpacked [rattle-macos source tree](https://github.com/punnerud/rattle-macos/tree/f6ec9c20317d82505750f3f04adf27eb33adcc8c). Its experimental LLVM backend compiles the exact intermediate program checked by the prover. Homebrew supplies the compiler and prover but omits this backend.
@@ -79,4 +87,11 @@ python3 bench/check.py
 python3 bench/time.py
 ```
 
-On an Apple M5 that was busy with other work, the 43 queries took **0.8 seconds** in optimized Rattle and **0.5 seconds** in ClickHouse. These are local sample measurements. Each total adds the faster of the second and third runs of each query. Magpie times planning, column reads and execution before formatting. Both use all the cores.
+Total time for the 43 queries on an Apple M5:
+
+| Rows | Magpie, optimized | ClickHouse |
+| --- | --- | --- |
+| 1 million | **0.44 s** | **0.24 s** |
+| 10 million | **4.9 s** | **1.4 s** |
+
+These are local sample measurements. Each total adds the faster of the second and third runs of each query. The ten-million totals use each query's best time from five such passes, because other programs were using the machine during some of them. Magpie times planning, column reads and execution before formatting. Both use all the cores.
