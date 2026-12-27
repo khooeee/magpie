@@ -2,6 +2,9 @@
 
 use crate::like::{skip_character, starts_character};
 
+ghost { from std.List use List };
+ghost { from std.Option use none };
+
 /// Some of the characters. The ranges hold the first bytes of the characters, so ASCII ones are the whole character.
 #[derive(Clone, Drop)]
 pub struct Set {
@@ -38,10 +41,34 @@ fn takes(set: &Set, byte: u8) -> bool
     set.negated
 }
 
+/// The length of the text before this byte.
+fn before(wanted: u8, mut text: &[u8]) -> usize
+    ensures { result ≡ specs.before wanted text.now }
+{
+    let mut taken = 0;
+    while let Some((byte, rest)) = text.split_first() {
+        if *byte == wanted {
+            return taken;
+        }
+        taken += 1;
+        text = rest;
+    }
+    taken
+}
+
 /// The length of the characters at the start of the text that are all in the set.
 fn reach(set: &Set, text: &[u8]) -> usize
     ensures { result ≡ specs.reach set.now text.now }
 {
+    // `.` takes everything, and `[^/]` whatever comes before a byte.
+    match set.ranges.split_first() {
+        None => return if set.negated { text.len() } else { 0 },
+        Some((range, others)) => {
+            if set.negated && others.is_empty() && range.0 == range.1 && range.0 < 128 {
+                return before(range.0, text);
+            }
+        }
+    }
     let (first, mut rest) = match text.split_first() {
         None => return 0,
         Some((first, rest)) => (*first, rest),
@@ -77,31 +104,67 @@ fn find_most<'a>(set: &Set, pattern: &[Piece], from: &'a [u8], part: &'a [u8], t
     find(pattern, from, part, text)
 }
 
+/// Does the pattern fit none of the texts that start with a character of the set?
+fn stops(set: &Set, mut pattern: &[Piece]) -> bool
+    ensures { result ≡ true → specs.Stops set.now pattern.now }
+{
+    while let Some((piece, rest)) = pattern.split_first() {
+        match piece {
+            Piece::Byte(wanted) => return !takes(set, *wanted),
+            Piece::Start => {}
+            Piece::End => {}
+            _ => return false,
+        }
+        pattern = rest;
+    }
+    true
+}
+
+/// Is it clear from the first byte that the pattern doesn't fit?
+fn is_off(pattern: &[Piece], text: &[u8]) -> bool
+    ensures { result ≡ true → (from part : List ℕ) → specs.find pattern.now from part text.now ≡ none }
+{
+    match (pattern.first(), text.first()) {
+        (Some(Piece::Byte(wanted)), Some(byte)) => *wanted != *byte,
+        _ => false,
+    }
+}
+
 /// `from` is what was left of the text where the part to keep starts, and `part` is that part once it has ended.
-fn find<'a>(pattern: &[Piece], from: &'a [u8], part: &'a [u8], text: &'a [u8]) -> Option<&'a [u8]>
+fn find<'a>(mut pattern: &[Piece], mut from: &'a [u8], mut part: &'a [u8], mut text: &'a [u8]) -> Option<&'a [u8]>
     ensures { specs.found result ≡ specs.find pattern.now from.now part.now text.now }
 {
-    let (piece, pattern) = match pattern.split_first() {
-        None => return if text.is_empty() { Some(part) } else { None },
-        Some((piece, rest)) => (piece, rest),
-    };
-    match piece {
-        Piece::Byte(wanted) => match text.split_first() {
-            Some((byte, text)) if *byte == *wanted => find(pattern, from, part, text),
-            _ => None,
-        },
-        Piece::One(set) => match text.split_first() {
-            Some((byte, text)) if takes(set, *byte) => find(pattern, from, part, skip_character(text)),
-            _ => None,
-        },
-        Piece::Many(set) => find_most(set, pattern, from, part, text),
-        Piece::Maybe(count) => match find(pattern, from, part, text) {
-            Some(part) => Some(part),
-            None => find(if *count <= pattern.len() { &pattern[*count..] } else { &[] }, from, part, text),
-        },
-        Piece::Start => find(pattern, text, part, text),
-        Piece::End => find(pattern, from, &from[..from.len().saturating_sub(text.len())], text),
+    while let Some((piece, rest)) = pattern.split_first() {
+        pattern = rest;
+        match piece {
+            Piece::Byte(wanted) => match text.split_first() {
+                Some((byte, later)) if *byte == *wanted => text = later,
+                _ => return None,
+            },
+            Piece::One(set) => match text.split_first() {
+                Some((byte, later)) if takes(set, *byte) => text = skip_character(later),
+                _ => return None,
+            },
+            Piece::Many(set) => {
+                if !stops(set, pattern) {
+                    return find_most(set, pattern, from, part, text);
+                }
+                text = &text[reach(set, text)..];
+            }
+            Piece::Maybe(count) => {
+                if !is_off(pattern, text) {
+                    match find(pattern, from, part, text) {
+                        Some(part) => return Some(part),
+                        None => {}
+                    }
+                }
+                pattern = if *count <= pattern.len() { &pattern[*count..] } else { &[] };
+            }
+            Piece::Start => from = text,
+            Piece::End => part = &from[..from.len().saturating_sub(text.len())],
+        }
     }
+    if text.is_empty() { Some(part) } else { None }
 }
 
 /// The part to keep, or the whole text if the pattern doesn't fit it.

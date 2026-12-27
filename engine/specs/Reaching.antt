@@ -2,12 +2,14 @@
 
 from Prim.Native.Nat use ℕ, suc, zero
 from Rattle.engine.specs.Like use starts_character
-from Rattle.engine.specs.Regex use or_else, takes
-from Rattle.engine.types use regex-Set as Set
+from Rattle.engine.specs.Regex use find, or_else, takes
+from Rattle.engine.types use regex-Piece as Piece, regex-Set as Set
+from native.Bool use eqb
 from native.List use drop
 from std.Bool use Bool, cond, true, not, ◌&&◌
 from std.List use List, [], ◌∷◌
-from std.Option use Option
+from std.Option use Option, none
+from std.Path use ◌≡◌
 
 -- The length of the characters that the set can take, after one that it took.
 abbrev pub reach_after : Set → List ℕ → ℕ
@@ -17,6 +19,16 @@ reach_after set (byte ∷ text) = cond (starts_character byte && not (takes set 
 abbrev pub reach : Set → List ℕ → ℕ
 reach _ [] = 0
 reach set (byte ∷ text) = cond (takes set byte) (suc (reach_after set text)) 0
+
+-- The length of the text before this byte.
+abbrev pub before : ℕ → List ℕ → ℕ
+before _ [] = 0
+before wanted (byte ∷ text) = cond (eqb byte wanted) 0 (suc (before wanted text))
+
+-- The pattern fits none of the texts that start with a character of the set.
+abbrev pub Stops : Set → List Piece → Type 0
+Stops set pattern =
+    (byte : ℕ) → takes set byte ≡ true → (from part text : List ℕ) → find pattern from part (byte ∷ text) ≡ none
 
 -- Whether a character ends just before this text.
 abbrev pub is_between : List ℕ → Bool

@@ -7,7 +7,7 @@ use Rattle.engine.crate.given {𝓁} as given
 from Rattle.engine.specs use
     Absorbs, AgreeOn, AreBestIn, AreGathered, AreLinked, AreOf, AreSharesOf, AreStatesOf, AreTallies, Feeds, FeedsRows,
     HasTotal, IsBestOf, IsCount, IsIndexed, IsKeyIfAny, IsLeft, IsOther, IsSetOf, IsStateOf, IsSum, IsTallyOf,
-    PlacesGroups, PlacesRows, Spreads, TakeGroups, TellGroups, alike_by, at, bare, built, by_values, eval, eval_all, find,
+    PlacesGroups, PlacesRows, Spreads, Stops, TakeGroups, TellGroups, alike_by, at, bare, before, built, by_values, eval, eval_all, find,
     firsts_of, from_anywhere, going_back, has_run, hash_of_key, hashed, holds_at, in_bucket, in_ranges, is_among, keep,
     key_at, known, likeness, links_of, matches, meets, mix_all, mixed, most, no_hash, numbered, numbers, passes_at, reach,
     reach_after, result_in, result_of, rows_in, same_key, scanned, skip_character, stored, stored_candidate, text_passes_at,
@@ -40,6 +40,13 @@ regex-takes = record {
       in_ranges now.args.set.now.ranges now.args.byte ≡ in_ranges now.range-iterator now.args.byte;
 }
 
+abbrev pub regex-before : given.regex-before-given
+regex-before = record {
+  loop-text = λ now.
+      (now.taken + length now.text.now ≡ length now.args.text.now)
+      × (before now.args.wanted now.args.text.now ≡ now.taken + before now.args.wanted now.text.now);
+}
+
 abbrev pub regex-reach : given.regex-reach-given
 regex-reach = record {
   loop-rest = λ now.
@@ -53,6 +60,18 @@ regex-find_most = record {
       let rest = find now.args.pattern.now now.args.from.now now.args.part.now in
       let text = now.args.text.now in
       (now.end ≤ length text) × (most now.args.set.now rest text ≡ going_back rest (rest text) text now.end);
+}
+
+abbrev pub regex-stops : given.regex-stops-given
+regex-stops = record {
+  loop-pattern = λ now. Stops now.args.set.now now.pattern.now → Stops now.args.set.now now.args.pattern.now;
+}
+
+abbrev pub regex-find : given.regex-find-given
+regex-find = record {
+  loop-pattern = λ now.
+      find now.args.pattern.now now.args.from.now now.args.part.now now.args.text.now
+      ≡ find now.pattern.now now.from.now now.part.now now.text.now;
 }
 
 abbrev pub eval-is_among : given.eval-is_among-given

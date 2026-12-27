@@ -71,6 +71,15 @@ class Queries(Database):
             ("a-1_ ]", r"'^([\w-]*)\s[\]x]$'", 1, "a-1_"),
             ("v12.5", r"'^[a-z](\d+)\.\d$'", 1, "12"),
             ("a$b", r"'^a\$(b)$'", 1, "b"),
+            ("aaa", "'^(a*)a$'", 1, "aa"),
+            ("aaab", "'^(a*)b$'", 1, "aaa"),
+            ("aaac", "'^(a*)b$'", 1, "aaac"),
+            ("xé", "'^([^/]*)é$'", 1, "x"),
+            ("abé", r"'^(\w*)é$'", 1, "ab"),
+            ("é/é/é", "'^([^/]*)/(.*)$'", 2, "é/é"),
+            ("a/b?c", "'^([^/?]*)/([^?]*).*$'", 2, "b"),
+            ("ab", "'^(a*)(?:b)?$'", 1, "a"),
+            ("/", "'^([^/]*)/([^/]*)$'", 2, ""),
         ]:
             with self.subTest(text=text, pattern=pattern):
                 self.query(f"SELECT regexp_replace('{text}', {pattern}, '\\{group}') FROM visits LIMIT 1",
