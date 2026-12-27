@@ -108,7 +108,7 @@ no_keys_there : (keys : List Expr) → eqb (length keys) 0 ≡ true → keys ≡
 no_keys_there [] _ = refl
 no_keys_there (_ ∷ _) e = absurd (grind e)
 
-with_some : (keys : List Expr) (grouping : Grouping) (rows : List Row)
+pub with_some : (keys : List Expr) (grouping : Grouping) (rows : List Row)
     → eqb (length keys) 0 ≡ false
     → groups_with keys grouping rows ≡ groups_by_key grouping rows
 with_some [] _ _ e = absurd (grind e)

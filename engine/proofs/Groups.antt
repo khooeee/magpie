@@ -35,7 +35,7 @@ groups-no_groups-returns-clause-linked facts = grind (none_linked facts.loop-slo
 -- ---- Finding a group
 
 pub groups-find-loop-left-init {𝓁} : groups-find-loop-left-init-goal {𝓁}
-groups-find-loop-left-init facts indexed is_hash is_key =
+groups-find-loop-left-init _ facts indexed is_hash is_key =
     let groups = facts.args.groups.now in
     let hash = facts.args.hash in
     let is_like = is_likeness facts.args.keys.now facts.args.table in
@@ -45,7 +45,7 @@ groups-find-loop-left-init facts indexed is_hash is_key =
     ]
 
 pub groups-find-returns-then-has_key {𝓁} : groups-find-returns-then-has_key-goal {𝓁}
-groups-find-returns-then-has_key facts indexed is_hash is_key =
+groups-find-returns-then-has_key _ facts indexed is_hash is_key =
     let is_like = is_likeness facts.args.keys.now facts.args.table in
     let groups = facts.args.groups.now in
     let group = facts.in-Some-get.field-0.now in
@@ -55,7 +55,7 @@ groups-find-returns-then-has_key facts indexed is_hash is_key =
         (grind (facts.has_key.ensures.value indexed.3 is_key (at_map (λ (it : Group). it.first) groups.list facts.place.result group at))))
 
 pub groups-find-loop-left-preserved {𝓁} : groups-find-loop-left-preserved-goal {𝓁}
-groups-find-loop-left-preserved facts indexed is_hash is_key =
+groups-find-loop-left-preserved _ facts indexed is_hash is_key =
     let groups = facts.args.groups.now in
     let is_like = is_likeness facts.args.keys.now facts.args.table in
     let place = facts.place.result in
@@ -75,7 +75,7 @@ groups-find-loop-left-preserved facts indexed is_hash is_key =
       ])
 
 pub groups-find-returns {𝓁} : groups-find-returns-goal {𝓁}
-groups-find-returns facts indexed is_hash is_key =
+groups-find-returns _ facts indexed is_hash is_key =
     let is_like = is_likeness facts.args.keys.now facts.args.table in
     let nothing : facts.loop-left.left ≡ 0 = grind in
     grind

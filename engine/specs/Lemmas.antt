@@ -31,3 +31,7 @@ pub mod Rising
 pub mod Splitting
 pub mod Counting
 pub mod Finishing
+pub mod Agreeing
+pub mod Unordered
+pub mod First
+pub mod Starting

@@ -1,0 +1,153 @@
+-- Any rows that include all those of the first groups are enough to answer a query that asks only for these.
+
+from Prim.Native.Nat use suc, zero, ℕ
+from Rattle.core.specs.Sequences.Sorting use Each
+from Rattle.engine.specs.Aggregates use distinct, keep
+from Rattle.engine.specs.Answer use
+    IsOrdered, built, group_row, grouped, groups_by_key, has_key, limited, meets, projected, same_key, to_order
+from Rattle.engine.specs.Best use first_of
+from Rattle.engine.specs.Expressions use eval_all
+from Rattle.engine.specs.First use AreEnough, AreFirstRows, have_same
+from Rattle.engine.specs.Lemmas.Agreeing use same_laws
+from Rattle.engine.specs.Lemmas.Answering use is_limited, same_page
+from Rattle.engine.specs.Lemmas.Distinct use distinct_keep, distinct_map
+from Rattle.engine.specs.Lemmas.Finishing use with_some
+from Rattle.engine.specs.Lemmas.Lists use keep_all, keep_keep, keep_map, keep_same
+from Rattle.engine.specs.Lemmas.Narrowing use keep_swap
+from Rattle.engine.specs.Lemmas.Scanning use all_scanned
+from Rattle.engine.specs.Lemmas.Settling use first_of_map
+from Rattle.engine.specs.Lemmas.Unordered use as_they_are, stay_in_order
+from Rattle.engine.specs.Scanning use numbers, scanned, stored
+from Rattle.engine.types use column-Table as Table, plan-Grouping as Grouping, plan-Query as Query, row-Row as Row, value-Value as Value
+from RattleOwnership.References use RefValue
+from native.Bool use eqb
+from native.List use drop, length, map-take, take
+from native.Nat use sub-zero
+from std.Bool use Bool, false, true, ◌&&◌
+from std.List use List, [], map, map-map, ◌∷◌
+from std.Option use none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- If the first items pass a test, leaving out those that don't changes nothing there.
+first_kept : {A : Type 0} (test : A → Bool) (count : ℕ) (list : List A)
+    → Each (λ x. test x ≡ true) (take count list)
+    → take count (keep test list) ≡ take count list
+first_kept _ zero _ _ = refl
+first_kept _ (suc _) [] _ = refl
+first_kept test (suc count) (x ∷ rest) it = grind (it.0, first_kept test count rest it.1)
+
+same_for_each : {A B : Type 0} (P : A → Type 0) (one other : A → B) → ((x : A) → P x → one x ≡ other x) → (list : List A)
+    → Each P list
+    → map one list ≡ map other list
+same_for_each _ _ _ _ [] _ = refl
+same_for_each P one other each (x ∷ rest) it = grind (each x it.0, same_for_each P one other each rest it.1)
+
+mod _ (grouping : Grouping) (table : RefValue Table) where
+  abbrev key : ℕ → List Value
+  key row = eval_all grouping.keys (Row.Stored table row)
+
+  abbrev alike : ℕ → ℕ → Bool
+  alike = have_same grouping.keys table
+
+  -- The group of a row.
+  abbrev group_of : (rows : List ℕ) → ℕ → List Value
+  group_of rows row = group_row grouping (key row) (keep (has_key grouping (key row)) (stored table rows))
+
+  by_rows : (rows : List ℕ) → groups_by_key grouping (stored table rows) ≡ map (group_of rows) (distinct alike rows)
+  by_rows rows =
+      let row_with = λ (key : List Value). group_row grouping key (keep (has_key grouping key) (stored table rows)) in
+      ap (λ keys. map row_with (distinct same_key keys)) (map-map (eval_all grouping.keys) (Row.Stored table) rows)
+      ∙ ap (map row_with) (distinct_map same_key key rows)
+      ∙ map-map row_with key (distinct alike rows)
+
+  mod _ (test : ℕ → Bool) (same : (one other : ℕ) → alike one other ≡ true → test one ≡ test other) where
+    -- A group whose first row passes the test loses none of its rows.
+    group_stays : (rows : List ℕ) (row : ℕ) → test row ≡ true → group_of (keep test rows) row ≡ group_of rows row
+    group_stays rows row passes =
+        ap (group_row grouping (key row))
+          (keep_map (has_key grouping (key row)) (Row.Stored table) (keep test rows)
+            ∙ ap (stored table)
+              (keep_keep (alike row) test rows
+                ∙ keep_same (λ other. test other && alike row other) (alike row) (λ other. grind (same row other, passes)) rows)
+            ∙ sym (keep_map (has_key grouping (key row)) (Row.Stored table) rows))
+
+    first_groups : (count : ℕ) (rows : List ℕ)
+        → Each (λ row. test row ≡ true) (take count (distinct alike rows))
+        → take count (groups_by_key grouping (stored table (keep test rows)))
+          ≡ take count (groups_by_key grouping (stored table rows))
+    first_groups count rows pass =
+        let firsts = take count (distinct alike rows) in
+        ap (take count) (by_rows (keep test rows))
+        ∙ sym (map-take (group_of (keep test rows)) count (distinct alike (keep test rows)))
+        ∙ ap (map (group_of (keep test rows)))
+          (ap (take count) (distinct_keep (same_laws grouping.keys table) test same rows) ∙ first_kept test count (distinct alike rows) pass)
+        ∙ same_for_each (λ row. test row ≡ true) (group_of (keep test rows)) (group_of rows) (group_stays rows) firsts pass
+        ∙ map-take (group_of rows) count (distinct alike rows)
+        ∙ ap (take count) (sym (by_rows rows))
+
+mod _ (query : Query) (table : RefValue Table) where
+  abbrev before_order : List Row → List Row
+  before_order rows = keep (meets query.having) (grouped query.grouping (keep (meets query.filter) rows))
+
+  only_grouped : (grouping : Grouping) (rows : List Row)
+      → query.grouping ≡ some grouping
+      → eqb (length grouping.keys) 0 ≡ false
+      → query.having ≡ none
+      → before_order rows ≡ map built (groups_by_key grouping (keep (meets query.filter) rows))
+  only_grouped grouping rows is_grouping some_keys no_having =
+      let kept = keep (meets query.filter) rows in
+      ap (λ having. keep (meets having) (grouped query.grouping kept)) no_having
+      ∙ keep_all (grouped query.grouping kept)
+      ∙ ap (λ grouping. grouped grouping kept) is_grouping
+      ∙ ap (map built) (with_some grouping.keys grouping kept some_keys)
+
+  pub enough : (firsts : List ℕ) (test : ℕ → Bool)
+      → (are_first : AreFirstRows query table firsts)
+      → ((one other : ℕ) → have_same are_first.0.keys table one other ≡ true → test one ≡ test other)
+      → Each (λ row. test row ≡ true) firsts
+      → AreEnough query table (keep test (numbers 0 table.now.rows))
+  enough firsts test (grouping, count, is_grouping, some_keys, no_order, no_having, is_enough, are_first) same pass answer
+      (ordered, is_ordered, is_answer) =
+      (all, subst (λ order. IsOrdered order all all) (sym no_order) (stay_in_order all),
+        is_answer ∙ ap (projected query) in_place ∙ ap (map (eval_all query.project)) pages)
+    where
+      rows : List ℕ
+      rows = keep test (numbers 0 table.now.rows)
+
+      all : List Row
+      all = to_order query table
+
+      some_of_all : List Row
+      some_of_all = before_order (stored table rows)
+
+      in_place : ordered ≡ some_of_all
+      in_place = as_they_are some_of_all ordered (subst (λ order. IsOrdered order some_of_all ordered) no_order is_ordered)
+
+      whole : List ℕ
+      whole = scanned query.filter table 0 table.now.rows
+
+      kept_rows : keep (meets query.filter) (stored table rows) ≡ stored table (keep test whole)
+      kept_rows =
+          keep_map (meets query.filter) (Row.Stored table) rows
+          ∙ ap (stored table)
+            (keep_swap (λ row. meets query.filter (Row.Stored table row)) test (numbers 0 table.now.rows)
+              ∙ ap (λ count. keep test (keep (λ row. meets query.filter (Row.Stored table row)) (numbers 0 count)))
+                (sym (sub-zero table.now.rows)))
+
+      firsts_same : first_of (some count) some_of_all ≡ first_of (some count) all
+      firsts_same =
+          ap (take count)
+            (only_grouped grouping (stored table rows) is_grouping some_keys no_having
+              ∙ ap (λ rows. map built (groups_by_key grouping rows)) kept_rows)
+          ∙ first_of_map (some count) built (groups_by_key grouping (stored table (keep test whole)))
+          ∙ ap (map built)
+            (first_groups grouping table test same count whole (subst (Each λ row. test row ≡ true) are_first pass))
+          ∙ sym (first_of_map (some count) built (groups_by_key grouping (stored table whole)))
+          ∙ ap (λ rows. take count (map built (groups_by_key grouping rows))) (all_scanned query.filter table table.now.rows)
+          ∙ ap (take count) (sym (only_grouped grouping _ is_grouping some_keys no_having))
+
+      pages : limited query.limit (drop query.offset some_of_all) ≡ limited query.limit (drop query.offset all)
+      pages =
+          is_limited query.limit (drop query.offset some_of_all)
+          ∙ same_page query.limit query.offset (some count) is_enough some_of_all all firsts_same
+          ∙ sym (is_limited query.limit (drop query.offset all))

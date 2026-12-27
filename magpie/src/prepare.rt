@@ -1,6 +1,8 @@
 //! Gets a query ready to run.
 
-use engine::{Query, Table, Value, choose, possible_rows, quick_slots, run, show, shown_slots, slots_of};
+use engine::{
+    Query, Table, Value, are_few, choose, first_rows, possible_rows, quick_slots, rows_like, run, show, shown_slots, slots_of, telling_slots,
+};
 use sql::{ColType, Plan, parse_select, plan};
 use storage::{StoredTable, open_table};
 
@@ -30,8 +32,10 @@ fn prepare_rows(stored: &StoredTable, plan: Plan) -> Result<Prepared, String> {
     Ok(Prepared { plan, table, chosen: Some((0..rows.len()).collect()) })
 }
 
-/// It is faster to read whole columns unless fewer than one row in so many is needed.
-const SOME: usize = 8;
+/// Which columns hold numbers. These are quick to read and to test.
+fn are_quick(stored: &StoredTable) -> Vec<bool> {
+    stored.schema.columns.iter().map(|column| column.kind != ColType::Text).collect()
+}
 
 /// The rows that `WHERE` may be true on, if columns of numbers alone rule out most of the others.
 fn rows_needed(stored: &StoredTable, query: &Query) -> Result<Option<Vec<usize>>, String> {
@@ -39,14 +43,34 @@ fn rows_needed(stored: &StoredTable, query: &Query) -> Result<Option<Vec<usize>>
         Some(filter) => filter,
         None => return Ok(None),
     };
-    let quick: Vec<bool> = stored.schema.columns.iter().map(|column| column.kind != ColType::Text).collect();
+    let quick = are_quick(stored);
     let slots = quick_slots(filter, &quick);
     if slots.is_empty() {
         return Ok(None);
     }
     let table = stored.read_table(&slots)?;
     let rows = possible_rows(filter, &quick, &table, 0, table.rows, shares());
-    Ok(if rows.len() < stored.rows / SOME { Some(rows) } else { None })
+    Ok(if are_few(rows.len(), stored.rows) { Some(rows) } else { None })
+}
+
+/// The first groups are looked for in so many rows.
+const START: usize = 4096;
+
+/// The rows of the groups that appear first, if the query asks only for those and columns of numbers tell them from most
+/// others.
+fn rows_of_first(stored: &StoredTable, query: &Query, slots: &[usize]) -> Result<Option<Vec<usize>>, String> {
+    let telling = telling_slots(query, &are_quick(stored));
+    if telling.is_empty() {
+        return Ok(None);
+    }
+    let start: Vec<usize> = (0..stored.rows.min(START)).collect();
+    let firsts = match first_rows(query, &stored.read_rows(slots, &start)?) {
+        Some(firsts) => firsts,
+        None => return Ok(None),
+    };
+    let read: Vec<bool> = (0..stored.schema.columns.len()).map(|slot| telling.contains(&slot)).collect();
+    let rows = rows_like(query, &firsts, &stored.read_table(&telling)?, &read, shares());
+    Ok(rows.filter(|rows| are_few(rows.len(), stored.rows)))
 }
 
 pub fn prepare(db: &str, sql: &str) -> Result<Prepared, String> {
@@ -57,7 +81,11 @@ pub fn prepare(db: &str, sql: &str) -> Result<Prepared, String> {
         return prepare_rows(&stored, plan);
     }
     let slots = slots_of(&plan.query);
-    let table = match rows_needed(&stored, &plan.query)? {
+    let rows = match rows_needed(&stored, &plan.query)? {
+        Some(rows) => Some(rows),
+        None => rows_of_first(&stored, &plan.query, &slots)?,
+    };
+    let table = match rows {
         Some(rows) => stored.read_rows(&slots, &rows)?,
         None => stored.read_table(&slots)?,
     };

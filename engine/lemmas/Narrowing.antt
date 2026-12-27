@@ -12,7 +12,7 @@ from std.List use List, ◌++◌
 from std.Option use none, some
 from std.Path use ap, sym, ◌∙◌, ◌≡◌
 
-keep_swap : (one other : ℕ → Bool) (rows : List ℕ) → keep one (keep other rows) ≡ keep other (keep one rows)
+pub keep_swap : (one other : ℕ → Bool) (rows : List ℕ) → keep one (keep other rows) ≡ keep other (keep one rows)
 keep_swap one other rows =
     keep_keep one other rows
     ∙ keep_same (λ row. other row && one row) (λ row. one row && other row) (λ row. grind) rows

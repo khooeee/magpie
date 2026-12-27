@@ -75,9 +75,10 @@ fn has_key<'a>(
     have_same_key(keys, table, first, row)
 }
 
-/// Where the group with this row's key is.
+/// Where the group with this row's key is. `ADDS` says whether the caller adds a group if there is none. That gives each
+/// caller a function of its own, which is faster, as only a function that is called once is built into its caller.
 #[inline]
-fn find<'a>(
+pub fn find<'a, const ADDS: bool>(
     keys: &[&Expr], table: &Table, groups: &Groups<'a>, hash: u64, row: usize, key: &[Value<'_>],
 ) -> Option<usize>
     ensures {
@@ -186,7 +187,7 @@ pub fn place_row<'a>(
           × (specs.place_of like.alike row (specs.firsts_of groups.new.list) ≡ some result)
     }
 {
-    match find(keys, table, groups, hash, row, key) {
+    match find::<true>(keys, table, groups, hash, row, key) {
         Some(place) => return place,
         None => {}
     }

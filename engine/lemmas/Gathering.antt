@@ -3,7 +3,7 @@
 from Prim.Native.Nat use ℕ, ◌-◌
 from Rattle.engine.specs.Aggregates use distinct, keep
 from Rattle.engine.specs.Expressions use eval
-from Rattle.engine.specs.Grouping use AreApart, AreLinked, ArePlaced, PlacesRows, firsts_of, rows_like
+from Rattle.engine.specs.Grouping use AreApart, AreFound, AreLinked, ArePlaced, PlacesRows, firsts_of, rows_like
 from Rattle.engine.specs.Keys use Likeness
 from Rattle.engine.specs.Lemmas.Distinct use apart, distinct_two
 from Rattle.engine.specs.Lemmas.Keys use IsLikeness
@@ -53,13 +53,18 @@ same_tallies (agg ∷ aggs) one other each (tally ∷ rest) it =
         (λ place. ap (map argument) (each place)) tally it.0,
       same_tallies aggs one other each rest it.1)
 
+pub none_found : (like : Likeness) (heads : List ℕ)
+    → AreLinked heads []
+    → AreFound like [] (record { list = []; heads = heads; keys = [] })
+none_found _ _ linked = (refl, (tt, refl, linked, (omega, λ _ _ _ _ there. absurd (grind there))))
+
 pub none_gathered : (like : Likeness) (aggs : List Agg) (table : RefValue Table) (heads : List ℕ) (tallies : List Tally)
     → AreLinked heads []
     → AreTallies aggs (λ _. []) tallies
     → AreGathered like aggs table []
         (record { groups = record { list = []; heads = heads; keys = [] }; tallies = tallies })
 none_gathered like aggs table heads tallies linked it =
-    ((refl, (tt, refl, linked, (omega, λ _ _ _ _ there. absurd (grind there)))),
+    (none_found like heads linked,
       same_tallies aggs (λ _. []) (rows_at like table [] []) (λ place. grind) tallies it)
 
 -- ---- More rows

@@ -1,0 +1,52 @@
+-- Without `ORDER BY`, rows stay in the order that they have.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, has_some, same_elements
+from Rattle.core.specs.Sequences.Slice use HasAt
+from Rattle.engine.specs.Answer use IsOrdered
+from Rattle.engine.types use row-Row as Row
+from native.List use Perm-length-eq, get_elem?, get_elem?-eq-none, length
+from std.List use List, []
+use std.List.Perm as perms
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use refl, sym, ◌≡◌
+
+mod _ {A : Type 0} (old new : List A) (source : ℕ → ℕ) (lengths : length new ≡ length old)
+    (from : (i : ℕ) (x : A) → HasAt new i x → HasAt old (source i) x)
+    (rises : (i j : ℕ) → i < j → j < length new → source i < source j) where
+  -- Where an item comes from is at least as far on as where it goes.
+  not_before : (i : ℕ) → i < length new → i ≤ source i
+  not_before zero _ = omega
+  not_before (suc i) within = omega (not_before i (omega within), rises i (suc i) omega within)
+
+  -- It isn't further on either, as there has to be room for the items after it.
+  not_after : (left i : ℕ) → i + suc left ≡ length new → source i + left < length old
+  not_after zero i is_last =
+      let (x, at) = has_some new i (omega is_last) in
+      omega (at_bound old (source i) {x = x} (from i x at))
+  not_after (suc left) i is_there =
+      omega (not_after left (suc i) (omega is_there), rises i (suc i) omega (omega is_there))
+
+  unmoved : new ≡ old
+  unmoved = same_elements new old λ i.
+      let either : (i < length new) ⊎ (length new ≤ i) = grind in
+      elim either [
+        | inl within ↦
+            let (x, at) = has_some new i within in
+            let stays : source i ≡ i =
+              omega (not_before i within, not_after (length new - suc i) i (omega within), lengths, within) in
+            grind (at, from i x at, stays)
+        | inr beyond ↦ grind (get_elem?-eq-none new beyond, get_elem?-eq-none old {n = i} (omega (beyond, lengths)))
+      ]
+
+pub as_they_are : (rows ordered : List Row) → IsOrdered [] rows ordered → ordered ≡ rows
+as_they_are rows ordered (moved, (_, (source, from, rises))) =
+    unmoved rows ordered source (sym (Perm-length-eq moved)) from
+      λ i j earlier within.
+        let (x, at) = has_some ordered i (omega (earlier, within)) in
+        let (y, also) = has_some ordered j within in
+        rises i j x y earlier at also refl
+
+pub stay_in_order : (rows : List Row) → IsOrdered [] rows rows
+stay_in_order rows =
+    (perms.refl rows, ((λ i j x y _ _ _ e. absurd (grind e)), ((λ i. i), (λ i x at. at), λ i j x y earlier _ _ _. earlier)))

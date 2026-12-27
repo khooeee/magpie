@@ -9,8 +9,17 @@ use std::thread::join;
 
 ghost { from std.Option use some };
 
+/// It is faster to read whole columns unless fewer than one row in so many is needed.
+const SOME: usize = 8;
+
+pub fn are_few(rows: usize, all: usize) -> bool {
+    rows < all / SOME
+}
+
 /// Does the expression read only quick columns?
-fn is_quick(expr: &Expr, quick: &[bool]) -> bool {
+pub fn is_quick(expr: &Expr, quick: &[bool]) -> bool
+    ensures { result ≡ true → specs.Reads quick.now expr.now }
+{
     match expr {
         Expr::Slot(slot) => match quick.get(*slot) {
             Some(is) => *is,

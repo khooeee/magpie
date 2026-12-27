@@ -43,7 +43,7 @@ mod _ {A : Type 0} where
         (λ e. subst (Each λ x. test x ≡ true) {x = x ∷ keep test rest} (grind e) (e, all_pass test rest))
         λ e. subst (Each λ x. test x ≡ true) {x = keep test rest} (grind e) (all_pass test rest)
 
-  each_added : (P : A → Type 0) (list : List A) (x : A) → Each P list → P x → Each P (list ++ [ x ])
+  pub each_added : (P : A → Type 0) (list : List A) (x : A) → Each P list → P x → Each P (list ++ [ x ])
   each_added _ [] _ _ is = (is, tt)
   each_added P (_ ∷ rest) x it is = (it.0, each_added P rest x it.1 is)
 
@@ -63,7 +63,7 @@ each_below : (list : List ℕ) (one other : ℕ) → one < other → Each (λ y.
 each_below [] _ _ _ _ = tt
 each_below (_ ∷ rest) one other more it = (omega (it.0, more), each_below rest one other more it.1)
 
-below : (start count : ℕ) → Each (λ y. y < start + count) (numbers start count)
+pub below : (start count : ℕ) → Each (λ y. y < start + count) (numbers start count)
 below _ zero = tt
 below start (suc count) =
     each_added (λ y. y < start + suc count) (numbers start count) (start + count)
