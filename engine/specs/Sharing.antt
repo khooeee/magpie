@@ -8,10 +8,12 @@ from Rattle.engine.specs.Keys use Likeness
 from Rattle.engine.specs.Tallies use AreGathered
 from Rattle.engine.types use column-Table as Table, plan-Agg as Agg, share-Share as Share
 from RattleOwnership.References use RefValue
+from RattleGenerated.Prelude use ⊤
 from native.List use get_elem?, length
-from std.Bool use Bool
+from std.Bool use Bool, true
 from std.List use List, [], map, ◌++◌, ◌∷◌
-from std.Option use none, some
+from std.Logic use ◌≢◌
+from std.Option use Option, none, some
 from std.Path use ◌≡◌
 
 -- The highest 8 bits of a hash pick its bucket.
@@ -43,6 +45,33 @@ Spreads more old new =
     (length new ≡ length old)
     × ((bucket : ℕ) → bucket < length old → in_bucket new bucket ≡ in_bucket old bucket ++ going_in bucket more)
 
+-- ---- Rows in a bucket
+
+-- The last of some rows, or else the one before them.
+abbrev pub last_of : Option ℕ → List ℕ → Option ℕ
+last_of before [] = before
+last_of _ (row ∷ rows) = last_of (some row) rows
+
+-- The row before this one has the same key.
+abbrev pub IsRepeat : Likeness → (before : Option ℕ) → (row : ℕ) → Type 0
+IsRepeat like before row = (last : ℕ) × (before ≡ some last) × (like.alike last row ≡ true)
+
+-- Each row is listed after its hash, as twice its number. One more than that marks a row as a repeat.
+abbrev pub AreListed : Likeness → (before : Option ℕ) → List ℕ → List (ℕ × ℕ) → Type 0
+AreListed _ _ [] [] = ⊤
+AreListed like before (row ∷ rows) (it ∷ rest) =
+    (it.0 ≡ like.hash row)
+    × (it.1 / 2 ≡ row)
+    × (it.1 % 2 ≢ 0 → IsRepeat like before row)
+    × AreListed like (some row) rows rest
+AreListed _ _ _ _ = ⊥
+
+-- Each row is listed in the bucket of its hash.
+abbrev pub HaveListed : Likeness → List ℕ → List (List (ℕ × ℕ)) → Type 0
+HaveListed like rows buckets =
+    (length buckets ≡ 256)
+    × ((bucket : ℕ) → bucket < 256 → AreListed like none (rows_in like bucket rows) (in_bucket buckets bucket))
+
 -- ---- Shares
 
 -- The first of these rows are grouped, and the others are only listed.
@@ -52,7 +81,7 @@ IsShareOf like aggs table rows share =
     × (rows ≡ early ++ late)
     × AreGathered like aggs table early share.gathered
     × ((bucket : ℕ) → bucket < 256 → in_bucket share.places bucket ≡ going_in bucket (numbered 0 share.gathered.groups.list))
-    × ((bucket : ℕ) → bucket < 256 → in_bucket share.rows bucket ≡ hashed like (rows_in like bucket late))
+    × HaveListed like late share.rows
 
 -- Each share has the rows after those of the share before it.
 abbrev pub AreSharesOf : Likeness → List Agg → RefValue Table → List ℕ → List Share → Type 0

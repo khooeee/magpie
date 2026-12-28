@@ -91,7 +91,7 @@ pub fn best_groups<'a>(
         offer_only(query, &mut best, &group_all(grouping, &query.filter, table, parts), count);
         return best;
     }
-    let keys = deciding(&grouping.keys);
+    let keys = deciding(&grouping.keys, table);
     let shares = share_rows(query, grouping, &keys, table, 0, table.rows, parts);
     best_in(query, grouping, &keys, table, &shares, 0, BUCKETS, count, parts)
 }

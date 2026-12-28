@@ -2,6 +2,7 @@ pub mod Absorb
 pub mod Aggregate
 pub mod Best
 pub mod Choose
+pub mod Counts
 pub mod Distinct
 pub mod Feed
 pub mod First
@@ -15,6 +16,7 @@ pub mod Narrow
 pub mod Offer
 pub mod Place
 pub mod Regex
+pub mod Repeats
 pub mod Run
 pub mod Same
 pub mod Scan
@@ -22,6 +24,7 @@ pub mod Share
 pub mod Split
 pub mod Sum
 pub mod Tally
+pub mod Told
 
 from Rattle.core.specs.Lemmas.Auto use auto
 from native.List use get_elem?-eq-none

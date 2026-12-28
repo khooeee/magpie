@@ -5,13 +5,14 @@ from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.core.specs.Traits.Iterator.Counted use firsts
 use Rattle.engine.crate.given {𝓁} as given
 from Rattle.engine.specs use
-    Absorbs, AgreeOn, AreBestIn, AreGathered, AreLinked, AreOf, ArePartsOf, AreSharesOf, AreTallies, Feeds, FeedsRows,
-    HasColumnsOf, HasTotal, HaveSameGroups, IsBestOf, IsCount, IsIndexed, IsKeyIfAny, IsKnown, IsLeft, IsOther, IsSetOf, IsStateOf, IsSum, IsTallyOf,
-    PlacesGroups, PlacesRows, Spreads, Stops, TakeGroups, TellGroups, alike_by, among, at, bare, before, built, by_value, by_values, eval, eval_all, find,
-    firsts_of, from_anywhere, going_back, has_run, hash_of_key, have_same, hashed, holds_at, in_bucket, in_buckets, in_ranges, is_among, is_like, keep,
-    key_at, known, known_in, known_rows, likeness, links_of, matches, meets, mix_all, mixed, most, no_hash, numbered, numbers, passes_at, reach,
-    reach_after, result_in, result_of, rows_in, same_key, scanned, skip_character, stored, stored_candidate, text_passes_at,
-    values_in, values_of, word_at, word_on
+    Absorbs, AgreeOn, AreBestIn, AreFound, AreGathered, AreLinked, AreListed, AreOf, ArePartsOf, AreSharesOf, AreTallies,
+    Feeds, FeedsRows, HasColumnsOf, HasTotal, HaveListed, HaveSameGroups, IsBestOf, IsCount, IsIndexed, IsKeyIfAny, IsKnown,
+    IsLeft, IsOther, IsSetOf, IsStateOf, IsSum, IsTallyOf, PlacesGroups, PlacesRows, Spreads, Stops, TakeGroups, TellGroups,
+    alike_by, among, at, bare, before, built, by_value, by_values, eval, eval_all, extract, find, firsts_of, from_anywhere,
+    going_back, has_run, hash_of_key, hashed, have_same, holds_at, in_bucket, in_buckets, in_ranges, is_among, is_like, keep,
+    key_at, known, known_in, known_rows, last_of, likeness, links_of, matches, meets, mix_all, mixed, most, no_hash,
+    numbered, numbers, passes_at, place_of, reach, reach_after, result_in, result_of, rows_in, same_key, scanned,
+    skip_character, stored, stored_candidate, text_at, text_passes_at, values_in, values_of, word_at, word_of, word_on
 from Rattle.engine.types use
     aggregate-Accumulator as Accumulator, best-Candidate as Candidate, expr-Expr as Expr, group-Part as Part, groups-Group as Group,
     like-Tok as Tok, plan-Agg as Agg, row-Row as Row, tally-Tally as Tally,
@@ -21,7 +22,7 @@ from RattleOwnership.References use RefValue
 from native.List use drop, length, take
 from std.Bool use false, true, ◌||◌
 from std.List use List, [], map, ◌++◌, ◌∷◌
-from std.Option use some
+from std.Option use none, some
 from std.Path use ◌≡◌
 
 abbrev pub like-skip_character : given.like-skip_character-given
@@ -215,6 +216,20 @@ hashes-mix_whole g = record {
       map mix_one now.args.hashed ≡ now.mixed ++ map mix_one now.hash-iterator;
 }
 
+abbrev pub hashes-mix_part : given.hashes-mix_part-given
+hashes-mix_part = record {
+  loop-hash = λ now.
+      let mix_one = mixed (word_at (extract now.args.unit) now.args.items.now) in
+      map mix_one now.args.hashed ≡ now.mixed ++ map mix_one now.hash-iterator;
+}
+
+abbrev pub hashes-mix_text : given.hashes-mix_text-given
+hashes-mix_text = record {
+  loop-hash = λ now.
+      let mix_one = mixed λ row. word_of (text_at now.args.bytes.now now.args.ends.now row) in
+      map mix_one now.args.hashed ≡ now.mixed ++ map mix_one now.hash-iterator;
+}
+
 abbrev pub hashes-mix_key : given.hashes-mix_key-given
 hashes-mix_key = record {
   loop-hash = λ now.
@@ -256,6 +271,38 @@ place-place_rows = record {
       (done : List ℕ)
       × (now.args.rows.now ≡ done ++ now.row-iterator)
       × PlacesRows (likeness now.args.keys.now now.args.table) done now.args.groups.old now.groups.old now.placed;
+}
+
+-- ---- Rows in buckets
+
+abbrev pub repeats-spread_rows : given.repeats-spread_rows-given
+repeats-spread_rows = record {
+  loop-hash = λ now.
+      let like = likeness now.args.keys.now now.args.table in
+      (rows more : List ℕ)
+      → now.args.hashed ≡ hashed like more
+      → HaveListed like rows now.args.buckets.old
+      → (done left : List ℕ)
+        × (more ≡ done ++ left)
+        × (now.hash-iterator ≡ hashed like left)
+        × HaveListed like (rows ++ done) now.buckets.old;
+}
+
+abbrev pub repeats-place_listed : given.repeats-place_listed-given
+repeats-place_listed = record {
+  loop-it = λ now.
+      let like = likeness now.args.keys.now now.args.table in
+      (now.slow ≡ false → now.key ≡ [])
+      × ((rows : List ℕ)
+        → AreListed like none rows now.args.bucket.now
+        → (done left : List ℕ)
+          × (rows ≡ done ++ left)
+          × AreListed like (last_of none done) left now.it-iterator
+          × PlacesRows like done now.args.groups.old now.groups.old now.placed
+          × ((before : List ℕ) (last : ℕ)
+            → AreFound like before now.args.groups.old
+            → last_of none done ≡ some last
+            → place_of like.alike last (firsts_of now.groups.old.list) ≡ some now.place));
 }
 
 -- ---- Tallies
@@ -388,8 +435,7 @@ share-share_out = record {
       (early late : List ℕ)
       × (now.args.rows.now ≡ (early ++ late) ++ now.rows.now)
       × AreGathered like now.args.aggs.now now.args.table early now.gathered
-      × (length now.spread_rows ≡ 256)
-      × ((bucket : ℕ) → bucket < 256 → in_bucket now.spread_rows bucket ≡ hashed like (rows_in like bucket late));
+      × HaveListed like late now.listed;
 }
 
 abbrev pub share-put_together : given.share-put_together-given

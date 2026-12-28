@@ -1,8 +1,9 @@
 //! The hash of each row's key, worked out a column at a time.
 
-use crate::column::{Column, Table};
+use crate::calendar::extract;
+use crate::column::{Column, Table, text_at};
 use crate::eval::value_of;
-use crate::expr::Expr;
+use crate::expr::{Expr, Func, TimeUnit};
 use crate::row::Row;
 use crate::value::Value;
 use crate::whole::Whole;
@@ -62,20 +63,56 @@ fn mix_whole<T: Whole>(items: &[T], hashed: Vec<(u64, usize)>) -> Vec<(u64, usiz
     mixed
 }
 
+/// Mixes a part of the times in a column into the hashes of these rows.
+fn mix_part(unit: TimeUnit, items: &[i64], hashed: Vec<(u64, usize)>) -> Vec<(u64, usize)>
+    ensures { result ≡ map (specs.mixed (specs.word_at (specs.extract unit) items.now)) hashed }
+{
+    let mut mixed = Vec::with_capacity(hashed.len());
+    for (hash, row) in hashed {
+        let word = match items.get(row) {
+            Some(item) => low_word(extract(unit, *item) as i128),
+            None => word_of(Value::Null),
+        };
+        mixed.push((mix(hash, word), row));
+    }
+    mixed
+}
+
+/// Mixes a column of texts into the hashes of these rows.
+fn mix_text(bytes: &[u8], ends: &[u64], hashed: Vec<(u64, usize)>) -> Vec<(u64, usize)>
+    ensures { result ≡ map (specs.mixed λ row. specs.word_of (specs.text_at bytes.now ends.now row)) hashed }
+{
+    let mut mixed = Vec::with_capacity(hashed.len());
+    for (hash, row) in hashed {
+        let word = match text_at(bytes, ends, row) {
+            Some(text) => word_of(Value::Text(text)),
+            None => word_of(Value::Null),
+        };
+        mixed.push((mix(hash, word), row));
+    }
+    mixed
+}
+
 /// Mixes what an expression comes to into the hashes of these rows.
 fn mix_key(key: &Expr, table: &Table, hashed: Vec<(u64, usize)>) -> Vec<(u64, usize)>
     ensures { result ≡ map (specs.mixed (specs.word_on key.now table)) hashed }
 {
-    let column = match key {
-        Expr::Slot(slot) => table.columns.get(*slot),
-        _ => None,
+    let (column, unit) = match key {
+        Expr::Slot(slot) => (table.columns.get(*slot), None),
+        Expr::Call(Func::Extract(unit), a) => match &**a {
+            Expr::Slot(slot) => (table.columns.get(*slot), Some(*unit)),
+            _ => (None, None),
+        },
+        _ => (None, None),
     };
-    match column {
-        Some(Column::Int16(items)) => return mix_whole(items, hashed),
-        Some(Column::Int32(items)) => return mix_whole(items, hashed),
-        Some(Column::Int64(items)) => return mix_whole(items, hashed),
-        Some(Column::Date(items)) => return mix_whole(items, hashed),
-        Some(Column::Timestamp(items)) => return mix_whole(items, hashed),
+    match (column, unit) {
+        (Some(Column::Int16(items)), None) => return mix_whole(items, hashed),
+        (Some(Column::Int32(items)), None) => return mix_whole(items, hashed),
+        (Some(Column::Int64(items)), None) => return mix_whole(items, hashed),
+        (Some(Column::Date(items)), None) => return mix_whole(items, hashed),
+        (Some(Column::Timestamp(items)), None) => return mix_whole(items, hashed),
+        (Some(Column::Timestamp(items)), Some(unit)) => return mix_part(unit, items, hashed),
+        (Some(Column::Text(bytes, ends)), None) => return mix_text(bytes, ends, hashed),
         _ => {}
     }
     let mut mixed = Vec::with_capacity(hashed.len());

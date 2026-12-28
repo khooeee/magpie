@@ -1,0 +1,153 @@
+-- Each step of a key's hash can be undone, so equal hashes tell that a value adds the same to both.
+
+from Prim.Native.Nat use bit_xor, ℕ, ◌%◌, ◌*◌, ◌/◌, ◌<◌, ◌^◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use has_some
+from Rattle.engine.specs.Answer use same_key
+from Rattle.engine.specs.Calendar use extract
+from Rattle.engine.specs.Expressions use call
+from Rattle.engine.specs.Keys use HaveSameWord, hash_of_key, low_word, mix, mix_all, no_hash, word_of
+from Rattle.engine.specs.Lemmas.Keys use hashed_alike, key_laws
+from Rattle.engine.specs.Tables use at
+from Rattle.engine.specs.Values use same
+from Rattle.engine.types use expr-Func as Func, expr-TimeUnit as TimeUnit, value-Value as Value
+from RattleIntegers.Integer use negsuc, pos, ℤ, ◌-ℤ◌, ◌<ℤ◌, ◌≤ℤ◌
+from Rattle.std.specs.Lemmas.Hashed use by_option
+from native.Bits use bit_xor-div-two-pow, bit_xor-lt-two-pow, bit_xor-mod-two-pow, bit_xor-zero, bit_xor_cancel_left, bit_xor_cancel_right
+from native.List use get_elem?, length
+from std.Bool use true
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr
+from std.Option use some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+abbrev product_of : ℕ → ℕ
+product_of x = x * 11400714819323198485 % 2 ^ 64
+
+times_odd : (x y : ℕ) → product_of x ≡ product_of y → x % 2 ^ 64 ≡ y % 2 ^ 64
+times_odd x y e = omega e
+
+abbrev folded : ℕ → ℕ
+folded x = bit_xor x (x / 2 ^ 32)
+
+-- The high half is left as it is.
+high_half : (x : ℕ) → x < 2 ^ 64 → folded x / 2 ^ 32 ≡ x / 2 ^ 32
+high_half x small =
+    bit_xor-div-two-pow 32 x (x / 2 ^ 32)
+    ∙ ap (bit_xor (x / 2 ^ 32)) {x = x / 2 ^ 32 / 2 ^ 32} {y = 0} (omega small)
+    ∙ bit_xor-zero (x / 2 ^ 32)
+
+unfolded : (x y : ℕ) → x < 2 ^ 64 → y < 2 ^ 64 → folded x ≡ folded y → x ≡ y
+unfolded x y small_x small_y e =
+    let high : x / 2 ^ 32 ≡ y / 2 ^ 32 = sym (high_half x small_x) ∙ ap (λ it. it / 2 ^ 32) e ∙ high_half y small_y in
+    sym (bit_xor_cancel_right x (x / 2 ^ 32)) ∙ ap (λ it. bit_xor it (x / 2 ^ 32)) e
+    ∙ ap (bit_xor (folded y)) high ∙ bit_xor_cancel_right y (y / 2 ^ 32)
+
+mixed_same : (one a other b : ℕ)
+    → mix one a ≡ mix other b
+    → bit_xor (one % 2 ^ 64) (a % 2 ^ 64) ≡ bit_xor (other % 2 ^ 64) (b % 2 ^ 64)
+mixed_same one a other b e =
+    sym (bit_xor-mod-two-pow 64 one a)
+    ∙ times_odd (bit_xor one a) (bit_xor other b)
+      (unfolded (product_of (bit_xor one a)) (product_of (bit_xor other b)) omega omega e)
+    ∙ bit_xor-mod-two-pow 64 other b
+
+same_word : (hash a b : ℕ) → mix hash a ≡ mix hash b → a % 2 ^ 64 ≡ b % 2 ^ 64
+same_word hash a b e =
+    sym (bit_xor_cancel_left (hash % 2 ^ 64) (a % 2 ^ 64)) ∙ ap (bit_xor (hash % 2 ^ 64)) (mixed_same hash a hash b e)
+    ∙ bit_xor_cancel_left (hash % 2 ^ 64) (b % 2 ^ 64)
+
+same_hash : (one other word : ℕ) → mix one word ≡ mix other word → one % 2 ^ 64 ≡ other % 2 ^ 64
+same_hash one other word e =
+    sym (bit_xor_cancel_right (one % 2 ^ 64) (word % 2 ^ 64))
+    ∙ ap (λ it. bit_xor it (word % 2 ^ 64)) (mixed_same one word other word e)
+    ∙ bit_xor_cancel_right (other % 2 ^ 64) (word % 2 ^ 64)
+
+mix_small : (hash word : ℕ) → mix hash word < 2 ^ 64
+mix_small hash word =
+    let product = product_of (bit_xor hash word) in
+    bit_xor-lt-two-pow 64 product (product / 2 ^ 32) omega omega
+
+same_start : (values : List Value) (one other : ℕ)
+    → one < 2 ^ 64
+    → other < 2 ^ 64
+    → mix_all one values ≡ mix_all other values
+    → one ≡ other
+same_start [] _ _ _ _ e = e
+same_start (value ∷ rest) one other small_one small_other e =
+    let word = word_of value in
+    omega (small_one, small_other,
+      same_hash one other word
+        (same_start rest (mix one word) (mix other word) (mix_small one word) (mix_small other word) e))
+
+pub word_told : (x y : Value) (xs ys : List Value)
+    → hash_of_key (x ∷ xs) ≡ hash_of_key (y ∷ ys)
+    → same_key xs ys ≡ true
+    → HaveSameWord x y
+word_told x y xs ys e rest =
+    let first = mix no_hash (word_of x) in
+    let second = mix no_hash (word_of y) in
+    same_word no_hash (word_of x) (word_of y)
+      (same_start ys first second (mix_small no_hash (word_of x)) (mix_small no_hash (word_of y))
+        (sym (hashed_alike xs ys rest first) ∙ e))
+
+-- ---- Numbers of 64 bits
+
+abbrev pub Fits : ℤ → Type 0
+Fits n = (pos 0 -ℤ pos (2 ^ 63) ≤ℤ n) × (n <ℤ pos (2 ^ 63))
+
+-- They are told by their lowest 64 bits.
+number_told : (n m : ℤ) → Fits n → Fits m → low_word n % 2 ^ 64 ≡ low_word m % 2 ^ 64 → n ≡ m
+number_told (pos n) (pos m) (_, below) (_, under) e = ap pos (omega (below, under, e))
+number_told (pos n) (negsuc m) (_, below) (least, _) e = absurd (omega (below, least, e))
+number_told (negsuc n) (pos m) (least, _) (_, under) e = absurd (omega (least, under, e))
+number_told (negsuc n) (negsuc m) (low, _) (least, _) e = ap negsuc (omega (low, least, e))
+
+pub extract_fits : (unit : TimeUnit) (seconds : ℤ) → Fits seconds → Fits (extract unit seconds)
+extract_fits TimeUnit.Second seconds fits = grind
+extract_fits TimeUnit.Minute seconds fits = grind
+extract_fits TimeUnit.Hour seconds fits = grind
+extract_fits TimeUnit.Day seconds fits = grind
+extract_fits TimeUnit.Month seconds fits = grind
+extract_fits TimeUnit.Year seconds fits = grind
+
+itself : (value : Value) → same value value ≡ true
+itself value = grind (key_laws.refl [ value ])
+
+-- Of two items of a column, both of which are there.
+mod _ (items : List ℤ) (one other : ℕ) (fit : (i : ℕ) (n : ℤ) → get_elem? items i ≡ some n → Fits n)
+    (one_there : one < length items) (other_there : other < length items) where
+  told_by : (to_value : ℤ → Value) (number : ℤ → ℤ)
+      → ((n : ℤ) → word_of (to_value n) ≡ low_word (number n))
+      → ((n : ℤ) → Fits n → Fits (number n))
+      → ((n m : ℤ) → number n ≡ number m → to_value n ≡ to_value m)
+      → HaveSameWord (at to_value items one) (at to_value items other)
+      → same (at to_value items one) (at to_value items other) ≡ true
+  told_by to_value number words fits only e =
+      let (n, at_one) = has_some items one one_there in
+      let (m, at_other) = has_some items other other_there in
+      let equal : to_value n ≡ to_value m =
+        only n m
+          (number_told (number n) (number m) (fits n (fit one n at_one)) (fits m (fit other m at_other))
+            (grind (words n, words m, at_one, at_other, e))) in
+      grind (at_one, at_other, equal, itself (to_value m))
+
+  pub told_int : HaveSameWord (at Value.Int items one) (at Value.Int items other) → same (at Value.Int items one) (at Value.Int items other) ≡ true
+  told_int = told_by Value.Int (λ n. n) (λ _. refl) (λ _ fits. fits) λ _ _. ap Value.Int
+
+  pub told_date : HaveSameWord (at Value.Date items one) (at Value.Date items other) → same (at Value.Date items one) (at Value.Date items other) ≡ true
+  told_date = told_by Value.Date (λ n. n) (λ _. refl) (λ _ fits. fits) λ _ _. ap Value.Date
+
+  pub told_timestamp : HaveSameWord (at Value.Timestamp items one) (at Value.Timestamp items other) → same (at Value.Timestamp items one) (at Value.Timestamp items other) ≡ true
+  told_timestamp = told_by Value.Timestamp (λ n. n) (λ _. refl) (λ _ fits. fits) λ _ _. ap Value.Timestamp
+
+  part_at : (unit : TimeUnit) (row : ℕ)
+      → call (Func.Extract unit) (at Value.Timestamp items row) ≡ at (λ n. Value.Int (extract unit n)) items row
+  part_at unit row =
+      elim (by_option (get_elem? items row)) [ | inl lacks ↦ grind lacks | inr (n, found) ↦ grind found ]
+
+  pub told_part : (unit : TimeUnit)
+      → HaveSameWord (call (Func.Extract unit) (at Value.Timestamp items one)) (call (Func.Extract unit) (at Value.Timestamp items other))
+      → same (call (Func.Extract unit) (at Value.Timestamp items one)) (call (Func.Extract unit) (at Value.Timestamp items other)) ≡ true
+  told_part unit e =
+      let told = told_by (λ n. Value.Int (extract unit n)) (extract unit) (λ _. refl) (λ n. extract_fits unit n) λ _ _. ap Value.Int in
+      grind (part_at unit one, part_at unit other, told (grind (part_at unit one, part_at unit other, e)))

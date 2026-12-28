@@ -40,6 +40,10 @@ word_of (Value.Date days) = low_word days
 word_of (Value.Timestamp seconds) = low_word seconds
 word_of value = (hash_of value hash.seed).word
 
+-- Two values add the same to the hashes of their keys.
+abbrev pub HaveSameWord : (a b : Value) → Type 0
+HaveSameWord a b = word_of a % 2 ^ 64 ≡ word_of b % 2 ^ 64
+
 abbrev pub mix_all : (hash : ℕ) → List Value → ℕ
 mix_all hash [] = hash
 mix_all hash (value ∷ rest) = mix_all (mix hash (word_of value)) rest

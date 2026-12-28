@@ -4,6 +4,7 @@ use crate::column::{Column, Table, text_at};
 use crate::eval::value_of;
 use crate::expr::Expr;
 use crate::row::Row;
+use crate::told::savings;
 use crate::whole::Whole;
 
 /// Is this column itself one of the keys?
@@ -51,14 +52,21 @@ fn is_spare(key: &Expr, keys: &[Expr]) -> bool
     }
 }
 
-/// The keys that decide the others. Rows on which these are the same have the same key.
-pub fn deciding<'a>(keys: &'a [Expr]) -> Vec<&'a Expr>
+/// The keys that decide the others. Rows on which these are the same have the same key. The one that saves the most if it
+/// isn't compared comes first.
+pub fn deciding<'a>(keys: &'a [Expr], table: &Table) -> Vec<&'a Expr>
     ensures { specs.TellApart keys.now result }
 {
-    let mut found = Vec::new();
+    let (mut found, mut most) = (Vec::new(), 0);
     for key in keys {
         if !is_spare(key, keys) {
-            found.push(key);
+            let saved = savings(key, table);
+            if saved > most {
+                most = saved;
+                found.insert(0, key);
+            } else {
+                found.push(key);
+            }
         }
     }
     found
@@ -78,7 +86,7 @@ fn is_same_whole<T: Whole>(items: &[T], one: usize, other: usize) -> bool
 
 /// Is an expression the same on two rows?
 #[inline]
-fn is_same(key: &Expr, table: &Table, one: usize, other: usize) -> bool
+pub fn is_same(key: &Expr, table: &Table, one: usize, other: usize) -> bool
     ensures { result ≡ specs.same (specs.eval key.now (types.row-Row.Stored table one)) (specs.eval key.now (types.row-Row.Stored table other)) }
 {
     let column = match key {

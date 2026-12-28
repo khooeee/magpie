@@ -13,7 +13,7 @@ from Rattle.engine.types use
     plan-Query as Query, row-Row as Row, value-Value as Value
 from RattleGenerated.Prelude use ⊤
 from RattleOwnership.References use RefValue
-from native.List use drop, length, take
+from native.List use drop, get_elem?, length, take
 from std.Bool use false, true
 from std.List use List, [], foldr, map, ◌∷◌
 from std.Option use Option, none, some
@@ -89,6 +89,15 @@ IsCut cmp count kept seen =
       → HasAt kept (most - 1) last
       → is_less (cmp late last) ≡ false
       → SameFirst cmp count (late ∷ seen) seen)
+
+-- The last of the rows that are asked for, once there are that many.
+abbrev pub IsLastKept : Option ℕ → Best → Candidate → Type 0
+IsLastKept count best last =
+    (best.is_cut ≡ true)
+    × (most : ℕ)
+    × (count ≡ some most)
+    × (0 < most)
+    × (get_elem? best.rows (most - 1) ≡ some last)
 
 -- Of the rows seen so far, the ones that are kept have the first ones.
 abbrev pub IsBestOf : List OrderKey → (candidate : ℕ → Candidate) → Option ℕ → (seen : List ℕ) → Best → Type 0

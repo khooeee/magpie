@@ -3,19 +3,22 @@
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌
 from Rattle.engine.specs.Aggregates use distinct, keep
 from Rattle.engine.specs.Answer use built, meets
-from Rattle.engine.specs.Best use AreNumbered, IsBestOf
+from Rattle.engine.specs.Best use AreNumbered, IsBestOf, IsLastKept
+from Rattle.engine.specs.Expressions use eval
 from Rattle.engine.specs.Grouping use firsts_of
 from Rattle.engine.specs.Keys use Likeness
 from Rattle.engine.specs.Sharing use AreSharesOf, rows_in
-from Rattle.engine.specs.Sorting use values_of
+from Rattle.engine.specs.Sorting use first_or_null, values_of
 from Rattle.engine.specs.Tallies use AreGathered, values_in
 from Rattle.engine.types use
     best-Best as Best, best-Candidate as Candidate, column-Table as Table, gather-Gathered as Gathered,
-    plan-Grouping as Grouping, plan-Query as Query, share-Share as Share, tally-Tally as Tally
+    plan-Grouping as Grouping, plan-OrderKey as OrderKey, plan-Query as Query, share-Share as Share, tally-Tally as Tally,
+    value-Value as Value
+from RattleIntegers.Integer use pos, ℤ, ◌<ℤ◌
 from RattleOwnership.References use RefValue
 from native.List use get_elem?
-from std.Bool use Bool
-from std.List use List, [], ◌++◌
+from std.Bool use Bool, true
+from std.List use List, [], ◌++◌, ◌∷◌
 from std.Option use Option, some
 from std.Path use ◌≡◌
 
@@ -36,6 +39,28 @@ AreCandidates query grouping table candidate firsts tallies =
 -- Does `HAVING` hold for the group of this row?
 abbrev pub is_wanted : Query → (candidate : ℕ → Candidate) → ℕ → Bool
 is_wanted query candidate number = meets query.having (built (candidate number).values)
+
+-- `ORDER BY` goes by these counts first, from the highest.
+abbrev pub GoByCounts : Query → Grouping → List Tally → (counts : List ℕ) → Type 0
+GoByCounts query grouping tallies counts =
+    (key : OrderKey)
+    × (rest : List OrderKey)
+    × (query.order ≡ key ∷ rest)
+    × (key.descending ≡ true)
+    × ((table : RefValue Table) (place first its_count : ℕ)
+      → get_elem? counts place ≡ some its_count
+      → eval key.expr (built (values_in grouping table tallies place first)) ≡ Value.Int (pos its_count))
+
+-- The last row that is kept has a higher count than the group at this place.
+abbrev pub IsLow : Option ℕ → Best → (counts : List ℕ) → (place : ℕ) → Type 0
+IsLow count best counts place =
+    (last : Candidate)
+    × (its_count : ℕ)
+    × (least : ℤ)
+    × IsLastKept count best last
+    × (get_elem? counts place ≡ some its_count)
+    × (first_or_null last.keys ≡ Value.Int least)
+    × (pos its_count <ℤ least)
 
 -- What offering some groups does to the best ones so far.
 abbrev pub TakeGroups : Query → Grouping → RefValue Table → Option ℕ → (firsts : List ℕ) → List Tally → (old new : Best) → Type 0

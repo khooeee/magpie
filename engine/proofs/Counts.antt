@@ -1,0 +1,34 @@
+-- The counts that `ORDER BY` goes by are in the slot that it names.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Counts ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌-◌
+from Rattle.engine.crate.needs use counts-first_counts-returns-in-Counts-goal
+from Rattle.engine.specs.Lemmas.Lists use at_map
+from Rattle.engine.specs.Lemmas.Slots use past
+from Rattle.engine.specs.Tallies use result_in
+from Rattle.engine.types use row-Row as Row
+from native.List use drop, get_elem?, length
+from std.List use List, [], map, ◌∷◌
+from std.Option use some
+from std.Path use ◌≡◌
+
+goes_first : {A : Type 0} (items : List A) (item : A) → get_elem? items 0 ≡ some item → items ≡ item ∷ drop 1 items
+goes_first [] _ at = absurd (grind at)
+goes_first (first ∷ rest) item at = grind at
+
+pub counts-first_counts-returns-in-Counts {𝓁} : counts-first_counts-returns-in-Counts-goal {𝓁}
+counts-first_counts-returns-in-Counts facts counts is =
+    let order = facts.args.query.now.order in
+    let key = facts.in_ok-key.field-0.now in
+    let keys = facts.args.grouping.now.keys in
+    let tallies = facts.args.tallies.now in
+    let slot = facts.in-Slot.field-0 in
+    (key, drop 1 order, goes_first order key grind, grind,
+      λ table place first its_count at.
+        let row = Row.Stored table first in
+        let result = result_in place in
+        grind
+          (past keys row (map result tallies) slot grind,
+            at_map result tallies (slot - length keys) facts.in-Some.field-0.now grind, at, is))

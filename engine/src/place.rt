@@ -7,7 +7,7 @@ use crate::hashes::hash_rows;
 use crate::slow::{are_slow, hash_key, set_key};
 
 /// The places of rows that each come after their hash.
-pub fn place_hashed<'a>(
+fn place_hashed<'a>(
     keys: &[&'a Expr], table: &'a Table, groups: &mut Groups<'a>, hashed: &[(u64, usize)],
 ) -> Vec<(usize, usize)>
     ensures {

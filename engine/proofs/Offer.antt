@@ -14,7 +14,9 @@ from Rattle.engine.specs.Best use IsBestOf, SameFirst, by_row
 from Rattle.engine.specs.Expressions use eval, eval_all
 from Rattle.engine.specs.Grouping use firsts_of
 from Rattle.engine.specs.Lemmas.Best use by_same_order, passed_over
-from Rattle.engine.specs.Lemmas.Lists use at_last, at_map, behind_all, in_front, keep_none, keep_one, map_append
+from Rattle.engine.specs.Lemmas.Lists use at_last, at_map, in_front, keep_none, keep_one, map_append
+from Rattle.engine.specs.Lemmas.Low use too_low
+from Rattle.engine.specs.Lemmas.Slots use all_there, past
 from Rattle.engine.specs.Splitting use AreCandidates, candidate_in, is_wanted
 from Rattle.engine.specs.Tallies use result_in, values_in
 from Rattle.engine.types use
@@ -28,21 +30,6 @@ from std.Logic use inl, inr
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 -- ---- One value of a group
-
-all_there : (keys : List Expr) (row : Row) → eval_all keys row ≡ map (λ key. eval key row) keys
-all_there [] _ = refl
-all_there (key ∷ rest) row = ap (eval key row ∷◌) (all_there rest row)
-
-count_there : (keys : List Expr) (row : Row) → length (eval_all keys row) ≡ length keys
-count_there keys row = ap length (all_there keys row) ∙ length-map keys (λ key. eval key row)
-
--- Past the keys, the slots are the aggregates'.
-past : (keys : List Expr) (row : Row) (results : List Value) (slot : ℕ)
-    → length keys ≤ slot
-    → get_elem? (eval_all keys row ++ results) slot ≡ get_elem? results (slot - length keys)
-past keys row results slot few =
-    behind_all (eval_all keys row) results slot (get_elem?-eq-none (eval_all keys row) (grind (few, count_there keys row)))
-    ∙ ap (λ count. get_elem? results (slot - count)) (count_there keys row)
 
 pub offer-value_in-returns-in-Some {𝓁} : offer-value_in-returns-in-Some-goal {𝓁}
 offer-value_in-returns-in-Some facts =
@@ -130,13 +117,19 @@ offer-offer_groups-loop-group-preserved facts =
         let is = is_last query grouping table candidate tallies done group are in
         by_bool (wanted group.first)
           (λ e.
-            let keys : facts.deref-then-set_order-2.result.now ≡ (candidate group.first).keys =
-              grind (facts.set_order.ensures.value, facts.if-set_order.is, is, next) in
             let late : SameFirst (by_row query.order candidate) count (group.first ∷ so_far) so_far =
-              subst
-                (λ order. IsBestOf order candidate count so_far best
-                  → SameFirst (by_row order candidate) count (group.first ∷ so_far) so_far) grind
-                (facts.is_late.ensures.value grind candidate so_far numbered keys) before in
+              elim facts.after-if-is_low-2.branch [
+                | inl low ↦
+                    let (counts, are_counts, is_low) = facts.is_low.ensures.value grind in
+                    too_low query grouping table tallies counts.now candidate count so_far best facts.loop-group.next group.first
+                      numbered grind (grind (facts.first_counts-counts.ensures.value counts are_counts)) is_low before
+                | inr other ↦
+                    let keys : other.deref-then-set_order-2.result.now ≡ (candidate group.first).keys = grind in
+                    subst
+                      (λ order. IsBestOf order candidate count so_far best
+                        → SameFirst (by_row order candidate) count (group.first ∷ so_far) so_far) grind
+                      (other.is_late.ensures.value grind candidate so_far numbered keys) before
+              ] in
             subst (λ rows. IsBestOf query.order candidate count rows best) (one_wanted seen wanted done group e)
               (passed_over query.order candidate numbered count so_far best group.first late before))
           λ e. subst (λ rows. IsBestOf query.order candidate count rows best) (none_wanted seen wanted done group e) before)

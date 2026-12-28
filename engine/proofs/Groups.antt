@@ -17,7 +17,7 @@ from Rattle.engine.specs.Grouping use AreLinked, IsLeft, bare, firsts_of, links_
 from Rattle.engine.specs.Keys use likeness
 from Rattle.engine.specs.Lemmas.Bare use part_kept, same_firsts
 from Rattle.engine.specs.Lemmas.Finding use row_known, row_new
-from Rattle.engine.specs.Lemmas.Indexing use found, from_head, from_next, none_left, other_hash
+from Rattle.engine.specs.Lemmas.Indexing use found, from_head, from_next, its_hash, none_left, other_hash
 from Rattle.engine.specs.Lemmas.Keys use is_likeness
 from Rattle.engine.specs.Lemmas.Linking use linked, none_linked, one_more_link, slot_fits
 from Rattle.engine.specs.Lemmas.Lists use at_map, map_append
@@ -50,9 +50,11 @@ groups-find-returns-then-has_key _ facts indexed is_hash is_key =
     let groups = facts.args.groups.now in
     let group = facts.in-Some-get.field-0.now in
     let at : get_elem? groups.list facts.place.result ≡ some group = grind in
+    let same_hash = its_hash is_like groups.list facts.place.result group indexed.1 at in
     grind
       (found is_like groups facts.args.hash facts.args.row indexed is_hash facts.place.result group at
-        (grind (facts.has_key.ensures.value indexed.3 is_key (at_map (λ (it : Group). it.first) groups.list facts.place.result group at))))
+        (grind (facts.has_key.ensures.value indexed.3 is_key (at_map (λ (it : Group). it.first) groups.list facts.place.result group at)
+          (grind (same_hash, is_hash)))))
 
 pub groups-find-loop-left-preserved {𝓁} : groups-find-loop-left-preserved-goal {𝓁}
 groups-find-loop-left-preserved _ facts indexed is_hash is_key =
@@ -70,7 +72,8 @@ groups-find-loop-left-preserved _ facts indexed is_hash is_key =
               λ same. absurd (grind (way.if-hash-hash.is, same))
         | inr way ↦
             is_like.laws.symm facts.args.row group.first ∙ 
-              grind (way.has_key.ensures.value indexed.3 is_key (at_map (λ (it : Group). it.first) groups.list place group grind),
+              grind (way.has_key.ensures.value indexed.3 is_key (at_map (λ (it : Group). it.first) groups.list place group grind)
+                  (grind (its_hash is_like groups.list place group indexed.1 grind, is_hash)),
                 way.if-has_key.is)
       ])
 

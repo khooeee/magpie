@@ -3,6 +3,7 @@
 use crate::best::{Best, is_late, offer};
 use crate::choose::meets;
 use crate::column::Table;
+use crate::counts::{first_counts, is_low};
 use crate::eval::value_of;
 use crate::expr::Expr;
 use crate::gather::Gathered;
@@ -80,11 +81,13 @@ pub fn offer_groups<'a>(
     }
 {
     let (mut values, mut keys) = (Vec::new(), Vec::new());
+    let counts = first_counts(query, grouping, &gathered.tallies);
     let mut next = 0;
     for group in &gathered.groups.list {
         let place = next;
         next += 1;
-        if set_order(&mut keys, &query.order, grouping, table, &gathered.tallies, place, group.first)
+        if is_low(best, count, counts, place)
+            || set_order(&mut keys, &query.order, grouping, table, &gathered.tallies, place, group.first)
             && is_late(&query.order, best, count, &keys, group.first)
         {
             continue;

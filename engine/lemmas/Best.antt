@@ -1,12 +1,11 @@
 -- Each step on the best rows so far keeps the first ones.
 
-from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌
 from Rattle.core.specs.Lemmas.Traits.Cmp use nat_total, then_total, total_on
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_front
-from Rattle.core.specs.Sequences.Slice use HasAt
 from Rattle.core.specs.Sequences.Sorting use Each
 from Rattle.core.specs.Traits.Cmp use Equal, IsTotalOrder, Ordering, nat_cmp
-from Rattle.engine.specs.Best use AreNumbered, IsBestOf, IsCut, SameFirst, by_candidate, by_row
+from Rattle.engine.specs.Best use AreNumbered, IsBestOf, IsCut, IsLastKept, SameFirst, by_candidate, by_row
 from Rattle.engine.specs.Lemmas.Indexing use from_map
 from Rattle.engine.specs.Lemmas.Lists use map_append
 from Rattle.engine.specs.Lemmas.Ranking use same_behind, same_joined, same_permuted, swapped
@@ -15,12 +14,12 @@ from Rattle.engine.specs.Sorting use is_less
 from Rattle.engine.types use best-Best as Best, best-Candidate as Candidate, plan-OrderKey as OrderKey
 from native.Decide use ℕ_discrete
 from native.List use length-append
-from std.Bool use false, true
+from std.Bool use false
 from std.HLevel use hedberg
 from std.List use List, Perm, [], append-nil, map, ◌++◌, ◌∷◌
 use std.List.Perm as perms
 use std.List as lists
-from std.Option use Option, some
+from std.Option use Option
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 pub candidate_total : (order : List OrderKey) → IsTotalOrder (by_candidate order)
@@ -153,15 +152,12 @@ mod _ (order : List OrderKey) (candidate : ℕ → Candidate) (numbered : AreNum
                 ∙ late last number some_asked at behind ∙ same seen others it))
 
     -- What doesn't go before the last row that is needed isn't needed.
-    pub too_late : (seen : List ℕ) (best : Best) (most number : ℕ) (last : Candidate)
-        → count ≡ some most
-        → 0 < most
-        → best.is_cut ≡ true
-        → HasAt best.rows (most - 1) last
+    pub too_late : (seen : List ℕ) (best : Best) (number : ℕ) (last : Candidate)
+        → IsLastKept count best last
         → is_less (by_candidate order (candidate number) last) ≡ false
         → IsBestOf order candidate count seen best
         → SameFirst cmp count (number ∷ seen) seen
-    too_late seen best most number last is_most some_asked is_cut at behind (kept, rows, first, cut) =
+    too_late seen best number last (is_cut, most, is_most, some_asked, at) behind (kept, rows, first, cut) =
         let (asked, is_asked, _, late) = cut is_cut in
         let same : asked ≡ most = grind (is_asked, is_most) in
         let (there, here, is) = from_map candidate kept (most - 1) last (sym (ap (λ rows. native.List.get_elem? rows (most - 1)) rows) ∙ at) in

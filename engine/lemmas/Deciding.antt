@@ -70,6 +70,11 @@ mod _ (table : RefValue Table) (one other : ℕ) where
   one_more_alike [] key = grind
   one_more_alike (first ∷ rest) key = grind (one_more_alike rest key)
 
+  -- The keys may come in any order.
+  pub first_or_last : (found : List (RefValue Expr)) (key : RefValue Expr)
+      → alike_by (key ∷ found) table one other ≡ alike_by (found ++ [ key ]) table one other
+  first_or_last found key = grind (one_more_alike found key)
+
   one_more_agrees : (done : List Expr) (key : Expr)
       → AgreeOn done table one other
       → AgreeOn [ key ] table one other
@@ -122,6 +127,12 @@ mod _ (keys : List Expr) (table : RefValue Table) (one other : ℕ) (done : List
           one_more_agrees table one other done key.now (before.1 (grind (alikes, e)))
             (its_column table one other key.now (grind (alikes, e)))),
         λ e agree. grind (sames, alikes, e, before.2 (grind (alikes, e)) agree))
+
+  pub key_first : (key : RefValue Expr) → IsDecided keys table one other (done ++ [ key.now ]) (key ∷ found)
+  key_first key =
+      let same = first_or_last table one other found key in
+      let (all, agree, enough) = key_found key in
+      ((λ e. same ∙ all e), (λ e. agree (sym same ∙ e)), λ e. enough (sym same ∙ e))
 
   -- A key that the others decide is left out. It isn't a column.
   pub key_decided : (key : Expr)

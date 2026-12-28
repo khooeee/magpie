@@ -4,7 +4,7 @@ from RattleGenerated.Prelude use ThisTarget
 mod Gather ⦃this_target : ThisTarget⦄ where
 
 from Rattle.engine.crate.needs use
-    gather-gather-returns-goal, gather-gather_hashed-returns-goal, gather-merge-returns-goal,
+    gather-gather-returns-goal, gather-gather_listed-returns-goal, gather-merge-returns-goal,
     gather-new_tallies-returns-goal, gather-place_groups-loop-it-preserved-goal, gather-place_groups-returns-goal
 from Rattle.engine.specs.Grouping use TellGroups, firsts_of
 from Rattle.engine.specs.Keys use IsKeyIfAny, likeness
@@ -32,12 +32,12 @@ gather-gather-returns facts before gathered =
         (grind facts.place_rows-placed.ensures.value) λ rows_for within tallied.
           grind (facts.feed_all.ensures.value rows_for (grind within) (grind tallied)))
 
-pub gather-gather_hashed-returns {𝓁} : gather-gather_hashed-returns-goal {𝓁}
-gather-gather_hashed-returns facts before rows is_hashed gathered =
+pub gather-gather_listed-returns {𝓁} : gather-gather_listed-returns-goal {𝓁}
+gather-gather_listed-returns facts before rows listed gathered =
     grind
       (rows_gathered (is_likeness facts.args.keys.now facts.args.table) facts.args.table facts.args.aggs.now
-        facts.args.gathered.old facts.args.gathered.new facts.place_hashed-placed.result before rows gathered
-        (grind (facts.place_hashed-placed.ensures.value rows is_hashed)) λ rows_for within tallied.
+        facts.args.gathered.old facts.args.gathered.new facts.place_listed-placed.result before rows gathered
+        (grind (facts.place_listed-placed.ensures.value rows listed)) λ rows_for within tallied.
           grind (facts.feed_all.ensures.value rows_for (grind within) (grind tallied)))
 
 pub gather-place_groups-loop-it-preserved {𝓁} : gather-place_groups-loop-it-preserved-goal {𝓁}

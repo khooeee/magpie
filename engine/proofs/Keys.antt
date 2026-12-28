@@ -7,7 +7,7 @@ from Rattle.core.specs.Lemmas.Traits.Cmp use list_ties
 from Rattle.core.specs.Traits.Cmp use is_eq, nat_cmp
 from Rattle.engine.crate.needs use
     keys-deciding-loop-key-preserved-goal, keys-deciding-returns-goal, keys-is_same-returns-in-Some-goal
-from Rattle.engine.specs.Lemmas.Deciding use all_decided, key_decided, key_found
+from Rattle.engine.specs.Lemmas.Deciding use all_decided, key_decided, key_first, key_found
 from std.List use [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Logic use inl, inr
 from std.Path use refl
@@ -21,8 +21,11 @@ keys-deciding-loop-key-preserved facts =
       λ table one other.
         elim facts.if-not-is_spare.branch [
           | inl way ↦
-              grind
-                (key_found keys table one other done facts.loop-key.found (before table one other) key)
+              let it = before table one other in
+              elim way.if-saved-most.branch [
+                | inl most ↦ grind (key_first keys table one other done facts.loop-key.found it key)
+                | inr less ↦ grind (key_found keys table one other done facts.loop-key.found it key)
+              ]
           | inr way ↦
               let (decides, no_column) = facts.is_spare.ensures.value grind in
               grind
