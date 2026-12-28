@@ -11,7 +11,7 @@ from Rattle.engine.specs.Lemmas.Keys use is_likeness
 from Rattle.engine.specs.Lemmas.Lists use keep_map, keep_same
 from Rattle.engine.specs.Lemmas.Sharing use more_shares
 from Rattle.engine.specs.Lemmas.Splitting use wanted_everywhere
-from Rattle.engine.specs.Parts use HasValuesOf, HaveSameGroups, by_value, known_in, known_rows
+from Rattle.engine.specs.Parts use HaveGroupsOf, HaveSameGroups, by_value, known_in, known_rows
 from Rattle.engine.specs.Progress use among, known
 from Rattle.engine.specs.Scanning use stored
 from Rattle.engine.specs.Splitting use in_buckets
@@ -55,6 +55,14 @@ mod _ (like : Likeness) (laws : IsEquivalence like.alike) where
       let there : among like.alike row rows ≡ true = sym (among_same laws before row rows alike) ∙ is_there in
       grind (same, there, distinct_append laws rows row)
 
+  pub shares_join : (table : RefValue Table) (rows more : List ℕ) (shares later : List Share)
+      → HaveGroupsOf like table rows shares
+      → HaveGroupsOf like table more later
+      → HaveGroupsOf like table (rows ++ more) (shares ++ later)
+  shares_join table rows more shares later (kept, same, are) (others, same_later, are_later) =
+      (kept ++ others, groups_join rows more kept others same same_later,
+        more_shares like [] table kept others shares later are are_later)
+
 -- ---- Values
 
 same_nulls : (one other : Value) → same one other ≡ true → is_null one ≡ is_null other
@@ -75,7 +83,7 @@ mod _ (value : Expr) (table : RefValue Table) where
   alike_is one other = grind
 
   -- The groups whose value isn't null are as many as the values.
-  as_many : (rows : List ℕ)
+  pub as_many : (rows : List ℕ)
       → length (known_rows value table (distinct like.alike rows))
         ≡ length (distinct same (known (map (eval value) (stored table rows))))
   as_many rows =
@@ -103,12 +111,3 @@ mod _ (value : Expr) (table : RefValue Table) where
       Perm-length-eq (wanted_everywhere (is_likeness [ record { now = value } ] table) is_known kept buckets all)
       ∙ ap (λ firsts. length (known_rows value table firsts)) same
       ∙ as_many rows
-
-  pub values_join : (rows more : List ℕ) (shares later : List Share)
-      → HasValuesOf value table rows shares
-      → HasValuesOf value table more later
-      → HasValuesOf value table (rows ++ more) (shares ++ later)
-  values_join rows more shares later (kept, same, are) (others, same_later, are_later) =
-      let laws = (is_likeness [ record { now = value } ] table).laws in
-      (kept ++ others, groups_join like laws rows more kept others same same_later,
-        more_shares like [] table kept others shares later are are_later)

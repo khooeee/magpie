@@ -1,0 +1,133 @@
+-- Marks on the first row of each value that a group has. They add up to the group's `COUNT(DISTINCT ..)`.
+
+from Prim.Native.Nat use ℕ, ◌<◌
+from Rattle.core.specs.Sequences.Sorting use Each
+from Rattle.engine.specs.Aggregates use distinct
+from Rattle.engine.specs.Answer use IsAnswer
+from Rattle.engine.specs.Expressions use eval
+from Rattle.engine.specs.First use Reads, have_same
+from Rattle.engine.specs.Keys use Likeness, alike_by
+from Rattle.engine.specs.Progress use among
+from Rattle.engine.specs.Scanning use scanned
+from Rattle.engine.specs.Sharing use rows_in
+from Rattle.engine.specs.Values use is_null, same
+from Rattle.engine.types use
+    column-Column as Column, column-Table as Table, expr-CmpOp as CmpOp, expr-Expr as Expr, expr-Literal as Literal,
+    plan-Agg as Agg, plan-AggFn as AggFn, plan-Grouping as Grouping, plan-Query as Query, row-Row as Row
+from RattleGenerated.Prelude use ⊤
+from RattleIntegers.Integer use pos, ℤ, ◌-ℤ◌
+from RattleOwnership.References use RefValue
+from native.Bool use eqb
+from native.List use get_elem?, length, replicate, set
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- ---- Pairs of a key and a value
+
+abbrev pub same_pair : List Expr → Expr → RefValue Table → (one other : ℕ) → Bool
+same_pair keys value table one other =
+    have_same keys table one other && same (eval value (Row.Stored table one)) (eval value (Row.Stored table other))
+
+-- Rows on which the keys that were found are the same have the same key and the same value.
+abbrev pub TellPairsApart : List Expr → Expr → (found : List (RefValue Expr)) → Type 0
+TellPairsApart keys value found =
+    (table : RefValue Table) (one other : ℕ) → alike_by found table one other ≡ same_pair keys value table one other
+
+-- In a bucket, the first row of each group.
+abbrev pub firsts_in : Likeness → List ℕ → (bucket : ℕ) → List ℕ
+firsts_in like rows bucket = distinct like.alike (rows_in like bucket rows)
+
+-- ---- Marks
+
+-- A null isn't counted.
+abbrev pub mark_of : Expr → RefValue Table → ℕ → ℤ
+mark_of value table row = cond (is_null (eval value (Row.Stored table row))) (pos 0) (pos 1)
+
+abbrev pub marked : (mark_for : ℕ → ℤ) → List ℕ → List (ℕ × ℤ)
+marked mark_for = map λ row. (row, mark_for row)
+
+abbrev pub all_in : {A : Type 0} → List (List A) → List A
+all_in [] = []
+all_in (some_of_them ∷ rest) = some_of_them ++ all_in rest
+
+-- What is at a row once these marks were written, where it had `mark` before.
+abbrev pub written : List (ℕ × ℤ) → (mark : ℤ) → (row : ℕ) → ℤ
+written [] mark _ = mark
+written (it ∷ rest) mark row = written rest (cond (eqb it.0 row) it.1 mark) row
+
+abbrev pub Writes : List (ℕ × ℤ) → (old new : List ℤ) → Type 0
+Writes found old new =
+    (row : ℕ) (mark : ℤ) → get_elem? old row ≡ some mark → get_elem? new row ≡ some (written found mark row)
+
+-- So these are at the first `count` rows, where each had `other` before.
+abbrev pub HaveWritten : (count : ℕ) (other : ℤ) → List (ℕ × ℤ) → List ℤ → Type 0
+HaveWritten count other found marks = (row : ℕ) → row < count → get_elem? marks row ≡ some (written found other row)
+
+abbrev pub mark_at : (other : ℤ) (mark_for : ℕ → ℤ) (firsts : List ℕ) → ℕ → ℤ
+mark_at other mark_for firsts row = cond (among eqb row firsts) (mark_for row) other
+
+-- These first rows have a mark, and the others of the first `count` rows have `other`.
+abbrev pub HaveMarks : (count : ℕ) (other : ℤ) (mark_for : ℕ → ℤ) (firsts : List ℕ) → List ℤ → Type 0
+HaveMarks count other mark_for firsts marks =
+    (row : ℕ) → row < count → get_elem? marks row ≡ some (mark_at other mark_for firsts row)
+
+-- ---- The query that adds them up
+
+abbrev pub ArgumentsRead : (read : List Bool) → List Agg → Type 0
+ArgumentsRead read = Each λ (agg : Agg). Reads read agg.argument
+
+abbrev pub ReadsOnly : (read : List Bool) → Option Expr → Grouping → Type 0
+ReadsOnly read filter grouping =
+    elim filter [ none ↦ ⊤ | some condition ↦ Reads read condition ]
+    × Each (Reads read) grouping.keys
+    × ArgumentsRead read grouping.aggs
+
+-- If there is no other aggregate, then the other rows are left out.
+abbrev pub other_mark : List Agg → ℤ
+other_mark aggs = cond (eqb (length aggs) 1) (pos 0 -ℤ pos 1) (pos 0)
+
+abbrev pub has_mark : (slot : ℕ) → Expr
+has_mark slot = Expr.Compare CmpOp.Ge (Expr.Slot slot) (Expr.Constant (Literal.Int (pos 0)))
+
+abbrev pub adds_marks : (slot : ℕ) → Agg
+adds_marks slot = record { function = AggFn.Sum; argument = Expr.Slot slot }
+
+abbrev pub with_marks : Grouping → (place slot : ℕ) → Grouping
+with_marks grouping place slot = record { keys = grouping.keys; aggs = set grouping.aggs place (adds_marks slot) }
+
+abbrev pub recounted_by : Query → Grouping → (place slot : ℕ) → Query
+recounted_by query grouping place slot = record {
+  filter = cond (eqb (length grouping.aggs) 1) (some (has_mark slot)) query.filter;
+  grouping = some (with_marks grouping place slot);
+  having = query.having;
+  order = query.order;
+  project = query.project;
+  limit = query.limit;
+  offset = query.offset;
+}
+
+abbrev pub recounted : Query → (place slot : ℕ) → Query
+recounted query place slot =
+    elim query.grouping [ none ↦ query | some grouping ↦ recounted_by query grouping place slot ]
+
+abbrev pub with_column : RefValue Table → Column → RefValue Table
+with_column table column = record { now = record { rows = table.now.rows; columns = table.now.columns ++ [ column ] } }
+
+-- These are the marks for the aggregate in this place, which is a `COUNT(DISTINCT ..)`.
+abbrev pub AreMarksFor : Query → RefValue Table → (place : ℕ) → List ℤ → Type 0
+AreMarksFor query table place marks =
+    (grouping : Grouping)
+    × (agg : Agg)
+    × (query.grouping ≡ some grouping)
+    × (get_elem? grouping.aggs place ≡ some agg)
+    × (agg.function ≡ AggFn.CountDistinct)
+    × (eqb (length grouping.keys) 0 ≡ false)
+    × ReadsOnly (replicate (length table.now.columns) true) query.filter grouping
+    × HaveMarks table.now.rows (other_mark grouping.aggs) (mark_of agg.argument table)
+      (distinct (same_pair grouping.keys agg.argument table) (scanned query.filter table 0 table.now.rows)) marks
+
+-- What answers the one query answers the other too.
+abbrev pub AnswersToo : (query : Query) (table : RefValue Table) (other : Query) (other_table : RefValue Table) → Type 0
+AnswersToo query table other other_table = (answer : _) → IsAnswer query table answer → IsAnswer other other_table answer

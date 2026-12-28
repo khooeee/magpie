@@ -5,6 +5,7 @@ use crate::choose::best_rows;
 use crate::column::Table;
 use crate::eval::eval_all;
 use crate::plan::Query;
+use crate::recount::recount;
 use crate::row::Row;
 use crate::split::best_groups;
 use crate::value::Value;
@@ -58,9 +59,12 @@ pub fn show<'a>(query: &'a Query, table: &'a Table, rows: &[usize]) -> Vec<Vec<V
     answer
 }
 
-pub fn run<'a>(query: &'a Query, table: &'a Table, threads: usize) -> Vec<Vec<Value<'a>>>
-    ensures { specs.IsAnswer query.now table result }
+/// Answers the query as it was given. It and the table may be left with marks to add up.
+pub fn run<'a>(query: &'a mut Query, table: &'a mut Table, threads: usize) -> Vec<Vec<Value<'a>>>
+    ensures { specs.IsAnswer query.old (record { now = table.old }) result }
 {
+    recount(query, table, threads);
+    let (query, table): (&'a Query, &'a Table) = (query, table);
     let grouping = match &query.grouping {
         None => return show(query, table, &choose(query, table, threads)),
         Some(grouping) => grouping,

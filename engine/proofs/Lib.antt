@@ -12,9 +12,11 @@ pub mod Groups
 pub mod Hashes
 pub mod Keys
 pub mod Like
+pub mod Marks
 pub mod Narrow
 pub mod Offer
 pub mod Place
+pub mod Recount
 pub mod Regex
 pub mod Repeats
 pub mod Run

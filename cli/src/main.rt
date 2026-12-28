@@ -48,10 +48,11 @@ fn query(options: &Options) -> Result<(), String> {
         _ => return Err(String::from("query needs one SQL statement in quotes")),
     };
     let start = Instant::now();
-    let prepared = prepare(&options.db, sql)?;
+    let mut prepared = prepare(&options.db, sql)?;
+    let names = prepared.names();
     let rows = prepared.run();
     let taken = start.elapsed();
-    print(&if options.tsv { render_tsv(&rows) } else { render_aligned(prepared.names(), &rows) })?;
+    print(&if options.tsv { render_tsv(&rows) } else { render_aligned(&names, &rows) })?;
     if options.time {
         print_error(&format!("{}.{:03} ms\n", taken.as_millis(), taken.as_micros() % 1000));
     }

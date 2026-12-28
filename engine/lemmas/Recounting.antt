@@ -1,0 +1,162 @@
+-- The sum of its marks is the number of a group's values.
+
+from Prim.Native.Nat use ℕ, ◌-◌, ◌<◌
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_end
+from Rattle.core.specs.Sequences.Sorting use Each
+from Rattle.engine.specs.Aggregates use aggregate, distinct, keep, total
+from Rattle.engine.specs.Answer use meets
+from Rattle.engine.specs.Best use IsRising
+from Rattle.engine.specs.Conditions use is_true, test
+from Rattle.engine.specs.Expressions use eval
+from Rattle.engine.specs.First use Reads, have_same
+from Rattle.engine.specs.Lemmas.Adding use numbers_at, same_numbers, sum_of, total_marks, total_of_firsts
+from Rattle.engine.specs.Lemmas.Agreeing use all_below, keep_within, same_laws
+from Rattle.engine.specs.Lemmas.Lists use keep_keep, keep_same
+from Rattle.engine.specs.Lemmas.Narrowing use keep_swap
+from Rattle.engine.specs.Lemmas.Pairing use as_many_pairs, same_firsts
+from Rattle.engine.specs.Lemmas.Present use all_there, each_weaker, firsts_kept, is_in, is_in_kept, present
+from Rattle.engine.specs.Lemmas.Rising use all_pass, each_distinct, each_kept, numbers_rise, rising_kept
+from Rattle.engine.specs.Lemmas.Widening use same_scanned
+from Rattle.engine.specs.Marks use HaveMarks, has_mark, mark_at, mark_of, same_pair, with_column
+from Rattle.engine.specs.Parts use known_rows
+from Rattle.engine.specs.Scanning use numbers, scanned, stored
+from Rattle.engine.specs.Values use is_null
+from Rattle.engine.types use
+    column-Column as Column, column-Table as Table, expr-CmpOp as CmpOp, expr-Expr as Expr, plan-AggFn as AggFn, row-Row as Row,
+    value-Value as Value
+from RattleGenerated.Prelude use ⊤
+from RattleIntegers.Integer use pos, ℤ, ◌-ℤ◌
+from RattleOwnership.References use RefValue
+from native.List use length, replicate
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], map, ◌∷◌
+from std.Logic use ◌≢◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- What the rows without a mark have. If there is no other aggregate, then it leaves them out.
+abbrev pub other : (is_alone : Bool) → ℤ
+other is_alone = cond is_alone (pos 0 -ℤ pos 1) (pos 0)
+
+has_none : (is_there is_null : Bool)
+    → is_true (test CmpOp.Ge (Value.Int (cond is_there (cond is_null (pos 0) (pos 1)) (pos 0 -ℤ pos 1))) (Value.Int (pos 0))) ≡ is_there
+has_none true true = refl
+has_none true false = refl
+has_none false _ = refl
+
+mod _ (filter : Option Expr) (keys : List Expr) (value : Expr) (table : RefValue Table) where
+  abbrev count : ℕ
+  count = table.now.rows
+
+  abbrev rows : List ℕ
+  rows = scanned filter table 0 count
+
+  abbrev alike : ℕ → ℕ → Bool
+  alike = have_same keys table
+
+  abbrev pub firsts : List ℕ
+  firsts = distinct (same_pair keys value table) rows
+
+  -- If there is no other aggregate, then only the rows with a mark are left.
+  abbrev pub left_rows : (is_alone : Bool) → List ℕ
+  left_rows is_alone = cond is_alone firsts rows
+
+  rows_rise : IsRising rows
+  rows_rise = rising_kept _ (numbers 0 (count - 0)) (numbers_rise 0 (count - 0))
+
+  rows_below : Each (λ row. row < count) rows
+  rows_below = each_kept (λ row. row < count) _ (numbers 0 (count - 0)) (all_below count)
+
+  left_below : (is_alone : Bool) → Each (λ row. row < count) (left_rows is_alone)
+  left_below true = each_distinct (λ row. row < count) (same_pair keys value table) rows rows_below
+  left_below false = rows_below
+
+  -- ---- Which rows are left
+
+  abbrev meets_filter : ℕ → Bool
+  meets_filter row = meets filter (Row.Stored table row)
+
+  first_meets : (row : ℕ) → is_in firsts row ≡ true → meets_filter row ≡ true
+  first_meets row =
+      present (λ row. meets_filter row ≡ true) firsts row
+        (each_distinct (λ row. meets_filter row ≡ true) (same_pair keys value table) rows
+          (all_pass meets_filter (numbers 0 (count - 0))))
+
+  first_rows : keep (is_in firsts) (numbers 0 (count - 0)) ≡ firsts
+  first_rows =
+      keep_same (is_in firsts) (λ row. meets_filter row && is_in firsts row)
+        (λ row. by_bool (is_in firsts row) (λ e. grind (e, first_meets row e)) λ e. grind e) (numbers 0 (count - 0))
+      ∙ sym (keep_keep (is_in firsts) meets_filter (numbers 0 (count - 0)))
+      ∙ firsts_kept (same_pair keys value table) rows rows_rise
+
+  pub same_groups_left : (is_alone : Bool) → distinct alike (left_rows is_alone) ≡ distinct alike rows
+  same_groups_left true = same_firsts keys value table rows
+  same_groups_left false = refl
+
+  -- ---- The sum in each group
+
+  own_row : (some_rows : List ℕ) (row : ℕ) → is_in some_rows row ≡ true → keep (alike row) some_rows ≢ []
+  own_row some_rows row e is_empty =
+      absurd (grind (is_in_kept (alike row) some_rows row, (same_laws keys table).refl row, e, is_empty))
+
+  sum_is : (is_alone : Bool) (row : ℕ)
+      → total (numbers_at (mark_at (other is_alone) (mark_of value table) firsts) (keep (alike row) (left_rows is_alone)))
+        ≡ pos (length (known_rows value table (keep (alike row) firsts)))
+  sum_is true row =
+      let mark_for = mark_of value table in
+      let own = keep (alike row) firsts in
+      ap total
+        (same_numbers (mark_at (other true) mark_for firsts) mark_for own
+          (each_weaker (λ row. is_in firsts row ≡ true) (λ row. mark_at (other true) mark_for firsts row ≡ mark_for row)
+            (λ row e. grind e) own (each_kept (λ row. is_in firsts row ≡ true) (alike row) firsts (all_there firsts))))
+      ∙ total_marks value table own
+  sum_is false row =
+      total_of_firsts (mark_of value table) firsts (keep (alike row) rows)
+      ∙ ap (λ some_rows. total (numbers_at (mark_of value table) some_rows))
+        (keep_swap (is_in firsts) (alike row) rows
+          ∙ ap (keep (alike row)) (firsts_kept (same_pair keys value table) rows rows_rise))
+      ∙ total_marks value table (keep (alike row) firsts)
+
+  -- ---- With the marks as a column
+
+  mod _ (marks : List ℤ) where
+    abbrev wider : RefValue Table
+    wider = with_column table (Column.Int16 marks)
+
+    abbrev slot : Expr
+    slot = Expr.Slot (length table.now.columns)
+
+    mod _ (is_alone : Bool) (are : HaveMarks count (other is_alone) (mark_of value table) firsts marks) where
+      mark_there : (row : ℕ) → row < count
+          → eval slot (Row.Stored wider row) ≡ Value.Int (mark_at (other is_alone) (mark_of value table) firsts row)
+      mark_there row within = grind (are row within, at_end table.now.columns (Column.Int16 marks))
+
+      marks_there : (some_rows : List ℕ) → Each (λ row. row < count) some_rows
+          → map (eval slot) (stored wider some_rows) ≡ numbers_at (mark_at (other is_alone) (mark_of value table) firsts) some_rows
+      marks_there [] _ = refl
+      marks_there (row ∷ rest) it = grind (mark_there row it.0, marks_there rest it.1)
+
+    pub are_left : (is_alone : Bool) → HaveMarks count (other is_alone) (mark_of value table) firsts marks
+        → elim filter [ none ↦ ⊤ | some condition ↦ Reads (replicate (length table.now.columns) true) condition ]
+        → scanned (cond is_alone (some (has_mark (length table.now.columns))) filter) wider 0 count ≡ left_rows is_alone
+    are_left true are _ =
+        keep_within (λ row. row < count) (λ row. meets (some (has_mark (length table.now.columns))) (Row.Stored wider row)) (is_in firsts)
+          (λ row within.
+            ap (λ value. is_true (test CmpOp.Ge value (Value.Int (pos 0)))) (mark_there true are row within)
+            ∙ has_none (is_in firsts row) (is_null (eval value (Row.Stored table row))))
+          (numbers 0 (count - 0)) (all_below count)
+        ∙ first_rows
+    are_left false _ reads = same_scanned table (Column.Int16 marks) filter reads 0 count
+
+    pub marks_add_up : (is_alone : Bool) → HaveMarks count (other is_alone) (mark_of value table) firsts marks → (row : ℕ)
+        → is_in (left_rows is_alone) row ≡ true
+        → aggregate AggFn.Sum (map (eval slot) (stored wider (keep (alike row) (left_rows is_alone))))
+          ≡ aggregate AggFn.CountDistinct (map (eval value) (stored table (keep (alike row) rows)))
+    marks_add_up is_alone are row is_there =
+        let own = keep (alike row) (left_rows is_alone) in
+        let marks_for = mark_at (other is_alone) (mark_of value table) firsts in
+        ap (aggregate AggFn.Sum)
+          (marks_there is_alone are own (each_kept (λ row. row < count) (alike row) (left_rows is_alone) (left_below is_alone)))
+        ∙ sum_of marks_for own (own_row (left_rows is_alone) row is_there)
+        ∙ ap Value.Int (sum_is is_alone row ∙ ap pos (as_many_pairs keys value table rows row))

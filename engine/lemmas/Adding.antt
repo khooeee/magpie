@@ -1,0 +1,53 @@
+-- Marks add up to the number of rows whose value isn't null.
+
+from Prim.Native.Nat use ℕ
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
+from Rattle.core.specs.Sequences.Sorting use Each
+from Rattle.engine.specs.Aggregates use aggregate, keep, total
+from Rattle.engine.specs.Expressions use eval
+from Rattle.engine.specs.Marks use mark_at, mark_of
+from Rattle.engine.specs.Parts use known_rows
+from Rattle.engine.specs.Progress use among, known
+from Rattle.engine.specs.Values use is_null
+from Rattle.engine.types use
+    column-Table as Table, expr-Expr as Expr, plan-AggFn as AggFn, row-Row as Row, value-Value as Value
+from RattleIntegers.Integer use pos, ℤ
+from RattleOwnership.References use RefValue
+from native.Bool use eqb
+from native.List use length
+from std.List use List, [], map, ◌∷◌
+from std.Logic use ◌≢◌
+from std.Path use ap, refl, ◌≡◌
+
+abbrev pub numbers_at : (mark_for : ℕ → ℤ) → List ℕ → List Value
+numbers_at mark_for = map λ row. Value.Int (mark_for row)
+
+all_known : (mark_for : ℕ → ℤ) (rows : List ℕ) → known (numbers_at mark_for rows) ≡ numbers_at mark_for rows
+all_known _ [] = refl
+all_known mark_for (row ∷ rest) = ap (Value.Int (mark_for row) ∷◌) (all_known mark_for rest)
+
+pub sum_of : (mark_for : ℕ → ℤ) (rows : List ℕ) → rows ≢ []
+    → aggregate AggFn.Sum (numbers_at mark_for rows) ≡ Value.Int (total (numbers_at mark_for rows))
+sum_of _ [] some_rows = absurd (some_rows refl)
+sum_of mark_for (row ∷ rest) _ = grind (all_known mark_for (row ∷ rest))
+
+pub total_marks : (value : Expr) (table : RefValue Table) (rows : List ℕ)
+    → total (numbers_at (mark_of value table) rows) ≡ pos (length (known_rows value table rows))
+total_marks _ _ [] = refl
+total_marks value table (row ∷ rest) =
+    by_bool (is_null (eval value (Row.Stored table row))) (λ e. grind (e, total_marks value table rest))
+      λ e. grind (e, total_marks value table rest)
+
+-- Where the other rows have 0, they add nothing.
+pub total_of_firsts : (mark_for : ℕ → ℤ) (firsts rows : List ℕ)
+    → total (numbers_at (mark_at (pos 0) mark_for firsts) rows)
+      ≡ total (numbers_at mark_for (keep (λ row. among eqb row firsts) rows))
+total_of_firsts _ _ [] = refl
+total_of_firsts mark_for firsts (row ∷ rest) =
+    by_bool (among eqb row firsts) (λ e. grind (e, total_of_firsts mark_for firsts rest))
+      λ e. grind (e, total_of_firsts mark_for firsts rest)
+
+pub same_numbers : (one other : ℕ → ℤ) (rows : List ℕ) → Each (λ row. one row ≡ other row) rows
+    → numbers_at one rows ≡ numbers_at other rows
+same_numbers _ _ [] _ = refl
+same_numbers one other (row ∷ rest) it = grind (it.0, same_numbers one other rest it.1)

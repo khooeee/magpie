@@ -1,0 +1,154 @@
+-- One row of each group is marked.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Marks ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
+from Rattle.core.specs.Lemmas.Traits.Clone use equal_copies
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set_other, at_set_same
+from Rattle.engine.crate.needs use
+    marks-mark_rows-loop-found-init-goal, marks-mark_rows-loop-found-preserved-goal, marks-mark_rows-returns-goal, marks-marks_in-loop-bucket-preserved-goal,
+    marks-marks_in-returns-goal, marks-set_marks-loop-it-preserved-goal, marks-share_firsts-returns-goal
+from Rattle.engine.specs.Grouping use firsts_of
+from Rattle.engine.specs.Keys use likeness
+from Rattle.engine.specs.Lemmas.Counting use shares_join
+from Rattle.engine.specs.Lemmas.Keys use is_likeness
+from Rattle.engine.specs.Lemmas.Lists use map_append
+from Rattle.engine.specs.Lemmas.Marking use all_in_append, in_a_bucket, written_append, written_marked
+from Rattle.engine.specs.Lemmas.Scanning use scanned_join
+from Rattle.engine.specs.Lemmas.Splitting use buckets_join
+from Rattle.engine.specs.Marks use HaveWritten, Writes, all_in, firsts_in, mark_of, marked, written
+from Rattle.engine.specs.Parts use HaveGroupsOf
+from Rattle.engine.specs.Progress use among
+from Rattle.engine.specs.Scanning use scanned
+from Rattle.engine.specs.Sharing use AreSharesOf
+from Rattle.engine.specs.Splitting use in_buckets
+from RattleIntegers.Integer use ℤ
+from RattleLanguage.Target use address_space
+from native.Bool use eqb
+from native.List use get_elem?, replicate
+from std.Bool use cond
+from std.List use [], append-nil, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub marks-share_firsts-returns {𝓁} : marks-share_firsts-returns-goal {𝓁}
+marks-share_firsts-returns facts =
+    let args = facts.args in
+    let like = likeness args.keys.now args.table in
+    let middle = facts.middle.result in
+    let low : args.from ≤ middle = grind in
+    let high : middle ≤ args.to = grind in
+    subst (λ shares. HaveGroupsOf like args.table (scanned args.filter.now args.table args.from args.to) shares) (sym facts.append.ensures.elements)
+      (subst (λ rows. HaveGroupsOf like args.table rows (facts.join-first.result.0 ++ facts.join-first.result.1))
+        (scanned_join args.filter.now args.table args.from middle args.to low high)
+        (shares_join like (is_likeness args.keys.now args.table).laws args.table _ _ _ _ facts.join-first.ensures.value.0.lower
+          facts.join-first.ensures.value.1.lower))
+
+same_everywhere : (count : ℕ) (mark : ℤ) (row : ℕ) → row < count → get_elem? (replicate count mark) row ≡ some mark
+unfolding replicate
+same_everywhere zero _ _ within = absurd omega
+same_everywhere (suc _) _ zero _ = refl
+same_everywhere (suc count) mark (suc row) within = same_everywhere count mark row omega
+
+pub marks-mark_rows-loop-found-init {𝓁} : marks-mark_rows-loop-found-init-goal {𝓁}
+marks-mark_rows-loop-found-init facts new writes row within =
+    writes row facts.args.other
+      (ap (λ marks. get_elem? marks row) (equal_copies _ _ facts.vec!from_elem-marks.ensures.elements)
+        ∙ same_everywhere facts.args.table.now.rows facts.args.other row within)
+
+pub marks-mark_rows-loop-found-preserved {𝓁} : marks-mark_rows-loop-found-preserved-goal {𝓁}
+marks-mark_rows-loop-found-preserved facts new writes =
+    let found = facts.in-Some.field-0.now in
+    let later = all_in facts.borrow-next.new in
+    let first = facts.set_marks.ensures.value in
+    (facts.loop-found.invariant new λ row mark at.
+        subst (λ found. get_elem? new row ≡ some (written found mark row)) {x = found ++ later} {y = all_in facts.loop-found.found-iterator} grind
+          (writes row _ (first row mark at)
+            ∙ ap some
+              (ap (λ found. written later (written found mark row) row) (facts.deref-2.ensures.value) ∙ sym (written_append found later mark row))))
+
+pub marks-mark_rows-returns {𝓁} : marks-mark_rows-returns-goal {𝓁}
+marks-mark_rows-returns facts row within =
+    let args = facts.args in
+    let like = likeness args.keys.now args.table in
+    let mark_for = mark_of args.value.now args.table in
+    let is_like = is_likeness args.keys.now args.table in
+    let (kept, same, are) = facts.share_firsts-shares.ensures.value in
+    let found = in_buckets (firsts_in like kept) 0 256 in
+    let marks = facts.loop-found.marks in
+    let all : HaveWritten args.table.now.rows args.other (all_in facts.marks_in.result) marks =
+      subst (λ found. HaveWritten args.table.now.rows args.other (all_in found) marks) {x = facts.into_iter.result} {y = facts.marks_in.result} grind
+        (facts.loop-found.invariant marks (subst (λ found. Writes (all_in found) marks marks) {x = []} {y = facts.loop-found.found-iterator} grind λ _ _ at. at)) in
+    all row within
+    ∙ ap some
+      (ap (λ found. written found args.other row) (facts.marks_in.ensures.value kept grind (subst (AreSharesOf like [] args.table kept) (sym facts.deref.ensures.value) are))
+        ∙ written_marked mark_for found args.other row
+        ∙ ap (λ is_there. cond is_there (mark_for row) args.other)
+          (in_a_bucket is_like kept 256 refl row ∙ ap (among eqb row) same))
+
+pub marks-marks_in-loop-bucket-preserved {𝓁} : marks-marks_in-loop-bucket-preserved-goal {𝓁}
+marks-marks_in-loop-bucket-preserved facts =
+    let args = facts.args in
+    let like = likeness args.keys.now args.table in
+    let mark_for = mark_of args.value.now args.table in
+    let bucket = facts.loop-bucket.bucket in
+    let marks = facts.loop-bucket.marks in
+    let (low, is) = facts.loop-bucket.invariant in
+    let count = bucket - args.from in
+    let next : (bucket + 1) % address_space facts.target ≡ suc bucket = grind in
+    (omega only (low, next),
+      λ rows small are.
+        let more = facts.put_together.ensures.value rows grind are in
+        let found = in_buckets (firsts_in like rows) args.from count in
+        ap all_in facts.push.ensures.value
+        ∙ all_in_append marks [ facts.marks_of.result ]
+        ∙ ap (all_in marks ++◌)
+          (append-nil facts.marks_of.result ∙ facts.marks_of.ensures.value
+            ∙ ap (marked mark_for) (ap firsts_of facts.deref.ensures.value ∙ more.0.0))
+        ∙ ap (◌++ marked mark_for (firsts_in like rows bucket)) (is rows small are)
+        ∙ sym (map_append _ found (firsts_in like rows bucket))
+        ∙ ap (λ last. marked mark_for (found ++ firsts_in like rows last)) {x = bucket} {y = args.from + count} omega
+        ∙ ap (λ count. marked mark_for (in_buckets (firsts_in like rows) args.from count))
+          {x = suc count} {y = (bucket + 1) % address_space facts.target - args.from} (omega only (low, next)))
+
+pub marks-marks_in-returns {𝓁} : marks-marks_in-returns-goal {𝓁}
+marks-marks_in-returns facts rows small are =
+    let args = facts.args in
+    let middle = facts.middle.result in
+    let low : args.from ≤ middle = grind in
+    let high : middle ≤ args.to = grind in
+    let mark_for = mark_of args.value.now args.table in
+    let list = firsts_in (likeness args.keys.now args.table) rows in
+    let first = middle - args.from in
+    let second = args.to - middle in
+    ap all_in facts.append.ensures.elements
+    ∙ all_in_append facts.join-first.result.0 facts.join-first.result.1
+    ∙ ap (◌++ all_in facts.join-first.result.1) (facts.join-first.ensures.value.0.lower rows omega are)
+    ∙ ap (marked mark_for (in_buckets list args.from first) ++◌) (facts.join-first.ensures.value.1.lower rows small are)
+    ∙ sym (map_append _ (in_buckets list args.from first) (in_buckets list middle second))
+    ∙ ap (λ start. marked mark_for (in_buckets list args.from first ++ in_buckets list start second))
+      {x = middle} {y = args.from + first} omega
+    ∙ ap (marked mark_for) (sym (buckets_join list args.from first second))
+    ∙ ap (λ count. marked mark_for (in_buckets list args.from count)) {x = first + second} {y = args.to - args.from} omega
+
+pub marks-set_marks-loop-it-preserved {𝓁} : marks-set_marks-loop-it-preserved-goal {𝓁}
+marks-set_marks-loop-it-preserved facts new writes =
+    let it = facts.in-Some.field-0.now in
+    let marks = facts.loop-it.marks in
+    let later = facts.borrow-next.new in
+    let changed = facts.borrow-deref_mut.new in
+    let is_set : (row : ℕ) (mark : ℤ) → get_elem? marks row ≡ some mark → get_elem? changed row ≡ some (cond (eqb it.0 row) it.1 mark) =
+      λ row mark at.
+        elim facts.match-get_mut.branch [
+          | inl way ↦
+              by_bool (eqb it.0 row)
+                (λ e. grind (e, at, way.in-Some-get_mut.is, way.end-old, at_set_same marks it.0 it.1))
+                λ e. grind (e, at, way.in-Some-get_mut.is, way.end-old, at_set_other marks it.0 row it.1)
+          | inr way ↦ grind (at, at_bound marks row, way.in-None.is)
+        ] in
+    facts.loop-it.invariant new λ row mark at.
+      subst (λ found. get_elem? new row ≡ some (written found mark row)) {x = it ∷ later} {y = facts.loop-it.it-iterator} grind
+        (writes row (cond (eqb it.0 row) it.1 mark) (is_set row mark at))

@@ -1,0 +1,58 @@
+-- Marks are written at their rows.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
+from Rattle.engine.specs.Aggregates use distinct, keep
+from Rattle.engine.specs.Keys use Likeness
+from Rattle.engine.specs.Lemmas.Keys use IsLikeness
+from Rattle.engine.specs.Lemmas.Lists use keep_append
+from Rattle.engine.specs.Lemmas.Splitting use wanted_everywhere
+from Rattle.engine.specs.Marks use all_in, firsts_in, mark_at, marked, written
+from Rattle.engine.specs.Progress use among
+from Rattle.engine.specs.Splitting use in_buckets
+from RattleIntegers.Integer use ℤ
+from native.Bool use eqb, ltb
+from native.List use Perm-length-eq, length
+from std.Bool use Bool
+from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub written_append : (found more : List (ℕ × ℤ)) (mark : ℤ) (row : ℕ)
+    → written (found ++ more) mark row ≡ written more (written found mark row) row
+written_append [] _ _ _ = refl
+written_append (it ∷ rest) more mark row = written_append rest more _ row
+
+pub all_in_append : {A : Type 0} (one other : List (List A)) → all_in (one ++ other) ≡ all_in one ++ all_in other
+all_in_append [] _ = refl
+all_in_append (first ∷ rest) other =
+    ap (first ++◌) (all_in_append rest other) ∙ sym (append_assoc first (all_in rest) (all_in other))
+
+-- Each row has its own mark, so it doesn't matter in which order they are written.
+pub written_marked : (mark_for : ℕ → ℤ) (rows : List ℕ) (other : ℤ) (row : ℕ)
+    → written (marked mark_for rows) other row ≡ mark_at other mark_for rows row
+written_marked _ [] _ _ = refl
+written_marked mark_for (first ∷ rest) other row =
+    by_bool (eqb first row)
+      (λ e. grind (written_marked mark_for rest (mark_for first) row, e))
+      λ e. grind (written_marked mark_for rest other row, e)
+
+-- ---- A row is in one of the buckets
+
+keep_buckets : (test : ℕ → Bool) (list_of : ℕ → List ℕ) (start count : ℕ)
+    → in_buckets (λ bucket. keep test (list_of bucket)) start count ≡ keep test (in_buckets list_of start count)
+keep_buckets _ _ _ zero = refl
+keep_buckets test list_of start (suc count) =
+    ap (◌++ keep test (list_of (start + count))) (keep_buckets test list_of start count)
+    ∙ sym (keep_append test (in_buckets list_of start count) (list_of (start + count)))
+
+counted_among : (row : ℕ) (rows : List ℕ) → among eqb row rows ≡ ltb 0 (length (keep (eqb row) rows))
+counted_among _ [] = refl
+counted_among row (first ∷ rest) = by_bool (eqb row first) (λ e. grind e) λ e. grind (counted_among row rest, e)
+
+pub in_a_bucket : {like : Likeness} → IsLikeness like → (rows : List ℕ) (count : ℕ) → count ≡ 256 → (row : ℕ)
+    → among eqb row (in_buckets (firsts_in like rows) 0 count) ≡ among eqb row (distinct like.alike rows)
+in_a_bucket {like} is_like rows count all row =
+    counted_among row (in_buckets (firsts_in like rows) 0 count)
+    ∙ ap (λ list. ltb 0 (length list)) (sym (keep_buckets (eqb row) (firsts_in like rows) 0 count))
+    ∙ ap (ltb 0) (Perm-length-eq (wanted_everywhere is_like (eqb row) rows count all))
+    ∙ sym (counted_among row (distinct like.alike rows))

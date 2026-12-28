@@ -102,14 +102,14 @@ fn shares() -> usize {
 
 impl Prepared {
     /// The headings of the answer's columns.
-    pub fn names(&self) -> &[String] {
-        &self.plan.names
+    pub fn names(&self) -> Vec<String> {
+        self.plan.names.clone()
     }
 
-    pub fn run(&self) -> Vec<Vec<Value<'_>>> {
-        match &self.chosen {
-            Some(rows) => show(&self.plan.query, &self.table, rows),
-            None => run(&self.plan.query, &self.table, shares()),
+    pub fn run(&mut self) -> Vec<Vec<Value<'_>>> {
+        if let Some(rows) = &self.chosen {
+            return show(&self.plan.query, &self.table, rows);
         }
+        run(&mut self.plan.query, &mut self.table, shares())
     }
 }
