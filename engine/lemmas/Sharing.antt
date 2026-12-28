@@ -5,8 +5,8 @@ from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool, equals_itself, nat_total
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set_other, at_set_same, has_some, same_or_not
 from Rattle.core.specs.Traits.Cmp use is_eq
 from Rattle.engine.specs.Keys use Likeness
-from Rattle.engine.specs.Lemmas.Lists use keep_append, keep_map, map_append
-from Rattle.engine.specs.Sharing use AreSharesOf, Spreads, bucket_of, goes_in, going_in, hashed, in_bucket, rows_in
+from Rattle.engine.specs.Lemmas.Lists use keep_append
+from Rattle.engine.specs.Sharing use AreSharesOf, Spreads, bucket_of, goes_in, going_in, in_bucket, rows_in
 from Rattle.engine.types use column-Table as Table, plan-Agg as Agg, share-Share as Share
 from RattleOwnership.References use RefValue
 from native.List use get_elem?, length, length-set, set
@@ -16,10 +16,10 @@ from std.Logic use inl, inr, ◌≢◌
 from std.Option use none, some
 from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
 
-its_bucket : (hash : ℕ) → goes_in (bucket_of hash) hash ≡ true
+pub its_bucket : (hash : ℕ) → goes_in (bucket_of hash) hash ≡ true
 its_bucket hash = ap is_eq (equals_itself nat_total (bucket_of hash))
 
-other_bucket : (bucket hash : ℕ) → bucket ≢ bucket_of hash → goes_in bucket hash ≡ false
+pub other_bucket : (bucket hash : ℕ) → bucket ≢ bucket_of hash → goes_in bucket hash ≡ false
 other_bucket bucket hash differs =
     by_bool (goes_in bucket hash)
       (λ e. absurd (differs (grind e)))
@@ -74,19 +74,8 @@ mod _ (done : List (ℕ × ℕ)) (it : ℕ × ℕ) (old now : List (List (ℕ ×
 -- ---- Rows with their hashes
 
 mod _ (like : Likeness) (bucket : ℕ) where
-  pub hashed_in : (rows : List ℕ) → going_in bucket (hashed like rows) ≡ hashed like (rows_in like bucket rows)
-  hashed_in rows = keep_map (λ (it : ℕ × ℕ). goes_in bucket it.0) (λ row. (like.hash row, row)) rows
-
   pub rows_in_join : (rows more : List ℕ) → rows_in like bucket (rows ++ more) ≡ rows_in like bucket rows ++ rows_in like bucket more
   rows_in_join = keep_append λ row. goes_in bucket (like.hash row)
-
-  pub more_hashed : (rows more : List ℕ)
-      → hashed like (rows_in like bucket (rows ++ more))
-        ≡ hashed like (rows_in like bucket rows) ++ going_in bucket (hashed like more)
-  more_hashed rows more =
-      ap (hashed like) (rows_in_join rows more)
-      ∙ map_append (λ (row : ℕ). (like.hash row, row)) (rows_in like bucket rows) (rows_in like bucket more)
-      ∙ ap (hashed like (rows_in like bucket rows) ++◌) (sym (hashed_in more))
 
 -- ---- Shares
 

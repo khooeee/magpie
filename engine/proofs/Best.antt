@@ -3,7 +3,7 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Best ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use ◌+◌, ◌-◌, ℕ
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌
 from Rattle.core.specs.Lemmas.Traits.Calls use each_call
 from Rattle.core.specs.Sequences.Sort use Sorts
 from Rattle.core.specs.Traits.Cmp use Less
@@ -26,13 +26,12 @@ from std.Path use refl, subst, sym, ◌∙◌, ◌≡◌
 pub best-is_late-returns {𝓁} : best-is_late-returns-goal {𝓁}
 best-is_late-returns facts is_true candidate seen numbered same_keys it =
     let order = facts.args.order.now in
-    let most = facts.in-Some.field-0 in
     let number = facts.args.first in
-    elim facts.match-get.branch [
+    elim facts.match-last_kept.branch [
       | inl way ↦
-          let last = way.in-Some-get.field-0.now in
-          too_late order candidate numbered facts.args.count seen facts.args.best.now most number last grind grind grind
-            (grind (facts.get.ensures.value, way.in-Some-get.is))
+          let last = way.in-Some.field-0.now in
+          too_late order candidate numbered facts.args.count seen facts.args.best.now number last
+            (grind (facts.last_kept.ensures.value way.in-Some.field-0 way.in-Some.is))
             (grind (way.compare_row.ensures.value, same_keys, numbered number))
             it
       | inr way ↦ absurd (grind way)

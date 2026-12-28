@@ -1,0 +1,88 @@
+//! A row often has the same key as the row before it in its bucket. That is seen when it goes in the bucket, while both
+//! rows are at hand, and marked, so that its group needn't be looked for.
+//!
+//! A row is listed as twice its number, and one more if it is marked.
+
+use crate::column::Table;
+use crate::expr::Expr;
+use crate::groups::{Groups, place_row};
+use crate::share::bucket_of;
+use crate::slow::{are_slow, set_key};
+use crate::told::have_same_rest;
+
+ghost { from Prim.Native.Nat use ◌*◌, ◌/◌ };
+ghost { from native.List use length };
+ghost { from std.Option use none };
+
+fn twice(row: usize) -> usize
+    ensures { result ≡ row * 2 }
+{
+    match row.checked_mul(2) {
+        Some(double) => double,
+        None => panic!("a table has too many rows"),
+    }
+}
+
+/// Does a row have the same key as the last one in its bucket?
+#[inline]
+fn repeats(keys: &[&Expr], table: &Table, bucket: &[(u64, usize)], hash: u64, row: usize) -> bool
+    ensures {
+        let like = specs.likeness keys.now table in
+        (rows : List ℕ)
+        → specs.AreListed like none rows bucket.now
+        → hash ≡ like.hash row
+        → result ≡ true
+        → specs.IsRepeat like (specs.last_of none rows) row
+    }
+{
+    match bucket.last() {
+        Some(before) => before.0 == hash && have_same_rest(keys, table, before.1 / 2, row),
+        None => false,
+    }
+}
+
+/// Lists each row in the bucket of its hash.
+pub fn spread_rows(keys: &[&Expr], table: &Table, buckets: &mut Vec<Vec<(u64, usize)>>, hashed: Vec<(u64, usize)>)
+    ensures {
+        let like = specs.likeness keys.now table in
+        (rows more : List ℕ)
+        → hashed ≡ specs.hashed like more
+        → specs.HaveListed like rows buckets.old
+        → specs.HaveListed like (rows ++ more) buckets.new
+    }
+{
+    for (hash, row) in hashed {
+        match buckets.get_mut(bucket_of(hash)) {
+            Some(bucket) => {
+                let listed = if repeats(keys, table, bucket, hash, row) { twice(row) + 1 } else { twice(row) };
+                bucket.push((hash, listed));
+            }
+            None => {}
+        }
+    }
+}
+
+/// The places of the rows in a bucket.
+pub fn place_listed<'a>(
+    keys: &[&'a Expr], table: &'a Table, groups: &mut Groups<'a>, bucket: &[(u64, usize)],
+) -> Vec<(usize, usize)>
+    ensures {
+        let like = specs.likeness keys.now table in
+        (rows : List ℕ) → specs.AreListed like none rows bucket.now → specs.PlacesRows like rows groups.old groups.new result
+    }
+{
+    let (slow, mut key) = (are_slow(keys), Vec::new());
+    let (mut placed, mut place) = (Vec::with_capacity(bucket.len()), 0);
+    for it in bucket {
+        let (hash, listed) = *it;
+        let row = listed / 2;
+        if listed % 2 == 0 {
+            if slow {
+                set_key(&mut key, keys, table, row);
+            }
+            place = place_row(keys, table, groups, hash, row, &key);
+        }
+        placed.push((row, place));
+    }
+    placed
+}

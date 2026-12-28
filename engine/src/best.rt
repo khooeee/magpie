@@ -8,6 +8,7 @@ use std::cmp::Ordering;
 
 ghost { from Prim.Native.Nat use ℕ };
 ghost { from std.List use List, ◌++◌ };
+ghost { from std.Option use some };
 
 /// A row that may be in the answer.
 #[derive(Drop)]
@@ -49,6 +50,17 @@ fn compare_row(order: &[OrderKey], keys: &[Value<'_>], first: usize, other: &Can
     }
 }
 
+/// The last of the rows that are asked for, once there are that many.
+#[inline]
+pub fn last_kept<'b, 'a>(best: &'b Best<'a>, count: Option<usize>) -> Option<&'b Candidate<'a>>
+    ensures { (last : _) → result ≡ some last → specs.IsLastKept count best.now last.now }
+{
+    match count {
+        Some(count) => if best.is_cut && count > 0 { best.rows.get(count - 1) } else { None },
+        None => None,
+    }
+}
+
 /// Are there enough rows that go before this one?
 pub fn is_late(order: &[OrderKey], best: &Best<'_>, count: Option<usize>, keys: &[Value<'_>], first: usize) -> bool
     ensures {
@@ -60,14 +72,7 @@ pub fn is_late(order: &[OrderKey], best: &Best<'_>, count: Option<usize>, keys: 
         → specs.SameFirst (specs.by_row order.now candidate) count (first ∷ seen) seen
     }
 {
-    let count = match count {
-        Some(count) => count,
-        None => return false,
-    };
-    if !best.is_cut || count == 0 {
-        return false;
-    }
-    match best.rows.get(count - 1) {
+    match last_kept(best, count) {
         Some(last) => match compare_row(order, keys, first, last) {
             Ordering::Less => false,
             _ => true,

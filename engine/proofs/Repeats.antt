@@ -1,0 +1,128 @@
+-- Rows are listed in the buckets of their hashes, and the marked ones have the group of the row before them.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Repeats ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌/◌
+from Rattle.core.specs.Sequences.Slice use LendsAt
+from Rattle.engine.crate.needs use
+    repeats-place_listed-loop-it-preserved-goal, repeats-place_listed-returns-goal, repeats-repeats-returns-goal,
+    repeats-spread_rows-loop-hash-preserved-goal, repeats-spread_rows-returns-goal
+from Rattle.engine.specs.Grouping use AreFound, PlacesRows, firsts_of, place_of
+from Rattle.engine.specs.Keys use IsKeyIfAny, likeness
+from Rattle.engine.specs.Lemmas.Finding use row_known
+from Rattle.engine.specs.Lemmas.Keys use is_likeness
+from Rattle.engine.specs.Lemmas.Listing use last_listed, last_one, listed_first, none_listed, one_in_bucket, same_place
+from Rattle.engine.specs.Lemmas.Placing use hashed_first, none_hashed, one_placed
+from Rattle.engine.specs.Sharing use AreListed, HaveListed, IsRepeat, bucket_of, last_of, rows_in
+from native.List use get_elem?, get_elem?-eq-none
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use none, some
+from std.Path use subst, sym, ◌∙◌, ◌≡◌
+
+pub repeats-repeats-returns {𝓁} : repeats-repeats-returns-goal {𝓁}
+repeats-repeats-returns facts rows listed is_hash holds =
+    let like = likeness facts.args.keys.now facts.args.table in
+    elim facts.match-last.branch [
+      | inl way ↦
+          let it = way.in-Some.field-0.now in
+          let (is_last, its_hash) = last_listed like none rows facts.args.bucket.now it listed (grind) in
+          elim way.after-if-before-hash.branch [
+            | inl both ↦ (it.1 / 2, is_last, grind (both.have_same_rest.ensures.value (grind (its_hash, is_hash))))
+            | inr apart ↦ absurd grind
+          ]
+      | inr way ↦ absurd grind
+    ]
+
+pub repeats-spread_rows-loop-hash-preserved {𝓁} : repeats-spread_rows-loop-hash-preserved-goal {𝓁}
+repeats-spread_rows-loop-hash-preserved facts rows more is_hashed before =
+    let like = likeness facts.args.keys.now facts.args.table in
+    let (done, left, split, they_left, listed) = facts.loop-hash.invariant rows more is_hashed before in
+    let now = facts.loop-hash.buckets in
+    let (row, rest, is_left, is_first, is_rest) =
+      hashed_first like left facts.in-Some.field-0 facts.borrow-next.new (grind they_left) in
+    let target = bucket_of (like.hash row) in
+    (done ++ [ row ], rest, grind (split, is_left, append_assoc done [ row ] rest), is_rest,
+      elim facts.match-get_mut.branch [
+        | inl way ↦
+            let bucket = way.in-Some-get_mut.field-0 in
+            let lent : LendsAt facts.deref_mut.result target bucket = grind is_first in
+            let at : get_elem? now target ≡ some bucket.old = grind lent in
+            let it : ℕ × ℕ = (facts.in-Some.field-0.0, way.if-repeats.listed) in
+            let was : AreListed like none (rows_in like target (rows ++ done)) bucket.old = grind (listed.1 target grind, at) in
+            let new = one_in_bucket like (rows ++ done) row now listed bucket.old it at (grind is_first)
+              (elim way.if-repeats.branch [ | inl marked ↦ grind is_first | inr fresh ↦ grind is_first ])
+              (elim way.if-repeats.branch [
+                | inl repeated ↦ λ _.
+                    subst (IsRepeat like (last_of none (rows_in like target (rows ++ done)))) (grind is_first)
+                      (way.repeats.ensures.value (rows_in like target (rows ++ done)) (grind was) (grind is_first) grind)
+                | inr fresh ↦ λ marked. absurd (marked (grind))
+              ]) in
+            subst (λ rows. HaveListed like rows facts.borrow-deref_mut.new) (append_assoc rows done [ row ]) (grind (new, lent))
+        | inr way ↦ absurd (grind (listed.0, get_elem?-eq-none now))
+      ])
+
+pub repeats-spread_rows-returns {𝓁} : repeats-spread_rows-returns-goal {𝓁}
+repeats-spread_rows-returns facts rows more is_hashed before =
+    let like = likeness facts.args.keys.now facts.args.table in
+    let (done, left, split, they_left, listed) = facts.loop-hash.invariant rows more is_hashed before in
+    let nothing : left ≡ [] = none_hashed like left (grind they_left) in
+    let all : done ≡ more = grind (split, nothing, append-nil done) in
+    subst (HaveListed like (rows ++ more)) grind
+      (subst (λ more. HaveListed like (rows ++ more) facts.loop-hash.buckets) all listed)
+
+pub repeats-place_listed-loop-it-preserved {𝓁} : repeats-place_listed-loop-it-preserved-goal {𝓁}
+repeats-place_listed-loop-it-preserved facts =
+    let (no_key, before) = facts.loop-it.invariant in
+    let like = likeness facts.args.keys.now facts.args.table in
+    let is_like = is_likeness facts.args.keys.now facts.args.table in
+    let it = facts.in-Some.field-0.now in
+    let old = facts.args.groups.old in
+    let now = facts.loop-it.groups in
+    let new = facts.if-listed-eq0.groups in
+    let place = facts.if-listed-eq0.place in
+    (elim facts.if-listed-eq0.branch [
+        | inl fresh ↦ elim fresh.if-slow.branch [ | inl way ↦ λ e. absurd (grind e) | inr way ↦ λ e. grind (no_key e) ]
+        | inr marked ↦ λ e. grind (no_key e)
+      ],
+      λ rows listed.
+        let (done, left, split, they_left, places, last_place) = before rows listed in
+        let (row, rest, is_left, is_hash, is_row, mark, later) =
+          listed_first like (last_of none done) left it facts.borrow-next.new
+            (subst (AreListed like (last_of none done) left) grind they_left) in
+        let step : (earlier : List ℕ) → AreFound like earlier old
+            → (rows : List ℕ) → AreFound like rows now
+            → AreFound like (rows ++ [ row ]) new × (place_of like.alike row (firsts_of new.list) ≡ some place) =
+          λ earlier found_earlier rows found.
+            elim facts.if-listed-eq0.branch [
+              | inl fresh ↦
+                  let is_key : IsKeyIfAny like row fresh.if-slow.key =
+                    elim fresh.if-slow.branch [
+                      | inl way ↦ λ _. grind (way.set_key.ensures.value, is_row)
+                      | inr way ↦ λ some_key. absurd (some_key (grind no_key))
+                    ] in
+                  grind (fresh.place_row-place.ensures.value (grind (is_hash, is_row)) (grind (is_key, is_row)) rows found, is_row)
+              | inr marked ↦
+                  let (last, is_last, same) = mark (grind) in
+                  let there : place_of like.alike row (firsts_of now.list) ≡ some facts.loop-it.place =
+                    sym (same_place is_like.laws last row (firsts_of now.list) same) ∙ last_place earlier last found_earlier is_last in
+                  grind (row_known is_like rows row now facts.loop-it.place found there, there)
+            ] in
+        let placed : PlacesRows like (done ++ [ row ]) old new facts.borrow-push.new =
+          λ earlier found_earlier.
+            grind
+              (one_placed (λ item row. item ≡ row) is_like done row (it.1 / 2, place) facts.loop-it.placed old now new places is_row
+                (step earlier found_earlier) earlier found_earlier) in
+        (done ++ [ row ], rest, grind (split, is_left, append_assoc done [ row ] rest),
+          subst (λ last. AreListed like last rest facts.borrow-next.new) (sym (last_one none done row)) later, placed,
+          λ earlier last found_earlier is_last.
+            let same : row ≡ last = grind (last_one none done row, is_last) in
+            subst (λ last. place_of like.alike last (firsts_of new.list) ≡ some place) same
+              (step earlier found_earlier (earlier ++ done) (places earlier found_earlier).0).1))
+
+pub repeats-place_listed-returns {𝓁} : repeats-place_listed-returns-goal {𝓁}
+repeats-place_listed-returns facts rows listed =
+    let (done, left, split, they_left, places, _) = facts.loop-it.invariant.1 rows listed in
+    let nothing : left ≡ [] = none_listed (likeness facts.args.keys.now facts.args.table) (last_of none done) left (grind they_left) in
+    grind (places, split, nothing, append-nil done)

@@ -22,7 +22,7 @@ pub record IsLikeness (like : Likeness) : Type 0 where
   pub laws : IsEquivalence like.alike
   pub same_hash : (one other : ℕ) → like.alike one other ≡ true → like.hash one ≡ like.hash other
 
-hashed_alike : (xs ys : List Value) → same_key xs ys ≡ true → (hash : ℕ) → mix_all hash xs ≡ mix_all hash ys
+pub hashed_alike : (xs ys : List Value) → same_key xs ys ≡ true → (hash : ℕ) → mix_all hash xs ≡ mix_all hash ys
 hashed_alike [] [] _ _ = refl
 hashed_alike [] (_ ∷ _) e _ = absurd (grind e)
 hashed_alike (_ ∷ _) [] e _ = absurd (grind e)

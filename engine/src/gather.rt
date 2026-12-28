@@ -5,10 +5,13 @@ use crate::column::Table;
 use crate::expr::Expr;
 use crate::feed::feed_all;
 use crate::groups::{Groups, no_groups, place_row};
-use crate::place::{place_hashed, place_rows};
+use crate::place::place_rows;
 use crate::plan::Agg;
+use crate::repeats::place_listed;
 use crate::slow::{are_slow, set_key};
 use crate::tally::{Tally, new_tally};
+
+ghost { from std.Option use none };
 
 #[derive(Drop)]
 pub struct Gathered<'a> {
@@ -49,19 +52,19 @@ pub fn gather<'a>(
     feed_all(aggs, table, &mut gathered.tallies, gathered.groups.list.len(), &placed);
 }
 
-/// Takes in rows that each come after their hash.
-pub fn gather_hashed<'a>(
-    aggs: &'a [Agg], keys: &[&'a Expr], table: &'a Table, gathered: &mut Gathered<'a>, hashed: &[(u64, usize)],
+/// Takes in the rows of a bucket.
+pub fn gather_listed<'a>(
+    aggs: &'a [Agg], keys: &[&'a Expr], table: &'a Table, gathered: &mut Gathered<'a>, bucket: &[(u64, usize)],
 )
     ensures {
         let like = specs.likeness keys.now table in
         (before rows : List ℕ)
-        → hashed.now ≡ specs.hashed like rows
+        → specs.AreListed like none rows bucket.now
         → specs.AreGathered like aggs.now table before gathered.old
         → specs.AreGathered like aggs.now table (before ++ rows) gathered.new
     }
 {
-    let placed = place_hashed(keys, table, &mut gathered.groups, hashed);
+    let placed = place_listed(keys, table, &mut gathered.groups, bucket);
     feed_all(aggs, table, &mut gathered.tallies, gathered.groups.list.len(), &placed);
 }
 

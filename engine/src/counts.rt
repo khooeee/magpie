@@ -1,0 +1,47 @@
+//! `ORDER BY COUNT(*) DESC LIMIT ..` passes over most groups by their counts alone.
+
+use crate::best::{Best, last_kept};
+use crate::expr::Expr;
+use crate::plan::{Grouping, Query};
+use crate::tally::Tally;
+use crate::value::Value;
+
+ghost { from std.Option use some };
+
+/// The groups' counts, if `ORDER BY` goes by them first, from the highest.
+pub fn first_counts<'b>(query: &Query, grouping: &Grouping, tallies: &'b [Tally<'_>]) -> Option<&'b [u64]>
+    ensures { (counts : _) → result ≡ some counts → specs.GoByCounts query.now grouping.now tallies.now counts.now }
+{
+    let key = query.order.get(0)?;
+    match &key.expr {
+        Expr::Slot(slot) => if key.descending && *slot >= grouping.keys.len() {
+            match tallies.get(*slot - grouping.keys.len()) {
+                Some(Tally::Counts(counts)) => return Some(counts),
+                _ => {}
+            }
+        },
+        _ => {}
+    }
+    None
+}
+
+/// Are there enough groups with a higher count than the one in this place?
+#[inline]
+pub fn is_low(best: &Best<'_>, count: Option<usize>, counts: Option<&[u64]>, place: usize) -> bool
+    ensures { result ≡ true → (all : _) × (counts ≡ some all) × specs.IsLow count best.now all.now place }
+{
+    let its_count = match counts {
+        Some(counts) => match counts.get(place) {
+            Some(its_count) => *its_count,
+            None => return false,
+        },
+        None => return false,
+    };
+    match last_kept(best, count) {
+        Some(last) => match last.keys.get(0) {
+            Some(Value::Int(least)) => (its_count as i128) < *least,
+            _ => false,
+        },
+        None => false,
+    }
+}

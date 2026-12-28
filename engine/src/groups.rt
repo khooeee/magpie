@@ -4,8 +4,8 @@
 
 use crate::column::Table;
 use crate::expr::Expr;
-use crate::keys::have_same_key;
 use crate::slow::are_same;
+use crate::told::have_same_rest;
 use crate::value::Value;
 
 ghost { from std.List use map };
@@ -63,6 +63,7 @@ fn has_key<'a>(
         specs.HaveKeys like groups.now
         → specs.IsKeyIfAny like row key.now
         → get_elem? (specs.firsts_of groups.now.list) place ≡ some first
+        → like.hash first ≡ like.hash row
         → result ≡ like.alike first row
     }
 {
@@ -72,7 +73,7 @@ fn has_key<'a>(
             None => {}
         }
     }
-    have_same_key(keys, table, first, row)
+    have_same_rest(keys, table, first, row)
 }
 
 /// Where the group with this row's key is. `ADDS` says whether the caller adds a group if there is none. That gives each

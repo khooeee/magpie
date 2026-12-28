@@ -5,6 +5,7 @@ pub mod Lists
 pub mod Distinct
 pub mod Aggregates
 pub mod Keys
+pub mod Telling
 pub mod Deciding
 pub mod Groups
 pub mod Bare
@@ -17,6 +18,7 @@ pub mod Placing
 pub mod Tallies
 pub mod Merging
 pub mod Sharing
+pub mod Listing
 pub mod Scanning
 pub mod Narrowing
 pub mod Reaching
@@ -29,6 +31,8 @@ pub mod Settling
 pub mod Answering
 pub mod Rising
 pub mod Splitting
+pub mod Slots
+pub mod Low
 pub mod Counting
 pub mod Finishing
 pub mod Agreeing

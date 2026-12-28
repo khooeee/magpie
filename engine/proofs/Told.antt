@@ -1,0 +1,84 @@
+-- One key is told by the hash if the others are the same.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Told ⦃this_target : ThisTarget⦄ where
+
+from Rattle.engine.crate.needs use
+    told-has_both-returns-goal, told-have_same_rest-returns-goal, told-is_told-returns-goal
+from Rattle.engine.specs.Expressions use eval
+from Rattle.engine.specs.Keys use alike_by, key_at
+from Rattle.engine.specs.Lemmas.Telling use told_date, told_int, told_part, told_timestamp, word_told
+from Rattle.engine.specs.Values use same
+from Rattle.engine.types use row-Row as Row
+from std.Bool use true
+from std.List use ◌∷◌
+from std.Logic use inl, inr
+from std.Path use ◌≡◌
+
+pub told-has_both-returns {𝓁} : told-has_both-returns-goal {𝓁}
+told-has_both-returns facts holds same_word =
+    let one = facts.args.one in
+    let other = facts.args.other in
+    elim facts.match-column.branch [
+      | inl way ↦ grind (told_int way.in-Int16.field-0 one other (λ i n at. grind (way.ranges-items.items-facts.1 i n at)) grind grind (grind same_word))
+      | inr (inl way) ↦ grind (told_int way.in-Int32.field-0 one other (λ i n at. grind (way.ranges-items.items-facts.1 i n at)) grind grind (grind same_word))
+      | inr (inr (inl way)) ↦ grind (told_int way.in-Int64.field-0 one other (λ i n at. grind (way.ranges-items.items-facts.1 i n at)) grind grind (grind same_word))
+      | inr (inr (inr (inl way))) ↦ grind (told_date way.in-Date.field-0 one other (λ i n at. grind (way.ranges-items.items-facts.1 i n at)) grind grind (grind same_word))
+      | inr (inr (inr (inr (inl way)))) ↦ grind (told_timestamp way.in-Timestamp.field-0 one other (λ i n at. grind (way.ranges-items.items-facts.1 i n at)) grind grind (grind same_word))
+      | inr (inr (inr (inr (inr way)))) ↦ absurd grind
+    ]
+
+pub told-is_told-returns {𝓁} : told-is_told-returns-goal {𝓁}
+told-is_told-returns facts holds same_word =
+    elim facts.after-match-key.branch [
+      | inl way ↦
+          elim way.match-get.branch [
+            | inl found ↦ grind (found.has_both.ensures.value grind (grind same_word))
+            | inr none ↦ absurd grind
+          ]
+      | inr (inl way) ↦
+          elim way.match-a.branch [
+            | inl slot ↦
+                elim slot.after-match-get-in-Slot.branch [
+                  | inl there ↦
+                      elim there.after-if-one-len.branch [
+                        | inl both ↦
+                            grind
+                              (told_part there.in-Timestamp.field-0 facts.args.one facts.args.other
+                                (λ i n at. grind (there.ranges-items.items-facts.1 i n at)) grind grind
+                                way.in-Extract.field-0 (grind same_word))
+                        | inr past ↦ absurd grind
+                      ]
+                  | inr other ↦ absurd grind
+                ]
+            | inr other ↦ absurd grind
+          ]
+      | inr (inr other) ↦ absurd grind
+    ]
+
+pub told-have_same_rest-returns {𝓁} : told-have_same_rest-returns-goal {𝓁}
+told-have_same_rest-returns facts same_hash =
+    let table = facts.args.table in
+    let one = facts.args.one in
+    let other = facts.args.other in
+    elim facts.match-split_first.branch [
+      | inl way ↦
+          let first = way.in-Some.field-0.0.now in
+          let rest = way.in-Some.field-0.1.now in
+          let x = eval first.now (Row.Stored table one) in
+          let y = eval first.now (Row.Stored table other) in
+          let all : facts.args.keys.now ≡ first ∷ rest = grind in
+          let told : way.is_told.result ≡ true → alike_by rest table one other ≡ true → same x y ≡ true =
+            λ holds rest_alike.
+              way.is_told.ensures.value holds
+                (word_told x y (key_at rest table one) (key_at rest table other) (grind (same_hash, all)) rest_alike) in
+          elim way.after-if-is_told.branch [
+            | inl both ↦
+                elim both.after-if-is_told-in-Some.branch [
+                  | inl by_hash ↦ grind (all, told grind grind)
+                  | inr compared ↦ grind all
+                ]
+            | inr differ ↦ elim differ.not-then-is_same.branch [ | inl apart ↦ grind all | inr later ↦ grind all ]
+          ]
+      | inr way ↦ grind
+    ]

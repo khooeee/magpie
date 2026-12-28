@@ -56,7 +56,7 @@ pub fn first_rows(query: &Query, start: &Table) -> Option<Vec<usize>>
         return None;
     }
     let mut groups = no_groups(0);
-    place_rows(&deciding(&grouping.keys), start, &mut groups, &scan(&query.filter, start, 0, start.rows));
+    place_rows(&deciding(&grouping.keys, start), start, &mut groups, &scan(&query.filter, start, 0, start.rows));
     if groups.list.len() < count {
         return None;
     }

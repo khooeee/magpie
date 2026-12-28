@@ -3,10 +3,11 @@
 
 use crate::column::Table;
 use crate::expr::Expr;
-use crate::gather::{Gathered, gather, gather_hashed, merge, none_gathered};
+use crate::gather::{Gathered, gather, gather_listed, merge, none_gathered};
 use crate::groups::Group;
 use crate::hashes::hash_rows;
 use crate::plan::Agg;
+use crate::repeats::spread_rows;
 use crate::slow::are_slow;
 
 ghost { from native.List use length };
@@ -25,12 +26,12 @@ pub struct Share<'a> {
     pub gathered: Gathered<'a>,
     /// By bucket, the places of those groups, each after its hash.
     pub places: Vec<Vec<(u64, usize)>>,
-    /// By bucket, the rows that are yet to be grouped, each after its hash.
+    /// By bucket, the rows that are yet to be grouped, each after its hash. They are listed as `repeats` says.
     pub rows: Vec<Vec<(u64, usize)>>,
 }
 
 /// The high bits pick the bucket, since the low ones pick a slot.
-fn bucket_of(hash: u64) -> usize
+pub fn bucket_of(hash: u64) -> usize
     ensures { result ≡ specs.bucket_of hash }
 {
     (hash >> 56) as usize
@@ -94,14 +95,14 @@ pub fn share_out<'a>(aggs: &'a [Agg], keys: &[&'a Expr], table: &'a Table, mut r
         gather(aggs, keys, table, &mut gathered, batch);
         rows = rest;
     }
-    let (mut places, mut spread_rows) = (no_buckets(0), no_buckets(rows.len() / BUCKETS / 4 * 5));
+    let (mut places, mut listed) = (no_buckets(0), no_buckets(rows.len() / BUCKETS / 4 * 5));
     spread(&mut places, hashed_places(&gathered.groups.list));
     while !rows.is_empty() {
         let (batch, rest) = rows.split_at(least(BATCH, rows.len()));
-        spread(&mut spread_rows, hash_rows(keys, table, batch));
+        spread_rows(keys, table, &mut listed, hash_rows(keys, table, batch));
         rows = rest;
     }
-    Share { gathered, places, rows: spread_rows }
+    Share { gathered, places, rows: listed }
 }
 
 /// What a bucket has.
@@ -138,7 +139,7 @@ pub fn put_together<'a>(
     let mut gathered = none_gathered(aggs, most_groups(shares, bucket));
     for share in shares {
         merge(aggs, keys, table, &mut gathered, &share.gathered, in_bucket(&share.places, bucket));
-        gather_hashed(aggs, keys, table, &mut gathered, in_bucket(&share.rows, bucket));
+        gather_listed(aggs, keys, table, &mut gathered, in_bucket(&share.rows, bucket));
     }
     gathered
 }

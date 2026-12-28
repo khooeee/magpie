@@ -1,0 +1,82 @@
+//! A number that is one of a row's keys needn't be compared if the hashes are equal and the other keys are the same. Each
+//! step of the hash can be undone, so the number is then the same too.
+
+use crate::column::{Column, Table};
+use crate::expr::{Expr, Func};
+use crate::keys::{have_same_key, is_same};
+
+/// Does the column have a number for both rows? It has none past the end.
+#[inline]
+fn has_both(column: &Column, one: usize, other: usize) -> bool
+    ensures {
+        result ≡ true
+        → specs.HaveSameWord (specs.cell column.now one) (specs.cell column.now other)
+        → specs.same (specs.cell column.now one) (specs.cell column.now other) ≡ true
+    }
+{
+    let count = match column {
+        Column::Int16(items) => items.len(),
+        Column::Int32(items) => items.len(),
+        Column::Int64(items) => items.len(),
+        Column::Date(items) => items.len(),
+        Column::Timestamp(items) => items.len(),
+        _ => 0,
+    };
+    one < count && other < count
+}
+
+/// Do two rows have the same value for this key if what it adds to their hashes is equal?
+#[inline]
+fn is_told(key: &Expr, table: &Table, one: usize, other: usize) -> bool
+    ensures {
+        result ≡ true
+        → specs.HaveSameWord (specs.eval key.now (types.row-Row.Stored table one)) (specs.eval key.now (types.row-Row.Stored table other))
+        → specs.same (specs.eval key.now (types.row-Row.Stored table one)) (specs.eval key.now (types.row-Row.Stored table other))
+          ≡ true
+    }
+{
+    match key {
+        Expr::Slot(slot) => match table.columns.get(*slot) {
+            Some(column) => has_both(column, one, other),
+            None => false,
+        },
+        Expr::Call(Func::Extract(_), a) => match &**a {
+            Expr::Slot(slot) => match table.columns.get(*slot) {
+                Some(Column::Timestamp(items)) => one < items.len() && other < items.len(),
+                _ => false,
+            },
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+/// How much it saves not to compare a key, or 0 if it has to be compared.
+pub fn savings(key: &Expr, table: &Table) -> usize {
+    match key {
+        Expr::Slot(slot) => match table.columns.get(*slot) {
+            Some(Column::Text(_, _)) => 0,
+            Some(Column::Unread) => 0,
+            Some(_) => 1,
+            None => 0,
+        },
+        Expr::Call(Func::Extract(_), _) => 2,
+        _ => 0,
+    }
+}
+
+/// Do two rows with the same hash have the same key? This goes by the hash for the first key if it can.
+#[inline]
+pub fn have_same_rest(keys: &[&Expr], table: &Table, one: usize, other: usize) -> bool
+    ensures {
+        specs.hash_by keys.now table one ≡ specs.hash_by keys.now table other
+        → result ≡ specs.alike_by keys.now table one other
+    }
+{
+    match keys.split_first() {
+        Some((first, rest)) => {
+            (is_told(*first, table, one, other) || is_same(*first, table, one, other)) && have_same_key(rest, table, one, other)
+        }
+        None => true,
+    }
+}

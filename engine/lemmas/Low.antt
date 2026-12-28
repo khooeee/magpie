@@ -1,0 +1,40 @@
+-- A group with a low count comes too late.
+
+from Prim.Native.Nat use ℕ
+from Rattle.engine.specs.Best use AreNumbered, IsBestOf, SameFirst, by_candidate, by_row
+from Rattle.engine.specs.Lemmas.Best use too_late
+from Rattle.engine.specs.Sorting use first_or_null, is_less
+from Rattle.engine.specs.Splitting use GoByCounts, IsLow, candidate_in
+from Rattle.engine.types use
+    best-Best as Best, best-Candidate as Candidate, column-Table as Table, plan-Grouping as Grouping, plan-OrderKey as OrderKey,
+    plan-Query as Query, tally-Tally as Tally, value-Value as Value
+from RattleIntegers.Integer use ℤ, ◌<ℤ◌
+from RattleOwnership.References use RefValue
+from std.Bool use false, true
+from std.List use List, ◌∷◌
+from std.Option use Option
+from std.Path use subst, sym, ◌≡◌
+
+lower_behind : (key : OrderKey) (rest : List OrderKey) (one other : Candidate) (n m : ℤ)
+    → key.descending ≡ true
+    → first_or_null one.keys ≡ Value.Int n
+    → first_or_null other.keys ≡ Value.Int m
+    → n <ℤ m
+    → is_less (by_candidate (key ∷ rest) one other) ≡ false
+lower_behind key rest one other n m descending is_n is_m below = grind
+
+pub too_low : (query : Query) (grouping : Grouping) (table : RefValue Table) (tallies : List Tally) (counts : List ℕ)
+    (candidate : ℕ → Candidate) (count : Option ℕ) (seen : List ℕ) (best : Best) (place first : ℕ)
+    → AreNumbered candidate
+    → candidate first ≡ candidate_in query grouping table tallies place first
+    → GoByCounts query grouping tallies counts
+    → IsLow count best counts place
+    → IsBestOf query.order candidate count seen best
+    → SameFirst (by_row query.order candidate) count (first ∷ seen) seen
+too_low query grouping table tallies counts candidate count seen best place first numbered is
+    (key, rest, order, descending, go) (last, its_count, least, is_last, at, is_least, below) it =
+    too_late query.order candidate numbered count seen best first last is_last
+      (subst (λ order. is_less (by_candidate order (candidate first) last) ≡ false) (sym order)
+        (lower_behind key rest (candidate first) last _ least descending
+          (grind (is, order, go table place first its_count at)) is_least below))
+      it

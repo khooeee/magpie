@@ -140,6 +140,10 @@ pub hashed_first : (like : Likeness) (rows : List ℕ) (it : ℕ × ℕ) (more :
 hashed_first _ [] _ _ e = absurd (grind e)
 hashed_first _ (first ∷ rest) _ _ e = (first, rest, refl, grind e, grind e)
 
+pub none_hashed : (like : Likeness) (rows : List ℕ) → hashed like rows ≡ [] → rows ≡ []
+none_hashed _ [] _ = refl
+none_hashed _ (_ ∷ _) e = absurd (grind e)
+
 pub told_first : (like : Likeness) (groups : List Group) (firsts : List ℕ) (it : ℕ × ℕ) (more : List (ℕ × ℕ))
     → TellGroups like groups firsts (it ∷ more)
     → (first : ℕ) × (rest : List ℕ) × (firsts ≡ first ∷ rest) × (it.0 ≡ like.hash first)

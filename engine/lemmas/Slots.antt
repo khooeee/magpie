@@ -1,0 +1,24 @@
+-- The slots of a group have its keys, and then its aggregates.
+
+from Prim.Native.Nat use ℕ, ◌-◌, ◌≤◌
+from Rattle.engine.specs.Expressions use eval, eval_all
+from Rattle.engine.specs.Lemmas.Lists use behind_all
+from Rattle.engine.types use expr-Expr as Expr, row-Row as Row, value-Value as Value
+from native.List use get_elem?, get_elem?-eq-none, length, length-map
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+pub all_there : (keys : List Expr) (row : Row) → eval_all keys row ≡ map (λ key. eval key row) keys
+all_there [] _ = refl
+all_there (key ∷ rest) row = ap (eval key row ∷◌) (all_there rest row)
+
+count_there : (keys : List Expr) (row : Row) → length (eval_all keys row) ≡ length keys
+count_there keys row = ap length (all_there keys row) ∙ length-map keys (λ key. eval key row)
+
+-- Past the keys, the slots are the aggregates'.
+pub past : (keys : List Expr) (row : Row) (results : List Value) (slot : ℕ)
+    → length keys ≤ slot
+    → get_elem? (eval_all keys row ++ results) slot ≡ get_elem? results (slot - length keys)
+past keys row results slot few =
+    behind_all (eval_all keys row) results slot (get_elem?-eq-none (eval_all keys row) (grind (few, count_there keys row)))
+    ∙ ap (λ count. get_elem? results (slot - count)) (count_there keys row)
