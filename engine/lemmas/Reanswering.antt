@@ -1,0 +1,168 @@
+-- The query that adds up marks has the answers of the one that counts values.
+
+from Prim.Native.Nat use suc, zero, ℕ
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from Rattle.engine.specs.Aggregates use aggregate, distinct, keep
+from Rattle.engine.specs.Answer use
+    IsAnswer, IsOrdered, aggregates, built, grouped, groups_by_key, has_key, meets, same_key, to_order
+from Rattle.engine.specs.Expressions use eval, eval_all
+from Rattle.engine.specs.First use Reads, have_same
+from Rattle.engine.specs.Lemmas.Distinct use distinct_same
+from Rattle.engine.specs.Lemmas.Finishing use with_some
+from Rattle.engine.specs.Lemmas.First use by_rows, group_of, same_for_each
+from Rattle.engine.specs.Lemmas.Lists use keep_map, keep_same
+from Rattle.engine.specs.Lemmas.Present use all_there, is_in
+from Rattle.engine.specs.Lemmas.Recounting use are_left, firsts, left_rows, marks_add_up, other, same_groups_left
+from Rattle.engine.specs.Lemmas.Rising use each_distinct, each_there
+from Rattle.engine.specs.Lemmas.Scanning use all_scanned
+from Rattle.engine.specs.Lemmas.Widening use same_row_key, same_values_of
+from Rattle.engine.specs.Marks use
+    AnswersToo, AreMarksFor, ArgumentsRead, HaveMarks, ReadsOnly, adds_marks, mark_of, recounted, recounted_by, with_column,
+    with_marks
+from Rattle.engine.specs.Scanning use scanned, stored
+from Rattle.engine.types use
+    column-Column as Column, column-Table as Table, expr-Expr as Expr, plan-Agg as Agg, plan-AggFn as AggFn,
+    plan-Grouping as Grouping, plan-Query as Query, row-Row as Row, value-Value as Value
+from RattleIntegers.Integer use ℤ
+from RattleOwnership.References use RefValue
+from native.Bool use eqb
+from native.List use get_elem?, length, replicate, set
+from std.Bool use Bool, false, true
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Logic use ◌≢◌
+from std.Option use some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- One aggregate is another now
+
+mod _ (rows changed : List Row) where
+  abbrev IsSame : Agg → Type 0
+  IsSame agg = aggregate agg.function (map (eval agg.argument) changed) ≡ aggregate agg.function (map (eval agg.argument) rows)
+
+  unchanged : (aggs : List Agg) → ((i : ℕ) (agg : Agg) → get_elem? aggs i ≡ some agg → IsSame agg)
+      → aggregates aggs changed ≡ aggregates aggs rows
+  unchanged [] _ = refl
+  unchanged (agg ∷ rest) each = grind (each 0 agg refl, unchanged rest λ i agg at. each (suc i) agg at)
+
+  one_changed : (aggs : List Agg) (place : ℕ) (old new : Agg)
+      → get_elem? aggs place ≡ some old
+      → ((i : ℕ) (agg : Agg) → i ≢ place → get_elem? aggs i ≡ some agg → IsSame agg)
+      → aggregate new.function (map (eval new.argument) changed) ≡ aggregate old.function (map (eval old.argument) rows)
+      → aggregates (set aggs place new) changed ≡ aggregates aggs rows
+  one_changed [] _ _ _ at _ _ = absurd (grind at)
+  one_changed (agg ∷ rest) zero old new at others is =
+      grind (at, is, unchanged rest λ i agg at. others (suc i) agg omega at)
+  one_changed (agg ∷ rest) (suc place) old new at others is =
+      grind
+        (others 0 agg omega refl,
+          one_changed rest place old new at (λ i agg differs at. others (suc i) agg (λ e. differs (omega e)) at) is)
+
+-- ---- One group
+
+group_is : (grouping : Grouping) (table : RefValue Table) (rows : List ℕ) (row : ℕ)
+    → group_of grouping table rows row
+      ≡ eval_all grouping.keys (Row.Stored table row)
+        ++ aggregates grouping.aggs (stored table (keep (have_same grouping.keys table row) rows))
+group_is grouping table rows row =
+    let key = eval_all grouping.keys (Row.Stored table row) in
+    ap (λ rows. key ++ aggregates grouping.aggs rows) (keep_map (has_key grouping key) (Row.Stored table) rows)
+
+mod _ (query : Query) (table : RefValue Table) (place : ℕ) (marks : List ℤ) (grouping : Grouping) (agg : Agg)
+    (at : get_elem? grouping.aggs place ≡ some agg) (counts : agg.function ≡ AggFn.CountDistinct)
+    (reads : ReadsOnly (replicate (length table.now.columns) true) query.filter grouping) where
+  abbrev is_alone : Bool
+  is_alone = eqb (length grouping.aggs) 1
+
+  abbrev column : Column
+  column = Column.Int16 marks
+
+  abbrev wider : RefValue Table
+  wider = with_column table column
+
+  abbrev recounts : Grouping
+  recounts = with_marks grouping place (length table.now.columns)
+
+  abbrev rows : List ℕ
+  rows = scanned query.filter table 0 table.now.rows
+
+  abbrev left : List ℕ
+  left = left_rows query.filter grouping.keys agg.argument table is_alone
+
+  abbrev alike : ℕ → ℕ → Bool
+  alike = have_same grouping.keys table
+
+  same_key_there : (row : ℕ) → eval_all grouping.keys (Row.Stored wider row) ≡ eval_all grouping.keys (Row.Stored table row)
+  same_key_there = same_row_key table column grouping.keys reads.1
+
+  same_alike : (one other : ℕ) → have_same grouping.keys wider one other ≡ alike one other
+  same_alike one other = grind (same_key_there one, same_key_there other)
+
+  -- The other aggregates see the same values, since they read no marks and all their rows are left.
+  same_others : (is_alone : Bool) → eqb (length grouping.aggs) 1 ≡ is_alone → (some_rows : ℕ → Bool) (i : ℕ) (one : Agg) → i ≢ place
+      → get_elem? grouping.aggs i ≡ some one
+      → IsSame (stored table (keep some_rows rows))
+        (stored wider (keep some_rows (left_rows query.filter grouping.keys agg.argument table is_alone))) one
+  same_others true e _ i one differs there =
+      let one_is_there : length grouping.aggs ≡ 1 = grind e in
+      absurd (omega (differs, one_is_there, at_bound grouping.aggs i there, at_bound grouping.aggs place at))
+  same_others false _ some_rows i one _ there =
+      ap (aggregate one.function)
+        (same_values_of table column one.argument
+          (each_there (λ (agg : Agg). Reads (replicate (length table.now.columns) true) agg.argument) grouping.aggs i one reads.2 there)
+          (keep some_rows rows))
+
+  mod _ (are : HaveMarks table.now.rows (other is_alone)
+      (mark_of agg.argument table) (firsts query.filter grouping.keys agg.argument table) marks) where
+    same_group : (row : ℕ) → is_in left row ≡ true → group_of recounts wider left row ≡ group_of grouping table rows row
+    same_group row is_there =
+        group_is recounts wider left row
+        ∙ ap (◌++ aggregates recounts.aggs (stored wider (keep (have_same grouping.keys wider row) left))) (same_key_there row)
+        ∙ ap (λ some_rows. eval_all grouping.keys (Row.Stored table row) ++ aggregates recounts.aggs (stored wider some_rows))
+          (keep_same (have_same grouping.keys wider row) (alike row) (same_alike row) left)
+        ∙ ap (eval_all grouping.keys (Row.Stored table row) ++◌)
+          (one_changed (stored table (keep (alike row) rows)) (stored wider (keep (alike row) left)) grouping.aggs place agg
+            (adds_marks (length table.now.columns)) at (same_others is_alone refl (alike row))
+            (marks_add_up query.filter grouping.keys agg.argument table marks is_alone are row is_there
+              ∙ ap (λ function. aggregate function (map (eval agg.argument) (stored table (keep (alike row) rows)))) (sym counts)))
+        ∙ sym (group_is grouping table rows row)
+
+    pub same_groups_by_key : groups_by_key recounts (stored wider left) ≡ groups_by_key grouping (stored table rows)
+    same_groups_by_key =
+        by_rows recounts wider left
+        ∙ ap (map (group_of recounts wider left)) (distinct_same (have_same grouping.keys wider) alike same_alike left)
+        ∙ same_for_each (λ row. is_in left row ≡ true) (group_of recounts wider left) (group_of grouping table rows) same_group
+          (distinct alike left) (each_distinct (λ row. is_in left row ≡ true) alike left (all_there left))
+        ∙ ap (map (group_of grouping table rows)) (same_groups_left query.filter grouping.keys agg.argument table is_alone)
+        ∙ sym (by_rows grouping table rows)
+
+-- ---- The answer
+
+order_by_groups : (query : Query) (grouping : Grouping) (table : RefValue Table)
+    → query.grouping ≡ some grouping
+    → eqb (length grouping.keys) 0 ≡ false
+    → to_order query table
+      ≡ keep (meets query.having)
+        (map built (groups_by_key grouping (stored table (scanned query.filter table 0 table.now.rows))))
+order_by_groups query grouping table is_grouping some_keys =
+    let kept = stored table (scanned query.filter table 0 table.now.rows) in
+    ap (λ rows. keep (meets query.having) (grouped query.grouping rows)) (sym (all_scanned query.filter table table.now.rows))
+    ∙ ap (λ grouping. keep (meets query.having) (grouped grouping kept)) is_grouping
+    ∙ ap (λ groups. keep (meets query.having) (map built groups)) (with_some grouping.keys grouping kept some_keys)
+
+pub recounted_answers : (query : Query) (table : RefValue Table) (place : ℕ) (marks : List ℤ)
+    → AreMarksFor query table place marks
+    → AnswersToo (recounted query place (length table.now.columns)) (with_column table (Column.Int16 marks)) query table
+recounted_answers query table place marks (grouping, agg, is_grouping, at, counts, some_keys, reads, are) answer is_answer =
+    let slot = length table.now.columns in
+    let wider = with_column table (Column.Int16 marks) in
+    let new = recounted_by query grouping place slot in
+    let is_new : recounted query place slot ≡ new = grind is_grouping in
+    let (ordered, is_ordered, shown) = subst (λ query. IsAnswer query wider answer) is_new is_answer in
+    let same_order : to_order new wider ≡ to_order query table =
+      order_by_groups new (with_marks grouping place slot) wider refl some_keys
+      ∙ ap (λ rows. keep (meets query.having) (map built (groups_by_key (with_marks grouping place slot) (stored wider rows))))
+        (are_left query.filter grouping.keys agg.argument table marks (eqb (length grouping.aggs) 1) are reads.0)
+      ∙ ap (λ groups. keep (meets query.having) (map built groups))
+        (same_groups_by_key query table place marks grouping agg at counts reads are)
+      ∙ sym (order_by_groups query grouping table is_grouping some_keys) in
+    (ordered, subst (λ rows. IsOrdered query.order rows ordered) same_order is_ordered, shown)

@@ -1,0 +1,165 @@
+//! Turns `COUNT(DISTINCT ..)` with `GROUP BY` into a sum of marks, which are an additional column of the table. Otherwise
+//! each group has a set of its values, which takes longer to fill, and the largest one keeps a single thread busy.
+
+use crate::column::{Column, Table};
+use crate::expr::{CmpOp, Expr, Literal};
+use crate::keys::deciding;
+use crate::marks::mark_rows;
+use crate::narrow::{are_few, is_quick};
+use crate::plan::{Agg, AggFn, Grouping, Query};
+use crate::scan::{FEWEST, scan};
+use crate::slow::are_slow;
+use crate::told::savings;
+
+ghost { from Rattle.core.specs.Sequences.Sorting use Each };
+ghost { from native.List use replicate };
+ghost { from std.Option use none, some };
+
+/// So many rows are looked at, out of every `APART` times as many.
+const BATCH: usize = 4096;
+const APART: usize = 1024;
+
+/// Does the condition look for something in a text?
+fn is_search(condition: &Expr) -> bool {
+    match condition {
+        Expr::And(a, b) => is_search(a) || is_search(b),
+        Expr::Or(a, b) => is_search(a) || is_search(b),
+        Expr::Not(a) => is_search(a),
+        Expr::Like(_, _) => true,
+        _ => false,
+    }
+}
+
+/// Does the condition seem to leave many rows? With only a few, sets do as well.
+fn seem_many(filter: &Option<Expr>, table: &Table) -> bool {
+    if filter.is_none() {
+        return true;
+    }
+    let (mut found, mut seen, mut next): (usize, usize, usize) = (0, 0, 0);
+    while next < table.rows {
+        let end = if table.rows - next < BATCH { table.rows } else { next + BATCH };
+        found = found.saturating_add(scan(filter, table, next, end).len());
+        seen = seen.saturating_add(end - next);
+        next = next.saturating_add(BATCH * APART);
+    }
+    !are_few(found, seen)
+}
+
+/// The keys that decide the others, and the value.
+fn with_value<'a>(keys: &'a [Expr], value: &'a Expr, table: &Table) -> Vec<&'a Expr>
+    ensures { specs.TellPairsApart keys.now value.now result }
+{
+    let mut all = deciding(keys, table);
+    let first = match all.get(0) {
+        Some(key) => savings(*key, table),
+        None => 0,
+    };
+    if savings(value, table) > first {
+        all.insert(0, value);
+    } else {
+        all.push(value);
+    }
+    all
+}
+
+fn all_quick(keys: &[Expr], read: &[bool]) -> bool
+    ensures { result ≡ true → Each (specs.Reads read.now) keys.now }
+{
+    for key in keys {
+        if !is_quick(key, read) {
+            return false;
+        }
+    }
+    true
+}
+
+fn args_quick(aggs: &[Agg], read: &[bool]) -> bool
+    ensures { result ≡ true → specs.ArgumentsRead read.now aggs.now }
+{
+    for agg in aggs {
+        if !is_quick(&agg.argument, read) {
+            return false;
+        }
+    }
+    true
+}
+
+/// Does the query read only columns that the table has?
+fn reads_columns(query: &Query, grouping: &Grouping, count: usize) -> bool
+    ensures { result ≡ true → specs.ReadsOnly (replicate count true) query.now.filter grouping.now }
+{
+    let read = vec![true; count];
+    let filter = match &query.filter {
+        Some(filter) => is_quick(filter, &read),
+        None => true,
+    };
+    filter && all_quick(&grouping.keys, &read) && args_quick(&grouping.aggs, &read)
+}
+
+/// Does it pay to mark rows? The value has to be quick to compare. If there are other aggregates, the condition is tested
+/// twice.
+fn pays(query: &Query, value: &Expr, keys: &[&Expr], table: &Table, is_alone: bool) -> bool {
+    let is_column = match value {
+        Expr::Slot(_) => true,
+        _ => false,
+    };
+    let is_quick = is_alone || match &query.filter {
+        Some(filter) => !is_search(filter),
+        None => true,
+    };
+    is_column && is_quick && !are_slow(keys) && table.rows >= FEWEST && seem_many(&query.filter, table)
+}
+
+/// The marks for the aggregate in this place, if it is a `COUNT(DISTINCT ..)` and they pay. If there is no other
+/// aggregate, then only the rows with a mark matter, so the others have -1.
+fn marks_for(query: &Query, table: &Table, place: usize, parts: usize) -> Option<Vec<i16>>
+    ensures { (marks : _) → result ≡ some marks → specs.AreMarksFor query.now table place marks }
+{
+    let grouping = query.grouping.as_ref()?;
+    let agg = grouping.aggs.get(place)?;
+    if agg.function != AggFn::CountDistinct || grouping.keys.is_empty() || !reads_columns(query, grouping, table.columns.len()) {
+        return None;
+    }
+    let keys = with_value(&grouping.keys, &agg.argument, table);
+    let is_alone = grouping.aggs.len() == 1;
+    if !pays(query, &agg.argument, &keys, table, is_alone) {
+        return None;
+    }
+    Some(mark_rows(&query.filter, &keys, &agg.argument, table, if is_alone { -1 } else { 0 }, parts))
+}
+
+/// Adds up the marks in this column instead of counting values.
+fn add_marks(query: &mut Query, place: usize, slot: usize)
+    ensures { query.new ≡ specs.recounted query.old place slot }
+{
+    let grouping = match &mut query.grouping {
+        Some(grouping) => grouping,
+        None => return,
+    };
+    if grouping.aggs.len() == 1 {
+        query.filter = Some(Expr::Compare(CmpOp::Ge, Box::new(Expr::Slot(slot)), Box::new(Expr::Constant(Literal::Int(0)))));
+    }
+    match grouping.aggs.get_mut(place) {
+        Some(agg) => *agg = Agg { function: AggFn::Sum, argument: Expr::Slot(slot) },
+        None => {}
+    }
+}
+
+/// Does so for each `COUNT(DISTINCT ..)`. The answers stay the same.
+pub fn recount(query: &mut Query, table: &mut Table, parts: usize)
+    ensures { specs.AnswersToo query.new (record { now = table.new }) query.old (record { now = table.old }) }
+{
+    let count = match &query.grouping {
+        Some(grouping) => grouping.aggs.len(),
+        None => 0,
+    };
+    for place in 0..count {
+        match marks_for(query, table, place, parts) {
+            Some(marks) => {
+                add_marks(query, place, table.columns.len());
+                table.columns.push(Column::Int16(marks));
+            }
+            None => {}
+        }
+    }
+}

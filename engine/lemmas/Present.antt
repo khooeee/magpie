@@ -1,0 +1,59 @@
+-- Which rows of a list are among some of them, by their numbers.
+
+from Prim.Native.Nat use ℕ, ◌<◌
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
+from Rattle.core.specs.Sequences.Sorting use Each
+from Rattle.engine.specs.Aggregates use distinct, keep
+from Rattle.engine.specs.Best use IsRising
+from Rattle.engine.specs.Lemmas.Lists use keep_keep, keep_same
+from Rattle.engine.specs.Progress use among
+from native.Bool use eqb
+from std.Bool use Bool, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev pub is_in : List ℕ → ℕ → Bool
+is_in rows row = among eqb row rows
+
+pub present : (P : ℕ → Type 0) (rows : List ℕ) (row : ℕ) → Each P rows → is_in rows row ≡ true → P row
+present _ [] _ _ e = absurd (grind e)
+present P (first ∷ rest) row it e =
+    by_bool (eqb row first) (λ same. subst P {x = first} {y = row} (grind same) it.0)
+      λ differs. present P rest row it.1 (grind (e, differs))
+
+pub each_weaker : (P Q : ℕ → Type 0) → ((row : ℕ) → P row → Q row) → (rows : List ℕ) → Each P rows → Each Q rows
+each_weaker _ _ _ [] _ = tt
+each_weaker P Q weaker (row ∷ rest) it = (weaker row it.0, each_weaker P Q weaker rest it.1)
+
+pub all_there : (rows : List ℕ) → Each (λ row. is_in rows row ≡ true) rows
+all_there [] = tt
+all_there (first ∷ rest) =
+    (grind,
+      each_weaker (λ row. is_in rest row ≡ true) (λ row. is_in (first ∷ rest) row ≡ true) (λ row e. grind e) rest
+        (all_there rest))
+
+pub is_in_kept : (test : ℕ → Bool) (rows : List ℕ) (row : ℕ) → is_in (keep test rows) row ≡ (is_in rows row && test row)
+is_in_kept _ [] _ = refl
+is_in_kept test (first ∷ rest) row =
+    by_bool (eqb row first)
+      (λ same. subst (λ first. is_in (keep test (first ∷ rest)) row ≡ (is_in (first ∷ rest) row && test row)) {x = row} (grind same)
+        (by_bool (test row) (λ e. grind e) λ e. grind (e, is_in_kept test rest row)))
+      λ differs. by_bool (test first) (λ e. grind (e, differs, is_in_kept test rest row)) λ e. grind (e, differs, is_in_kept test rest row)
+
+keep_later : (test : ℕ → Bool) (first : ℕ) (rows : List ℕ) → Each (λ row. first < row) rows
+    → keep (λ row. eqb row first || test row) rows ≡ keep test rows
+keep_later _ _ [] _ = refl
+keep_later test first (row ∷ rest) it = grind (it.0, keep_later test first rest it.1)
+
+-- The first row of each group is there once.
+pub firsts_kept : (alike : ℕ → ℕ → Bool) (rows : List ℕ) → IsRising rows
+    → keep (is_in (distinct alike rows)) rows ≡ distinct alike rows
+firsts_kept _ [] _ = refl
+firsts_kept alike (first ∷ rest) it =
+    let later = distinct alike rest in
+    let test = λ (row : ℕ). not (alike first row) in
+    grind
+      (keep_later (is_in (keep test later)) first rest it.0
+        ∙ keep_same (is_in (keep test later)) (λ row. is_in later row && test row) (is_in_kept test later) rest
+        ∙ sym (keep_keep test (is_in later) rest)
+        ∙ ap (keep test) (firsts_kept alike rest it.1))

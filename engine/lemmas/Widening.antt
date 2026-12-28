@@ -1,0 +1,56 @@
+-- One more column changes nothing that a query reads of the others.
+
+from Prim.Native.Nat use ℕ, ◌-◌, ◌<◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, has_some
+from Rattle.core.specs.Sequences.Sorting use Each
+from Rattle.engine.specs.Answer use meets
+from Rattle.engine.specs.Expressions use eval, eval_all
+from Rattle.engine.specs.First use AgreeWhere, Reads
+from Rattle.engine.specs.Lemmas.Lists use in_front, keep_same
+from Rattle.engine.specs.Marks use with_column
+from Rattle.engine.specs.Scanning use numbers, scanned, stored
+from Rattle.engine.types use
+    column-Column as Column, column-Table as Table, expr-Expr as Expr, row-Row as Row, value-Value as Value
+from RattleGenerated.Prelude use ⊤
+from RattleOwnership.References use RefValue
+from native.List use length, length-replicate, replicate
+from std.Bool use Bool, true
+from std.List use List, [], map, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use refl, subst, ◌≡◌
+
+mod _ (table : RefValue Table) (column : Column) where
+  abbrev wider : RefValue Table
+  wider = with_column table column
+
+  -- All the columns that the table had.
+  abbrev read : List Bool
+  read = replicate (length table.now.columns) true
+
+  agree : (row : ℕ) → AgreeWhere read (Row.Stored wider row) (Row.Stored table row)
+  agree row i at =
+      let within : i < length table.now.columns =
+        subst (i <◌) (length-replicate (length table.now.columns) true) (at_bound read i at) in
+      let (found, is) = has_some table.now.columns i within in
+      grind (is, in_front table.now.columns [ column ] i found is)
+
+  pub same_value : (expr : Expr) → Reads read expr → (row : ℕ)
+      → eval expr (Row.Stored wider row) ≡ eval expr (Row.Stored table row)
+  same_value expr reads row = reads (Row.Stored wider row) (Row.Stored table row) (agree row)
+
+  pub same_values_of : (expr : Expr) → Reads read expr → (rows : List ℕ)
+      → map (eval expr) (stored wider rows) ≡ map (eval expr) (stored table rows)
+  same_values_of _ _ [] = refl
+  same_values_of expr reads (row ∷ rest) = grind (same_value expr reads row, same_values_of expr reads rest)
+
+  pub same_row_key : (keys : List Expr) → Each (Reads read) keys → (row : ℕ)
+      → eval_all keys (Row.Stored wider row) ≡ eval_all keys (Row.Stored table row)
+  same_row_key [] _ _ = refl
+  same_row_key (key ∷ rest) it row = grind (same_value key it.0 row, same_row_key rest it.1 row)
+
+  pub same_scanned : (filter : Option Expr) → elim filter [ none ↦ ⊤ | some condition ↦ Reads read condition ] → (from to : ℕ)
+      → scanned filter wider from to ≡ scanned filter table from to
+  same_scanned none _ _ _ = refl
+  same_scanned (some condition) reads from to =
+      keep_same (λ row. meets (some condition) (Row.Stored wider row)) (λ row. meets (some condition) (Row.Stored table row))
+        (λ row. grind (same_value condition reads row)) (numbers from (to - from))

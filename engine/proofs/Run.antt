@@ -62,7 +62,7 @@ run-choose-returns facts is_none =
 
 pub run-run-returns {𝓁} : run-run-returns-goal {𝓁}
 run-run-returns facts =
-    let query = facts.args.query.now in
+    let query = facts.borrow-recount-2.new in
     let order = query.order in
     let count = facts.count_of-count.result in
     let (values_for, numbers, rising, are_groups, best) = facts.best_groups-best.ensures.value grind in
@@ -78,10 +78,11 @@ run-run-returns facts =
     let shown = map λ (it : Candidate). eval_all query.project (built it.values) in
     let result : facts.loop-candidate.answer ≡ shown (map candidate (page_of query.limit query.offset in_turn)) =
       grind (facts.loop-candidate.invariant, append-nil facts.loop-candidate.answer, facts.page.ensures.value, page) in
-    (map row_for in_turn,
-      subst (λ rows. IsOrdered order rows (map row_for in_turn)) are_groups (ordered order row_for values_for numbers rising),
-      result
-        ∙ sym
-          (ap (map (eval_all query.project))
-              (is_limited query.limit _ ∙ sym (map_page query.limit query.offset row_for in_turn))
-            ∙ same_shown query.project order values_for (page_of query.limit query.offset in_turn)))
+    facts.recount.ensures.value facts.loop-candidate.answer
+      (map row_for in_turn,
+        subst (λ rows. IsOrdered order rows (map row_for in_turn)) are_groups (ordered order row_for values_for numbers rising),
+        result
+          ∙ sym
+            (ap (map (eval_all query.project))
+                (is_limited query.limit _ ∙ sym (map_page query.limit query.offset row_for in_turn))
+              ∙ same_shown query.project order values_for (page_of query.limit query.offset in_turn)))

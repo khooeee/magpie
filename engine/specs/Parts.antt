@@ -36,11 +36,12 @@ known_in value table rows bucket =
     let like = by_value value table in
     known_rows value table (distinct like.alike (rows_in like bucket rows))
 
--- The shares may leave out rows whose value another row has.
+-- The shares may leave out rows whose key another row has.
+abbrev pub HaveGroupsOf : Likeness → RefValue Table → List ℕ → List Share → Type 0
+HaveGroupsOf like table rows shares = (kept : List ℕ) × HaveSameGroups like rows kept × AreSharesOf like [] table kept shares
+
 abbrev pub HasValuesOf : Expr → RefValue Table → List ℕ → List Share → Type 0
-HasValuesOf value table rows shares =
-    let like = by_value value table in
-    (kept : List ℕ) × HaveSameGroups like rows kept × AreSharesOf like [] table kept shares
+HasValuesOf value table = HaveGroupsOf (by_value value table) table
 
 abbrev pub IsPartOf : Agg → RefValue Table → List ℕ → Part → Type 0
 IsPartOf agg table rows (Part.State state) =

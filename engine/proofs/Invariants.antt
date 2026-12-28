@@ -2,22 +2,25 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Sequences.Sorting use Each
 from Rattle.core.specs.Traits.Iterator.Counted use firsts
 use Rattle.engine.crate.given {𝓁} as given
 from Rattle.engine.specs use
-    Absorbs, AgreeOn, AreBestIn, AreFound, AreGathered, AreLinked, AreListed, AreOf, ArePartsOf, AreSharesOf, AreTallies,
-    Feeds, FeedsRows, HasColumnsOf, HasTotal, HaveListed, HaveSameGroups, IsBestOf, IsCount, IsIndexed, IsKeyIfAny, IsKnown,
-    IsLeft, IsOther, IsSetOf, IsStateOf, IsSum, IsTallyOf, PlacesGroups, PlacesRows, Spreads, Stops, TakeGroups, TellGroups,
-    alike_by, among, at, bare, before, built, by_value, by_values, eval, eval_all, extract, find, firsts_of, from_anywhere,
-    going_back, has_run, hash_of_key, hashed, have_same, holds_at, in_bucket, in_buckets, in_ranges, is_among, is_like, keep,
-    key_at, known, known_in, known_rows, last_of, likeness, links_of, matches, meets, mix_all, mixed, most, no_hash,
-    numbered, numbers, passes_at, place_of, reach, reach_after, result_in, result_of, rows_in, same_key, scanned,
-    skip_character, stored, stored_candidate, text_at, text_passes_at, values_in, values_of, word_at, word_of, word_on
+    Absorbs, AgreeOn, AnswersToo, AreBestIn, AreFound, AreGathered, AreLinked, AreListed, AreOf, ArePartsOf, AreSharesOf,
+    AreTallies, ArgumentsRead, Feeds, FeedsRows, HasColumnsOf, HasTotal, HaveListed, HaveSameGroups, HaveWritten, IsBestOf,
+    IsCount, IsIndexed, IsKeyIfAny, IsKnown, IsLeft, IsOther, IsSetOf, IsStateOf, IsSum, IsTallyOf, PlacesGroups, PlacesRows,
+    Reads, Spreads, Stops, TakeGroups, TellGroups, Writes, alike_by, all_in, among, at, bare, before, built, by_value,
+    by_values, eval, eval_all, extract, find, firsts_in, firsts_of, from_anywhere, going_back, has_run, hash_of_key, hashed,
+    have_same, holds_at, in_bucket, in_buckets, in_ranges, is_among, is_like, keep, key_at, known, known_in, known_rows,
+    last_of, likeness, links_of, mark_of, marked, matches, meets, mix_all, mixed, most, no_hash, numbered, numbers,
+    passes_at, place_of, reach, reach_after, result_in, result_of, rows_in, same_key, scanned, skip_character, stored,
+    stored_candidate, text_at, text_passes_at, values_in, values_of, word_at, word_of, word_on
 from Rattle.engine.types use
     aggregate-Accumulator as Accumulator, best-Candidate as Candidate, expr-Expr as Expr, group-Part as Part, groups-Group as Group,
     like-Tok as Tok, plan-Agg as Agg, row-Row as Row, tally-Tally as Tally,
     value-Value as Value
 from Rattle.engine.specs.Lemmas.Deciding use IsDecided
+from RattleIntegers.Integer use ℤ
 from RattleOwnership.References use RefValue
 from native.List use drop, length, take
 from std.Bool use false, true, ◌||◌
@@ -615,6 +618,59 @@ run-show = record {
 abbrev pub run-run : given.run-run-given
 run-run = record {
   loop-candidate = λ now.
-      let shown = map λ (it : Candidate). eval_all now.args.query.now.project (built it.values) in
+      let shown = map λ (it : Candidate). eval_all now.query.now.project (built it.values) in
       shown now.candidate-iterator-initial ≡ now.answer ++ shown now.candidate-iterator;
+}
+
+abbrev pub marks-marks_of : given.marks-marks_of-given
+marks-marks_of = record {
+  loop-group = λ now.
+      let marks_for = λ (groups : List Group). marked (mark_of now.args.value.now now.args.table) (firsts_of groups) in
+      marks_for now.args.groups.now ≡ now.marks ++ marks_for now.group-iterator;
+}
+
+abbrev pub marks-marks_in : given.marks-marks_in-given
+marks-marks_in = record {
+  loop-bucket = λ now.
+      let like = likeness now.args.keys.now now.args.table in
+      (now.args.from ≤ now.bucket)
+      × ((rows : List ℕ)
+        → now.args.to ≤ 256
+        → AreSharesOf like [] now.args.table rows now.args.shares.now
+        → all_in now.marks
+          ≡ marked (mark_of now.args.value.now now.args.table)
+            (in_buckets (firsts_in like rows) now.args.from (now.bucket - now.args.from)));
+}
+
+-- The marks that are left to write do the rest.
+abbrev pub marks-set_marks : given.marks-set_marks-given
+marks-set_marks = record {
+  loop-it = λ now. (new : List ℤ) → Writes now.it-iterator now.marks.old new → Writes now.args.found.now now.args.marks.old new;
+}
+
+abbrev pub marks-mark_rows : given.marks-mark_rows-given
+marks-mark_rows = record {
+  loop-found = λ now.
+      (new : List ℤ)
+      → Writes (all_in now.found-iterator) now.marks new
+      → HaveWritten now.args.table.now.rows now.args.other (all_in now.found-iterator-initial) new;
+}
+
+abbrev pub recount-all_quick : given.recount-all_quick-given
+recount-all_quick = record {
+  loop-key = λ now.
+      Each (Reads now.args.read.now) now.key-iterator → Each (Reads now.args.read.now) now.args.keys.now;
+}
+
+abbrev pub recount-args_quick : given.recount-args_quick-given
+recount-args_quick = record {
+  loop-agg = λ now.
+      ArgumentsRead now.args.read.now now.agg-iterator → ArgumentsRead now.args.read.now now.args.aggs.now;
+}
+
+abbrev pub recount-recount : given.recount-recount-given
+recount-recount = record {
+  loop-place = λ now.
+      AnswersToo now.query.old (record { now = now.table.old })
+        now.args.query.old (record { now = now.args.table.old });
 }

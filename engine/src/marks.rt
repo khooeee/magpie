@@ -1,0 +1,127 @@
+//! Marks one row of each value that a group has, so that the marks of a group add up to its `COUNT(DISTINCT ..)`.
+//!
+//! Rows are shared out by the hash of the key and the value together. So a group with many values is no more work for one
+//! thread than for the others.
+
+use crate::column::Table;
+use crate::distinct::without_repeats;
+use crate::eval::value_of;
+use crate::expr::Expr;
+use crate::groups::Group;
+use crate::row::Row;
+use crate::scan::{FEWEST, scan};
+use crate::share::{BUCKETS, Share, put_together, share_out};
+use std::thread::join;
+
+
+/// The rows from `from` up to `to`, shared out by the hashes of their keys.
+fn share_firsts<'a>(
+    filter: &'a Option<Expr>, keys: &[&'a Expr], table: &'a Table, from: usize, to: usize, parts: usize,
+) -> Vec<Share<'a>>
+    requires { from ≤ to }
+    ensures { specs.HaveGroupsOf (specs.likeness keys.now table) table (specs.scanned filter.now table from to) result }
+{
+    if parts < 2 || to - from < FEWEST {
+        return vec![share_out(&[], keys, table, &without_repeats(keys, table, &scan(filter, table, from, to)))];
+    }
+    let middle = from + (to - from) / 2;
+    let (mut first, mut second) = join(
+        move || requires { from ≤ middle }
+        ensures { specs.HaveGroupsOf (specs.likeness keys.now table) table (specs.scanned filter.now table from middle) result }
+        { share_firsts(filter, keys, table, from, middle, parts / 2) },
+        move || requires { middle ≤ to }
+        ensures { specs.HaveGroupsOf (specs.likeness keys.now table) table (specs.scanned filter.now table middle to) result }
+        { share_firsts(filter, keys, table, middle, to, parts / 2) },
+    );
+    first.append(&mut second);
+    first
+}
+
+/// The first row of each group, with its mark: 1, or 0 if its value is null and doesn't count.
+fn marks_of(value: &Expr, table: &Table, groups: &[Group]) -> Vec<(usize, i16)>
+    ensures { result ≡ specs.marked (specs.mark_of value.now table) (specs.firsts_of groups.now) }
+{
+    let mut marks = Vec::with_capacity(groups.len());
+    for group in groups {
+        marks.push((group.first, if value_of(value, Row::Stored(table, group.first)).is_null() { 0 } else { 1 }));
+    }
+    marks
+}
+
+/// The marks for the buckets from `from` up to `to`.
+fn marks_in<'a>(
+    value: &'a Expr, keys: &[&'a Expr], table: &'a Table, shares: &[Share<'a>], from: usize, to: usize, parts: usize,
+) -> Vec<Vec<(usize, i16)>>
+    requires { from ≤ to }
+    ensures {
+        let like = specs.likeness keys.now table in
+        (rows : List ℕ)
+        → to ≤ 256
+        → specs.AreSharesOf like [] table rows shares.now
+        → specs.all_in result
+          ≡ specs.marked (specs.mark_of value.now table) (specs.in_buckets (specs.firsts_in like rows) from (to - from))
+    }
+{
+    if parts < 2 || to - from < 2 {
+        let mut marks = Vec::with_capacity(to - from);
+        for bucket in from..to {
+            marks.push(marks_of(value, table, &put_together(&[], keys, table, shares, bucket).groups.list));
+        }
+        return marks;
+    }
+    let middle = from + (to - from) / 2;
+    let (mut first, mut second) = join(
+        move || requires { from ≤ middle }
+        ensures {
+            let like = specs.likeness keys.now table in
+            (rows : List ℕ)
+            → middle ≤ 256
+            → specs.AreSharesOf like [] table rows shares.now
+            → specs.all_in result
+              ≡ specs.marked (specs.mark_of value.now table) (specs.in_buckets (specs.firsts_in like rows) from (middle - from))
+        }
+        { marks_in(value, keys, table, shares, from, middle, parts / 2) },
+        move || requires { middle ≤ to }
+        ensures {
+            let like = specs.likeness keys.now table in
+            (rows : List ℕ)
+            → to ≤ 256
+            → specs.AreSharesOf like [] table rows shares.now
+            → specs.all_in result
+              ≡ specs.marked (specs.mark_of value.now table) (specs.in_buckets (specs.firsts_in like rows) middle (to - middle))
+        }
+        { marks_in(value, keys, table, shares, middle, to, parts / 2) },
+    );
+    first.append(&mut second);
+    first
+}
+
+/// Puts these marks at their rows.
+fn set_marks(marks: &mut Vec<i16>, found: &[(usize, i16)])
+    ensures { specs.Writes found.now marks.old marks.new }
+{
+    for it in found {
+        let (row, mark) = *it;
+        match marks.get_mut(row) {
+            Some(old) => *old = mark,
+            None => {}
+        }
+    }
+}
+
+/// The mark of each row in the table, where the rows that aren't the first of a group have `other`.
+pub fn mark_rows<'a>(
+    filter: &'a Option<Expr>, keys: &[&'a Expr], value: &'a Expr, table: &'a Table, other: i16, parts: usize,
+) -> Vec<i16>
+    ensures {
+        let firsts = specs.distinct (specs.alike_by keys.now table) (specs.scanned filter.now table 0 table.now.rows) in
+        specs.HaveMarks table.now.rows other (specs.mark_of value.now table) firsts result
+    }
+{
+    let shares = share_firsts(filter, keys, table, 0, table.rows, parts);
+    let mut marks = vec![other; table.rows];
+    for found in &marks_in(value, keys, table, &shares, 0, BUCKETS, parts) {
+        set_marks(&mut marks, found);
+    }
+    marks
+}

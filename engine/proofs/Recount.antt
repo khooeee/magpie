@@ -1,0 +1,73 @@
+-- The query that adds up marks has the same answers.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Recount ⦃this_target : ThisTarget⦄ where
+
+from Rattle.engine.crate.needs use
+    recount-add_marks-returns-goal, recount-recount-loop-place-preserved-goal, recount-with_value-returns-goal
+from Rattle.engine.specs.Answer use IsAnswer
+from Rattle.engine.specs.Lemmas.Deciding use first_or_last, one_more_alike
+from Rattle.engine.specs.Lemmas.Reanswering use recounted_answers
+from Rattle.engine.specs.Marks use TellPairsApart, adds_marks, has_mark, recounted
+from Rattle.engine.types use
+    column-Column as Column, column-Table as Table, expr-Expr as Expr, plan-Agg as Agg, plan-Query as Query
+from RattleOwnership.References use RefValue
+from native.Bool use eqb
+from native.List use length, set, set_of_length-le
+from std.Bool use cond
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use some
+from std.Path use subst, sym, ◌∙◌, ◌≡◌
+
+pub recount-with_value-returns {𝓁} : recount-with_value-returns-goal {𝓁}
+recount-with_value-returns facts =
+    let args = facts.args in
+    let found = facts.deciding-all.result in
+    let last : TellPairsApart args.keys.now args.value.now (found ++ [ args.value ]) = λ table one other.
+      grind (one_more_alike table one other found args.value, facts.deciding-all.ensures.value table one other) in
+    elim facts.if-savings-first.branch [
+      | inl way ↦
+          subst (TellPairsApart args.keys.now args.value.now) (sym (way.all-is ∙ way.insert.ensures.value))
+            λ table one other. first_or_last table one other found args.value ∙ last table one other
+      | inr way ↦
+          subst (TellPairsApart args.keys.now args.value.now) (sym (way.all-is ∙ way.push.ensures.value)) last
+    ]
+
+pub recount-add_marks-returns {𝓁} : recount-add_marks-returns-goal {𝓁}
+recount-add_marks-returns facts =
+    let query = facts.args.query.old in
+    let grouping = facts.in-Some.field-0 in
+    let place = facts.args.place in
+    let agg = adds_marks facts.args.slot in
+    let filter : facts.if-len-eq1.query-filter ≡ cond (eqb (length grouping.aggs) 1) (some (has_mark facts.args.slot)) query.filter =
+      elim facts.if-len-eq1.branch [ inl way ↦ grind (way.query-filter-is) | inr way ↦ grind (way.query-filter-is) ] in
+    let aggs : facts.borrow-deref_mut.new ≡ set grouping.aggs place agg =
+      elim facts.match-get_mut.branch [
+        | inl way ↦ grind (way.in-Some-get_mut.is, way.end-agg)
+        | inr way ↦ grind (way.in-None-get_mut.is, set_of_length-le grouping.aggs place agg)
+      ] in
+    grind (facts.end-query, filter, aggs)
+
+pub recount-recount-loop-place-preserved {𝓁} : recount-recount-loop-place-preserved-goal {𝓁}
+recount-recount-loop-place-preserved facts answer is_answer =
+    let query = facts.loop-place.query in
+    let rows = facts.args.table.old.rows in
+    let table : RefValue Table = record { now = record { columns = facts.loop-place.table-columns; rows = rows } } in
+    let place = facts.loop-place.place in
+    let answers = λ (it : Query × List Column).
+      IsAnswer it.0 (record { now = record { columns = it.1; rows = rows } }) answer in
+    let new : Query × List Column = (facts.match-marks_for.query, facts.match-marks_for.table-columns) in
+    facts.loop-place.invariant answer
+      (elim facts.match-marks_for.branch [
+        | inl way ↦
+            let marks = way.in-Some-marks_for.field-0 in
+            let added : Query × List Column =
+              (recounted query place (length table.now.columns), table.now.columns ++ [ Column.Int16 marks ]) in
+            recounted_answers query table place marks (facts.marks_for.ensures.value marks way.in-Some-marks_for.is) answer
+              (subst answers {x = new} {y = added}
+                (grind (way.query-is, way.table-columns-is, way.add_marks.ensures.value, way.push.ensures.value, way.len.ensures.value))
+                is_answer)
+        | inr way ↦
+            subst answers {x = new} {y = (query, table.now.columns)} (grind (way.query-is, way.table-columns-is)) is_answer
+      ])

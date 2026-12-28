@@ -36,7 +36,7 @@ first_kept _ zero _ _ = refl
 first_kept _ (suc _) [] _ = refl
 first_kept test (suc count) (x ∷ rest) it = grind (it.0, first_kept test count rest it.1)
 
-same_for_each : {A B : Type 0} (P : A → Type 0) (one other : A → B) → ((x : A) → P x → one x ≡ other x) → (list : List A)
+pub same_for_each : {A B : Type 0} (P : A → Type 0) (one other : A → B) → ((x : A) → P x → one x ≡ other x) → (list : List A)
     → Each P list
     → map one list ≡ map other list
 same_for_each _ _ _ _ [] _ = refl
@@ -50,10 +50,10 @@ mod _ (grouping : Grouping) (table : RefValue Table) where
   alike = have_same grouping.keys table
 
   -- The group of a row.
-  abbrev group_of : (rows : List ℕ) → ℕ → List Value
+  abbrev pub group_of : (rows : List ℕ) → ℕ → List Value
   group_of rows row = group_row grouping (key row) (keep (has_key grouping (key row)) (stored table rows))
 
-  by_rows : (rows : List ℕ) → groups_by_key grouping (stored table rows) ≡ map (group_of rows) (distinct alike rows)
+  pub by_rows : (rows : List ℕ) → groups_by_key grouping (stored table rows) ≡ map (group_of rows) (distinct alike rows)
   by_rows rows =
       let row_with = λ (key : List Value). group_row grouping key (keep (has_key grouping key) (stored table rows)) in
       ap (λ keys. map row_with (distinct same_key keys)) (map-map (eval_all grouping.keys) (Row.Stored table) rows)

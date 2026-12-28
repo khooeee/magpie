@@ -9,10 +9,11 @@ from Rattle.engine.crate.needs use
     group-new_parts-returns-goal
 from Rattle.engine.specs.Expressions use eval
 from Rattle.engine.specs.Lemmas.Aggregates use known_join
-from Rattle.engine.specs.Lemmas.Counting use values_join
+from Rattle.engine.specs.Lemmas.Counting use shares_join
+from Rattle.engine.specs.Lemmas.Keys use is_likeness
 from Rattle.engine.specs.Lemmas.Lists use map_append
 from Rattle.engine.specs.Lemmas.Scanning use scanned_join
-from Rattle.engine.specs.Parts use ArePartsOf, IsPartOf
+from Rattle.engine.specs.Parts use ArePartsOf, IsPartOf, by_value
 from Rattle.engine.specs.Scanning use IsKnown, scanned, stored
 from Rattle.engine.types use group-Part as Part, row-Row as Row
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
@@ -52,7 +53,8 @@ pub group-absorb_parts-returns {𝓁} : group-absorb_parts-returns-goal {𝓁}
 group-absorb_parts-returns facts [] table rows more before is_later = grind (before, is_later)
 group-absorb_parts-returns facts (agg ∷ aggs) table rows more before is_later =
     grind (known_join (eval agg.argument) (stored table rows) (stored table more), map_append (Row.Stored table) rows more,
-      values_join agg.argument table rows more, before, is_later)
+      shares_join (by_value agg.argument table) (is_likeness [ record { now = agg.argument } ] table).laws table rows more, before,
+      is_later)
 
 pub group-group_rows-returns {𝓁} : group-group_rows-returns-goal {𝓁}
 group-group_rows-returns facts =

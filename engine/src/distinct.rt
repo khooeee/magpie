@@ -14,7 +14,7 @@ ghost { from native.List use length };
 ghost { from std.List use map };
 
 /// Leaves out each row that has the same key as the row before it. Often most rows do.
-fn without_repeats(keys: &[&Expr], table: &Table, rows: &[usize]) -> Vec<usize>
+pub fn without_repeats(keys: &[&Expr], table: &Table, rows: &[usize]) -> Vec<usize>
     ensures { specs.HaveSameGroups (specs.likeness keys.now table) rows.now result }
 {
     let mut kept = Vec::with_capacity(rows.len());

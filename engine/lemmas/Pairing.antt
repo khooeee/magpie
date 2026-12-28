@@ -1,0 +1,72 @@
+-- The rows of a group make as many pairs of a key and a value as the group has values.
+
+from Prim.Native.Nat use ℕ
+from Rattle.core.specs.Lemmas.Traits.Cmp use equal_on, ties
+from Rattle.core.specs.Traits.Cmp use IsEquivalence
+from Rattle.engine.specs.Aggregates use distinct, keep
+from Rattle.engine.specs.Expressions use eval
+from Rattle.engine.specs.First use have_same
+from Rattle.engine.specs.Lemmas.Agreeing use distinct_within, same_laws
+from Rattle.engine.specs.Lemmas.Counting use as_many
+from Rattle.engine.specs.Lemmas.Distinct use distinct_keep
+from Rattle.engine.specs.Lemmas.Lists use keep_keep, keep_same
+use Rattle.engine.specs.Lemmas.Order as order
+from Rattle.engine.specs.Lemmas.Rising use all_pass
+from Rattle.engine.specs.Marks use same_pair
+from Rattle.engine.specs.Parts use by_value, known_rows
+from Rattle.engine.specs.Progress use known
+from Rattle.engine.specs.Scanning use stored
+from Rattle.engine.specs.Values use same
+from Rattle.engine.types use column-Table as Table, expr-Expr as Expr, row-Row as Row
+from RattleOwnership.References use RefValue
+from native.List use length
+from std.Bool use Bool, not, true, ◌&&◌
+from std.List use List, [], map, ◌∷◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+both_laws : {one other : ℕ → ℕ → Bool} → IsEquivalence one → IsEquivalence other → IsEquivalence (λ x y. one x y && other x y)
+both_laws first second = record {
+  refl = λ x. grind (first.refl x, second.refl x);
+  symm = λ x y. grind (first.symm x y, second.symm x y);
+  congr = λ x y z e. grind (first.congr x y z, second.congr x y z, e);
+}
+
+-- If items that are the same in one way are so in the other too, then the first ones are enough to tell the others.
+pub distinct_finer : {fine coarse : ℕ → ℕ → Bool} → IsEquivalence coarse → ((x y : ℕ) → fine x y ≡ true → coarse x y ≡ true)
+    → (rows : List ℕ) → distinct coarse (distinct fine rows) ≡ distinct coarse rows
+distinct_finer _ _ [] = refl
+distinct_finer {fine} {coarse} laws finer (x ∷ rest) =
+    let unlike = λ (y : ℕ). not (coarse x y) in
+    let differs = λ (y : ℕ). not (fine x y) in
+    let firsts = distinct fine rest in
+    let stays = distinct_keep laws unlike λ y z e. ap not (grind (laws.symm x y, laws.symm x z, laws.congr y z x e)) in
+    ap (x ∷◌)
+      (sym (stays (keep differs firsts))
+        ∙ ap (distinct coarse)
+          (keep_keep unlike differs firsts ∙ keep_same (λ y. differs y && unlike y) unlike (λ y. grind (finer x y)) firsts)
+        ∙ stays firsts
+        ∙ ap (keep unlike) (distinct_finer laws finer rest))
+
+mod _ (keys : List Expr) (value : Expr) (table : RefValue Table) where
+  abbrev alike : ℕ → ℕ → Bool
+  alike = have_same keys table
+
+  pair_laws : IsEquivalence (same_pair keys value table)
+  pair_laws = both_laws (same_laws keys table) (equal_on (λ row. eval value (Row.Stored table row)) (ties order.total))
+
+  -- Each group has one of its rows among the first rows of the pairs.
+  pub same_firsts : (rows : List ℕ) → distinct alike (distinct (same_pair keys value table) rows) ≡ distinct alike rows
+  same_firsts = distinct_finer (same_laws keys table) λ one other e. grind e
+
+  -- Among the rows of a group, the pairs go by the value alone.
+  pub as_many_pairs : (rows : List ℕ) (row : ℕ)
+      → length (known_rows value table (keep (alike row) (distinct (same_pair keys value table) rows)))
+        ≡ length (distinct same (known (map (eval value) (stored table (keep (alike row) rows)))))
+  as_many_pairs rows row =
+      let laws = same_laws keys table in
+      let own = keep (alike row) rows in
+      ap (λ firsts. length (known_rows value table firsts))
+        (sym (distinct_keep pair_laws (alike row) (λ one other e. grind (laws.congr one other row, laws.symm row one, laws.symm row other, e)) rows)
+          ∙ distinct_within (λ other. alike row other ≡ true) (same_pair keys value table) (by_value value table).alike
+            (λ one other is also. grind (laws.congr row one other is, also)) own (all_pass (alike row) rows))
+      ∙ as_many value table own

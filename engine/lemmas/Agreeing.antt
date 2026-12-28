@@ -34,7 +34,7 @@ mod _ (one other : Row) (agree : (i : ℕ) → slot one i ≡ slot other i) wher
   same_value (Expr.Call _ a) = grind (same_value a)
   same_value (Expr.Choose condition a b) = grind (same_value condition, same_value a, same_value b)
 
-  same_values : (keys : List Expr) → eval_all keys one ≡ eval_all keys other
+  pub same_values : (keys : List Expr) → eval_all keys one ≡ eval_all keys other
   same_values [] = refl
   same_values (key ∷ rest) = grind (same_value key, same_values rest)
 
@@ -48,13 +48,13 @@ same_laws keys table = equal_on (λ row. eval_all keys (Row.Stored table row)) k
 -- ---- Tests that agree on the items of a list
 
 mod _ {A : Type 0} (P : A → Type 0) where
-  keep_within : (one other : A → Bool) → ((x : A) → P x → one x ≡ other x) → (list : List A)
+  pub keep_within : (one other : A → Bool) → ((x : A) → P x → one x ≡ other x) → (list : List A)
       → Each P list
       → keep one list ≡ keep other list
   keep_within _ _ _ [] _ = refl
   keep_within one other each (x ∷ rest) it = grind (each x it.0, keep_within one other each rest it.1)
 
-  distinct_within : (one other : A → A → Bool) → ((x y : A) → P x → P y → one x y ≡ other x y) → (list : List A)
+  pub distinct_within : (one other : A → A → Bool) → ((x y : A) → P x → P y → one x y ≡ other x y) → (list : List A)
       → Each P list
       → distinct one list ≡ distinct other list
   distinct_within _ _ _ [] _ = refl
