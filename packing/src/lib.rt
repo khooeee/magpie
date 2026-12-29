@@ -1,0 +1,23 @@
+//! Packs a block of a column in few bytes, and gets the same items back.
+
+#![targets("aarch64-macos", "x86_64-linux")]
+
+mod bits;
+mod copies;
+mod frame;
+mod listing;
+mod number;
+mod numbers;
+mod pair;
+pub mod round_trip;
+mod runs;
+mod seen;
+mod span;
+mod squeeze;
+mod steps;
+mod text_item;
+mod texts;
+
+pub use number::Number;
+pub use numbers::{pack_numbers, unpack_numbers};
+pub use texts::{Texts, pack_texts};

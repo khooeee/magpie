@@ -1,0 +1,76 @@
+//! Whole numbers of a few bits each, one after the other.
+
+/// So many numbers of so many bits take this many bytes. Eight are read at a time, so there are spare ones at the end.
+#[inline]
+pub fn bytes_for(count: usize, width: usize) -> usize
+    requires { count < 2 ^ 32 }
+    requires { width ≤ 64 }
+    ensures { result ≡ specs.bytes_for count width }
+{
+    if width == 0 { 0 } else { (count * width + 7) / 8 + 7 }
+}
+
+/// How many bits to give to numbers up to `most`. Any with more than 57 could be spread over nine bytes, unless they
+/// have all 64.
+pub fn width_of(most: u64) -> usize
+    ensures width { specs.IsWidth result }
+    ensures fits { most < 2 ^ result }
+{
+    let width = 64 - most.leading_zeros() as usize;
+    if width > 57 { 64 } else { width }
+}
+
+/// Adds numbers of so many bits, the first in the lowest bits of the first byte.
+pub fn put_bits(items: &[u64], width: usize, bytes: &mut Vec<u8>)
+    requires { length items.now < 2 ^ 32 }
+    requires { width ≤ 64 }
+    requires { specs.AreBelow (2 ^ width) items.now }
+    ensures { bytes.new ≡ bytes.old ++ specs.packed width items.now }
+{
+    let size = bytes_for(items.len(), width);
+    let (mut held, mut count, mut written): (u128, usize, usize) = (0, 0, 0);
+    for item in items {
+        held = held + ((*item as u128) << count);
+        count += width;
+        while count >= 8 {
+            bytes.push((held % 256) as u8);
+            held = held / 256;
+            count -= 8;
+            written += 1;
+        }
+    }
+    while written < size {
+        bytes.push((held % 256) as u8);
+        held = held / 256;
+        written += 1;
+    }
+}
+
+/// One less than two to the power of `width`.
+pub fn mask_of(width: usize) -> u64
+    requires { width ≤ 64 }
+    ensures { result + 1 ≡ 2 ^ width }
+{
+    if width == 64 { 0xFFFF_FFFF_FFFF_FFFF } else { (1u64 << width) - 1 }
+}
+
+/// Eight bytes as a number, the lowest first.
+#[inline]
+pub fn word_at(bytes: &[u8], at: usize) -> u64
+    ensures { result ≡ specs.word_at bytes.now at }
+{
+    if let Some((_, rest)) = bytes.split_at_checked(at) {
+        if let Some(word) = rest.first_chunk::<8>() {
+            return u64::from_le_bytes(*word);
+        }
+    }
+    panic!("a block ends too early")
+}
+
+/// The number that starts at this bit.
+#[inline]
+pub fn bits_at(bytes: &[u8], bit: usize, mask: u64) -> u64
+    ensures { (width : ℕ) → mask + 1 ≡ 2 ^ width → result ≡ specs.bits_at width bytes.now bit }
+{
+    (word_at(bytes, bit / 8) >> (bit % 8)) & mask
+}

@@ -1,0 +1,147 @@
+-- Texts are joined up and packed as the specification says.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Texts ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Traits.Clone use equal_clones
+from Rattle.core.specs.Numbers.Bits use little_endian
+from Rattle.core.specs.Numbers.Int use unsigned
+from Rattle.packing.crate.needs use
+    texts-add_up-loop-length-preserved-goal, texts-add_up-returns-goal, texts-join-loop-text-preserved-goal,
+    texts-join-returns-clause-joined-goal, texts-join-returns-clause-lengths-goal, texts-pack_texts-returns-goal
+from Rattle.packing.specs.Lemmas.Lists use map_append, map_length
+from Rattle.packing.specs.Lemmas.Parts use written
+from Rattle.packing.specs.Lemmas.Texts use code_back, join_append, picks_view
+from Rattle.packing.specs.Numbers use IsNumbers
+from Rattle.packing.specs.Steps use IsSqueezed
+from Rattle.packing.specs.Texts use join, starts
+from RattleGenerated.Prelude use usize_bits
+from RattleIntegers.Integer use pos, ℤ
+from native.List use length, length-append
+from native.Nat use mod-eq_of_lt
+from std.List use List, [], append-nil, append_assoc, map, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- Joining
+
+pub texts-join-loop-text-preserved {𝓁} : texts-join-loop-text-preserved-goal {𝓁}
+texts-join-loop-text-preserved facts =
+    let now = facts.loop-text in
+    let (done , all , few , joined , lengths) = now.invariant in
+    let text = facts.in-Some.field-0.now.now in
+    let left = map (λ text. text.now) facts.borrow-next.new in
+    let split : now.text-iterator ≡ facts.in-Some.field-0.now ∷ facts.borrow-next.new = grind (facts.next.ensures.value, facts.in-Some.is) in
+    let end = facts.extend_from_slice.ensures.value in
+    let is : facts.borrow-extend_from_slice.new ≡ now.joined ++ text = end.2 ∙ ap (now.joined ++◌) (equal_clones text end.0 end.1) in
+    (done ++ [ text ] ,
+      append_assoc done [ text ] left ∙ ap (λ list. done ++ map (λ text. text.now) list) (sym split) ∙ all ,
+      omega (ap length is, length-append now.joined text, facts.if-len-len.is, facts.len-2.ensures.value, facts.len-3.ensures.value, few) ,
+      is ∙ ap₂ ◌++◌ joined (sym (append-nil text)) ∙ sym (join_append done [ text ]) ,
+      facts.push.ensures.value ∙ ap₂ (λ list count. list ++ [ pos count ]) lengths facts.len-4.ensures.value
+      ∙ sym (map_append (λ text. pos (length text)) done [ text ]))
+
+pub texts-join-returns-clause-joined {𝓁} : texts-join-returns-clause-joined-goal {𝓁}
+texts-join-returns-clause-joined facts =
+    let (done , all , _ , joined , _) = facts.loop-text.invariant in
+    let ended : facts.loop-text.text-iterator ≡ [] = grind (facts.next.ensures.value, facts.in-None.is) in
+    joined ∙ ap join (sym (append-nil done) ∙ ap (λ list. done ++ map (λ text. text.now) list) (sym ended) ∙ all)
+
+pub texts-join-returns-clause-lengths {𝓁} : texts-join-returns-clause-lengths-goal {𝓁}
+texts-join-returns-clause-lengths facts =
+    let (done , all , _ , _ , lengths) = facts.loop-text.invariant in
+    let ended : facts.loop-text.text-iterator ≡ [] = grind (facts.next.ensures.value, facts.in-None.is) in
+    lengths ∙ ap (map (λ text. pos (length text)))
+      (sym (append-nil done) ∙ ap (λ list. done ++ map (λ text. text.now) list) (sym ended) ∙ all)
+
+pub texts-pack_texts-returns {𝓁} : texts-pack_texts-returns-goal {𝓁}
+texts-pack_texts-returns facts =
+    let list = facts.list_of-listed in
+    let texts = facts.args.texts.now in
+    let old = facts.args.bytes.old in
+    let listed = map (λ text. text.now) list.result.0 in
+    let (places , are , picks) = list.ensures.picks in
+    let same : facts.deref.result.now ≡ list.result.0 = facts.deref.ensures.value in
+    let joined : facts.join-joined.result.0 ≡ join listed =
+      facts.join-joined.ensures.joined ∙ ap (λ list. join (map (λ text. text.now) list)) same in
+    let lengths : facts.join-joined.result.1 ≡ map (λ text. pos (length text)) listed =
+      facts.join-joined.ensures.lengths ∙ ap (λ list. map (λ text. pos (length text)) (map (λ text. text.now) list)) same in
+    let count : facts.len-2.result ≡ length listed = facts.len-2.ensures.value ∙ sym (map_length (λ text. text.now) list.result.0) in
+    let few : length listed ≤ length (map (λ text. text.now) texts) =
+      omega (list.ensures.few, map_length (λ text. text.now) list.result.0, map_length (λ text. text.now) texts) in
+    let head = little_endian 4 (length listed) in
+    let start : facts.borrow-put_count.new ≡ old ++ head =
+      facts.put_count.ensures.value ∙ ap (λ count. old ++ little_endian 4 count) count in
+    let (first , is_first , one) = facts.pack_numbers.ensures.value in
+    let (second , is_second , two) = facts.pack_numbers-2.ensures.value in
+    let (third , is_third , three) = facts.squeeze.ensures.value in
+    let to_first = written old head first facts.borrow-put_count.new facts.borrow-pack_numbers.new start is_first in
+    let to_second = written old (head ++ first) second facts.borrow-pack_numbers.new facts.borrow-pack_numbers-2.new to_first is_second in
+    (head ++ first ++ second ++ third ,
+      written old (head ++ first ++ second) third facts.borrow-pack_numbers-2.new facts.args.bytes.new to_second is_third ,
+      (listed , places , first , second , third , few ,
+        omega (few, map_length (λ text. text.now) texts, facts.len.ensures.value, facts.if-len-gt2147483647.is) ,
+        omega (facts.join-joined.ensures.few, ap length joined) ,
+        refl ,
+        subst (IsNumbers first) (facts.deref-2.ensures.value ∙ are) one ,
+        subst (IsNumbers second) (facts.deref-3.ensures.value ∙ lengths) two ,
+        subst (IsSqueezed third) (facts.deref-4.ensures.value ∙ joined) three ,
+        picks_view (λ text. text.now) (λ it item. (it ≡ item) ⊎ (it.now ≡ item.now)) list.result.0 places texts
+          (λ it item either. elim either [ | inl all ↦ ap (λ text. text.now) all | inr bytes ↦ bytes ]) picks))
+
+-- ---- Where each text starts
+
+pub texts-add_up-loop-length-preserved {𝓁} : texts-add_up-loop-length-preserved-goal {𝓁}
+texts-add_up-loop-length-preserved facts texts total are =
+    let now = facts.loop-length in
+    let (done , rest , whole , left , at , is) = now.invariant texts total are in
+    let item = facts.in-Some.field-0.now in
+    let split : now.length-iterator ≡ item ∷ facts.borrow-next.new = grind (facts.next.ensures.value, facts.in-Some.is) in
+    next now.starts facts.borrow-push.new now.at facts.wrapping_add-at.result facts.cast_unsigned.result item facts.borrow-next.new texts done rest
+      total whole (sym split ∙ left) at is facts.push.ensures.value facts.cast_unsigned.ensures.value
+      λ small. facts.wrapping_add-at.ensures.value
+        ∙ ap (λ most. (now.at + facts.cast_unsigned.result) % most) (let goal : 2 ^ usize_bits ≡ 2 ^ 64 = grind in goal)
+        ∙ mod-eq_of_lt (let goal : now.at + facts.cast_unsigned.result < 2 ^ 64 = omega in goal)
+  where
+    next : (before after : List ℕ) (at at' word : ℕ) (item : ℤ) (items : List ℤ) (texts done rest : List (List ℕ))
+        → length (join texts) < 2 ^ 31
+        → done ++ rest ≡ texts
+        → item ∷ items ≡ map (λ text. pos (length text)) rest
+        → at ≡ length (join done)
+        → before ++ starts at rest ≡ starts 0 texts
+        → after ≡ before ++ [ at ]
+        → word ≡ unsigned 32 item
+        → (at + word < 2 ^ 32 → at' ≡ at + word)
+        → (done rest : List (List ℕ))
+          × (done ++ rest ≡ texts)
+          × (items ≡ map (λ text. pos (length text)) rest)
+          × (at' ≡ length (join done))
+          × (after ++ starts at' rest ≡ starts 0 texts)
+    next before after at at' word item items texts done [] total whole split is_at is pushed is_word added = absurd (grind only (split))
+    next before after at at' word item items texts done (text ∷ rest) total whole split is_at is pushed is_word added =
+        let item_is : item ≡ pos (length text) = grind only (split) in
+        let items_are : items ≡ map (λ text. pos (length text)) rest = grind only (split) in
+        let size : length (join texts) ≡ length (join done) + (length text + length (join rest)) =
+          ap (λ texts. length (join texts)) (sym whole) ∙ ap length (join_append done (text ∷ rest))
+          ∙ length-append (join done) (text ++ join rest) ∙ ap (length (join done) +◌) (length-append text (join rest)) in
+        let word_is : word ≡ length text = is_word ∙ ap (unsigned 32) item_is ∙ code_back (length text) (omega (size, total)) in
+        let at_is : at' ≡ at + length text = added (omega (size, total, is_at, word_is)) ∙ ap (at +◌) word_is in
+        (done ++ [ text ] , rest , append_assoc done [ text ] rest ∙ whole , items_are ,
+          at_is ∙ ap (◌+ length text) is_at ∙ sym (length-append (join done) text)
+            ∙ ap (λ text. length (join done ++ text)) (sym (append-nil text)) ∙ ap length (sym (join_append done [ text ])) ,
+          ap₂ (λ list at. list ++ starts at rest) pushed at_is ∙ append_assoc before [ at ] (starts (at + length text) rest) ∙ is)
+
+pub texts-add_up-returns {𝓁} : texts-add_up-returns-goal {𝓁}
+texts-add_up-returns facts texts total are =
+    let now = facts.loop-length in
+    let (done , rest , whole , left , at , is) = now.invariant texts total are in
+    let ended : now.length-iterator ≡ [] = grind (facts.next.ensures.value, facts.in-None.is) in
+    let none : rest ≡ [] = no_more rest (sym ended ∙ left) in
+    let all : done ≡ texts = sym (append-nil done) ∙ ap (done ++◌) (sym none) ∙ whole in
+    (at ∙ ap (λ texts. length (join texts)) all ,
+      facts.push-2.ensures.value ∙ ap (λ rest. now.starts ++ starts now.at rest) (sym none) ∙ is)
+  where
+    no_more : (rest : List (List ℕ)) → [] ≡ map (λ text. pos (length text)) rest → rest ≡ []
+    no_more [] _ = refl
+    no_more (_ ∷ _) none = absurd (grind only (none))

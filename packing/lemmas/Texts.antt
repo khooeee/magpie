@@ -1,0 +1,93 @@
+-- Texts that are joined up, and where each is.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Numbers.Int use unsigned, wrapped
+from Rattle.packing.specs.Lemmas.Bits use is_there
+from Rattle.packing.specs.Lemmas.Lists use at_map, is_at, map_at, map_length
+from Rattle.packing.specs.Numbers use Picks
+from Rattle.packing.specs.Texts use join, starts
+from RattleIntegers.Integer use pos, ℤ
+from native.List use drop, drop-drop, drop_left, get_elem?, length, length-append, take, take_left
+from native.Nat use mod-eq_of_lt
+from std.List use List, [], append_assoc, map, ◌++◌, ◌∷◌
+from std.Option use some
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+
+pub join_append : (one other : List (List ℕ)) → join (one ++ other) ≡ join one ++ join other
+join_append [] _ = refl
+join_append (text ∷ one) other = ap (text ++◌) (join_append one other) ∙ sym (append_assoc text (join one) (join other))
+
+first_start : (at : ℕ) (texts : List (List ℕ)) → get_elem? (starts at texts) 0 ≡ some at
+first_start _ [] = refl
+first_start _ (_ ∷ _) = refl
+
+-- The bytes between where a text starts and where the next one does are the text.
+pub starts_at : (at : ℕ) (texts : List (List ℕ)) (i : ℕ) (text : List ℕ) → get_elem? texts i ≡ some text
+    → (front : ℕ)
+      × (get_elem? (starts at texts) i ≡ some (at + front))
+      × (get_elem? (starts at texts) (suc i) ≡ some (at + front + length text))
+      × front + length text ≤ length (join texts)
+      × (take (length text) (drop front (join texts)) ≡ text)
+starts_at _ [] _ _ there = absurd (grind there)
+starts_at at (first ∷ rest) zero text there =
+    let is : first ≡ text = grind there in
+    (0 , ap some omega ,
+      first_start (at + length first) rest ∙ ap some (ap (λ text. at + length text) is ∙ omega) ,
+      omega (length-append first (join rest), ap length is) ,
+      ap (λ text. take (length text) (first ++ join rest)) (sym is) ∙ take_left first (join rest) ∙ is)
+starts_at at (first ∷ rest) (suc i) text there =
+    let (front , start , end , within , is) = starts_at (at + length first) rest i text there in
+    (length first + front , start ∙ ap some omega , end ∙ ap some omega ,
+      omega (within, length-append first (join rest)) ,
+      ap (take (length text)) (sym (drop-drop front (length first) (first ++ join rest)) ∙ ap (drop front) (drop_left first (join rest)))
+      ∙ is)
+
+pub picks_view : {A B : Type 0} (view : A → B) (Alike : A → A → Type 0) (listed : List A) (places : List ℕ) (items : List A)
+    → ((a b : A) → Alike a b → view a ≡ view b)
+    → Picks Alike listed places items
+    → Picks (λ one other. one ≡ other) (map view listed) places (map view items)
+picks_view view Alike listed places items same (long , picks) =
+    (long ∙ sym (map_length view items) , λ row item at.
+      let (a , a_at , a_is) = at_map view items row item at in
+      let (place , it , place_at , it_at , alike) = picks row a a_at in
+      (place , view it , place_at , map_at view listed place it it_at , same it a alike ∙ a_is))
+
+-- ---- Numbers that fit in 32 bits
+
+pub map_same : {A : Type 0} (items : List A) → map (λ item. item) items ≡ items
+map_same [] = refl
+map_same (item ∷ items) = ap (item ∷◌) (map_same items)
+
+fits : (n : ℕ) → n < 2 ^ 31 → wrapped 32 (pos n) ≡ pos n
+fits n small =
+    let same : unsigned 32 (pos n) ≡ n = mod-eq_of_lt (let goal : n < 2 ^ 32 = omega in goal) in
+    grind (same, small)
+
+pub all_fit : (items : List ℤ) → ((i : ℕ) (item : ℤ) → get_elem? items i ≡ some item → (n : ℕ) × (item ≡ pos n) × n < 2 ^ 31)
+    → map (wrapped 32) items ≡ items
+all_fit [] _ = refl
+all_fit (item ∷ items) small =
+    let (n , is , below) = small 0 item refl in
+    ap₂ ◌∷◌ (ap (wrapped 32) is ∙ fits n below ∙ sym is) (all_fit items λ i item at. small (suc i) item at)
+
+pub code_back : (n : ℕ) → n < 2 ^ 32 → unsigned 32 (pos n) ≡ n
+code_back n small = mod-eq_of_lt small
+
+-- The packed numbers of a block of texts all fit.
+pub places_fit : (listed texts : List (List ℕ)) (places : List ℕ) → length listed < 2 ^ 31
+    → Picks (λ one other. one ≡ other) listed places texts
+    → map (wrapped 32) (map pos places) ≡ map pos places
+places_fit listed texts places few (long , picks) = all_fit (map pos places) λ i item at.
+    let (place , place_at , is) = at_map pos places i item at in
+    let (text , text_at) = is_at texts i (omega (is_there places i place place_at, long)) in
+    let (place' , it , place_at' , it_at , _) = picks i text text_at in
+    let both : some place ≡ some place' = sym place_at ∙ place_at' in
+    let same : place ≡ place' = grind only (both) in
+    (place , sym is , omega (same, is_there listed place' it it_at, few))
+
+pub lengths_fit : (listed : List (List ℕ)) → length (join listed) < 2 ^ 31
+    → map (wrapped 32) (map (λ text. pos (length text)) listed) ≡ map (λ text. pos (length text)) listed
+lengths_fit listed few = all_fit (map (λ text. pos (length text)) listed) λ i item at.
+    let (text , text_at , is) = at_map (λ text. pos (length text)) listed i item at in
+    let (front , _ , _ , within , _) = starts_at 0 listed i text text_at in
+    (length text , sym is , omega (within, few))

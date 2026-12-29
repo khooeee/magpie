@@ -1,0 +1,27 @@
+//! How texts are told apart when they are listed.
+
+use crate::listing::Listed;
+
+impl Listed for &[u8] {
+    ghost Alike = { λ one other. one.now ≡ other.now };
+
+    #[inline]
+    fn is_same(self, other: Self) -> bool {
+        *self == *other
+    }
+
+    fn hash(self) -> u64 {
+        let mut hash: u64 = 0xCBF2_9CE4_8422_2325;
+        let mut left = self;
+        while let Some((word, rest)) = left.split_first_chunk::<8>() {
+            hash = (hash ^ u64::from_le_bytes(*word)).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+            hash = hash ^ (hash >> 32);
+            left = rest;
+        }
+        for byte in left {
+            hash = (hash ^ *byte as u64).wrapping_mul(0x100_0000_01B3);
+        }
+        hash = hash.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        hash ^ (hash >> 32)
+    }
+}

@@ -1,0 +1,44 @@
+-- A block of numbers.
+
+from Prim.Native.Nat use ℕ, ◌<◌, ◌^◌
+from Rattle.core.specs.Numbers.Bits use little_endian
+from Rattle.packing.specs.Frame use IsFrame
+from RattleIntegers.Integer use pos, ℤ
+from native.List use get_elem?, length, replicate
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Option use some
+from std.Path use ◌≡◌
+
+-- Each item is the listed one at its place.
+abbrev pub Picks : {A : Type 0} → (Alike : A → A → Type 0) (listed : List A) (places : List ℕ) (items : List A) → Type 0
+Picks {A} Alike listed places items =
+    (length places ≡ length items)
+    × ((row : ℕ) (item : A) → get_elem? items row ≡ some item
+      → (place : ℕ) × (it : A) × (get_elem? places row ≡ some place) × (get_elem? listed place ≡ some it) × Alike it item)
+
+-- So many of each item.
+abbrev pub spread : {A : Type 0} → List A → (sizes : List ℕ) → List A
+spread (first ∷ firsts) (size ∷ sizes) = replicate size first ++ spread firsts sizes
+spread _ _ = []
+
+-- Two frames after a kind and a count.
+abbrev pub IsPair : (kind : ℕ) (block : List ℕ) (one other : List ℤ) → Type 0
+IsPair kind block one other =
+    (first second : List ℕ)
+    × length one < 2 ^ 32
+    × (block ≡ kind ∷ little_endian 4 (length one) ++ first ++ second)
+    × IsFrame first one
+    × IsFrame second other
+
+-- These bytes are a block with these numbers, in one of the three ways.
+abbrev pub IsNumbers : (block : List ℕ) (items : List ℤ) → Type 0
+IsNumbers block items =
+    ((frame : List ℕ) × (block ≡ 0 ∷ frame) × IsFrame frame items)
+    ⊎ ((numbers : List ℤ) × (places : List ℕ)
+      × IsPair 1 block numbers (map pos places)
+      × Picks (λ one other. one ≡ other) numbers places items)
+    ⊎ ((numbers : List ℤ) × (sizes : List ℕ)
+      × IsPair 2 block numbers (map pos sizes)
+      × (length sizes ≡ length numbers)
+      × (items ≡ spread numbers sizes))

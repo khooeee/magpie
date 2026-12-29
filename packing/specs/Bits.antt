@@ -1,0 +1,39 @@
+-- Numbers of so many bits each, one after the other, as one long number that is stored in bytes.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Numbers.Bits use little_endian, of_little_endian
+from native.List use drop, length, take
+from std.List use List, [], ◌++◌, ◌∷◌
+from RattleGenerated.Prelude use ⊤
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+
+-- A number of so many bits that starts within a byte ends within eight bytes.
+abbrev pub IsWidth : ℕ → Type 0
+IsWidth width = (width ≤ 57) ⊎ (width ≡ 64)
+
+abbrev pub AreBelow : (limit : ℕ) → List ℕ → Type 0
+AreBelow _ [] = ⊤
+AreBelow limit (n ∷ rest) = n < limit × AreBelow limit rest
+
+abbrev pub joined : (width : ℕ) → List ℕ → ℕ
+joined _ [] = 0
+joined width (n ∷ rest) = n + 2 ^ width * joined width rest
+
+abbrev pub bytes_for : (count width : ℕ) → ℕ
+bytes_for _ zero = 0
+bytes_for count (suc less) = (count * suc less + 7) / 8 + 7
+
+abbrev pub packed : (width : ℕ) → List ℕ → List ℕ
+packed width items = little_endian (bytes_for (length items) width) (joined width items)
+
+abbrev pub word_at : List ℕ → (at : ℕ) → ℕ
+word_at bytes at = of_little_endian (take 8 (drop at bytes))
+
+abbrev pub bits_at : (width : ℕ) → List ℕ → (bit : ℕ) → ℕ
+bits_at width bytes bit = word_at bytes (bit / 8) / 2 ^ (bit % 8) % 2 ^ width
+
+-- So many bytes of a long number are written, and the rest is still held.
+abbrev pub HasPut : (before : List ℕ) (whole written held : ℕ) (bytes : List ℕ) → Type 0
+HasPut before whole written held bytes =
+    (bytes ≡ before ++ little_endian written whole) × (held ≡ whole / 256 ^ written)

@@ -1,0 +1,124 @@
+-- Steps that give a text.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.packing.specs.Lemmas.Lists use at_drop, drop_at, is_at
+from Rattle.packing.specs.Lemmas.Parts use part_before, same_take, take_few
+from Rattle.packing.specs.Steps use IsCopy, Regrows, Step
+from native.List use
+    drop, drop-drop, drop_left, get_elem?, length, length-append, length-drop, length-take, length-take_of_le, take, take-add,
+    take-append-drop, take_left
+from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use some
+from std.Path use ap, ap₂, refl, subst, subst₂, sym, ◌∙◌, ◌≡◌
+
+pub same_part : (text : List ℕ) (place at size : ℕ) → IsCopy text place at size
+    → take size (drop place text) ≡ take size (drop at text)
+same_part text place at zero copy = refl
+same_part text place at (suc size) (apart , within , same) =
+    let before : place + suc size ≤ at = apart omega in
+    same_take (suc size) (drop place text) (drop at text) (omega only (before, within, length-drop place text))
+      (omega only (within, length-drop at text))
+      λ k below. at_drop text place k ∙ same k below ∙ sym (at_drop text at k)
+
+-- The bytes from one place to another, and those before them.
+pub up_to : (text : List ℕ) (from at : ℕ) → from ≤ at → take from text ++ drop from (take at text) ≡ take at text
+up_to text from at order = ap (◌++ drop from (take at text)) (sym (take_few text from at order)) ∙ take-append-drop from (take at text)
+
+-- One more step, with the bytes since the last one and a copy.
+pub one_step : (steps : List Step) (kept text : List ℕ) (from at place size back : ℕ)
+    → from ≤ at
+    → IsCopy text place at size
+    → (0 < size × (back ≡ at - place)) ⊎ (size ≤ 0 × (back ≡ 0))
+    → ((more : List Step) (more_kept : List ℕ)
+      → Regrows more more_kept (take from text) text → Regrows (steps ++ more) (kept ++ more_kept) [] text)
+    → (more : List Step) (more_kept : List ℕ)
+    → Regrows more more_kept (take (at + size) text) text
+    → Regrows ((steps ++ [ record { fresh = at - from; copied = size; back = back } ]) ++ more)
+        ((kept ++ drop from (take at text)) ++ more_kept) [] text
+one_step steps kept text from at place size back order copy way reaches more more_kept rest =
+    let new = drop from (take at text) in
+    let step : Step = record { fresh = at - from; copied = size; back = back } in
+    let within : at ≤ length text = omega (copy.1) in
+    let long : length new ≡ at - from = length-drop from (take at text) ∙ ap (λ n. n - from) (length-take_of_le at text within) in
+    let first : take (at - from) (new ++ more_kept) ≡ new =
+      ap (λ n. take n (new ++ more_kept)) (sym long) ∙ take_left new more_kept in
+    let after : drop (at - from) (new ++ more_kept) ≡ more_kept =
+      ap (λ n. drop n (new ++ more_kept)) (sym long) ∙ drop_left new more_kept in
+    let grown : take from text ++ take (at - from) (new ++ more_kept) ≡ take at text =
+      ap (take from text ++◌) first ∙ up_to text from at order in
+    let size_is : length (take from text ++ take (at - from) (new ++ more_kept)) ≡ at =
+      ap length grown ∙ length-take_of_le at text within in
+    let again : take size (drop (at - back) (take at text)) ≡ take size (drop at text) = elim way [
+        | inl (some_size , is) ↦
+            let before : place + size ≤ at = copy.0 some_size in
+            let place_is : at - back ≡ place = omega only (is, before) in
+            ap (λ place. take size (drop place (take at text))) place_is
+            ∙ part_before text place size at before ∙ same_part text place at size copy
+        | inr (none , _) ↦ no_bytes size (drop (at - back) (take at text)) (drop at text) none
+      ] in
+    let whole : (take from text ++ take (at - from) (new ++ more_kept))
+        ++ take size (drop (length (take from text ++ take (at - from) (new ++ more_kept)) - back)
+          (take from text ++ take (at - from) (new ++ more_kept))) ≡ take (at + size) text =
+      ap₂ (λ grown at. grown ++ take size (drop (at - back) grown)) grown size_is
+      ∙ ap (take at text ++◌) again ∙ sym (take-add at size text) in
+    let few : at - from ≤ length (new ++ more_kept) = omega (long, length-append new more_kept) in
+    let apart : size ≤ back = elim way [
+        | inl (some_size , is) ↦ omega (copy.0 some_size, is)
+        | inr (none , _) ↦ omega
+      ] in
+    let there : back ≤ length (take from text ++ take (at - from) (new ++ more_kept)) = elim way [
+        | inl (_ , is) ↦ omega (is, size_is)
+        | inr (_ , is) ↦ omega (is)
+      ] in
+    subst₂ (λ steps kept. Regrows steps kept [] text) (sym (append_assoc steps [ step ] more)) (sym (append_assoc kept new more_kept))
+      (reaches (step ∷ more) (new ++ more_kept)
+        (few , apart , there , subst₂ (λ kept grown. Regrows more kept grown text) (sym after) (sym whole) rest))
+  where
+    no_bytes : (size : ℕ) (a b : List ℕ) → size ≤ 0 → take size a ≡ take size b
+    no_bytes zero _ _ _ = refl
+    no_bytes (suc _) _ _ none = absurd omega
+
+pub grows : (steps : List Step) (kept text whole : List ℕ) → Regrows steps kept text whole → length text ≤ length whole
+grows [] _ text whole is = omega (ap length is)
+grows (step ∷ steps) kept text whole (_ , _ , _ , rest) =
+    let grown = text ++ take step.fresh kept in
+    let next = take step.copied (drop (length grown - step.back) grown) in
+    omega (grows steps (drop step.fresh kept) (grown ++ next) whole rest, length-append grown next,
+      length-append text (take step.fresh kept))
+
+-- The step that is next.
+pub next_step : (steps : List Step) (kept text whole : List ℕ) (i at from : ℕ)
+    → i < length steps → at ≤ length text → from ≤ length kept
+    → Regrows (drop i steps) (drop from kept) (take at text) whole
+    → (step : Step) × (get_elem? steps i ≡ some step)
+      × from + step.fresh ≤ length kept
+      × at + step.fresh + step.copied ≤ length whole
+      × step.copied ≤ step.back
+      × step.back ≤ at + step.fresh
+      × ((after more : List ℕ) → take (at + step.fresh) after ≡ take at text ++ take step.fresh (drop from kept)
+        → take (at + step.fresh + step.copied) more
+          ≡ take (at + step.fresh) after ++ take step.copied (drop (at + step.fresh - step.back) after)
+        → Regrows (drop (suc i) steps) (drop (from + step.fresh) kept) (take (at + step.fresh + step.copied) more) whole)
+next_step steps kept text whole i at from below within inside regrows =
+    let (step , step_at) = is_at steps i below in
+    let next : Regrows (step ∷ drop (suc i) steps) (drop from kept) (take at text) whole =
+      subst (λ steps. Regrows steps (drop from kept) (take at text) whole) (drop_at steps i step step_at) regrows in
+    let (few , apart , there , rest) = next in
+    let grown = take at text ++ take step.fresh (drop from kept) in
+    let long : length grown ≡ at + step.fresh =
+      length-append (take at text) (take step.fresh (drop from kept))
+      ∙ ap₂ ◌+◌ (length-take_of_le at text within) (length-take_of_le step.fresh (drop from kept) few) in
+    let copy = take step.copied (drop (length grown - step.back) grown) in
+    let copied : length copy ≡ step.copied = length-take_of_le step.copied (drop (length grown - step.back) grown)
+      (omega only (apart, there, length-drop (length grown - step.back) grown)) in
+    (step , step_at ,
+      omega only (few, inside, length-drop from kept) ,
+      omega only (grows (drop (suc i) steps) (drop step.fresh (drop from kept)) (grown ++ copy) whole rest, length-append grown copy, long, copied) ,
+      apart , omega only (there, long) ,
+      λ after more is_after is_more.
+        let same_copy : take step.copied (drop (at + step.fresh - step.back) after) ≡ copy =
+          sym (part_before after (at + step.fresh - step.back) step.copied (at + step.fresh) (omega only (apart, there, long)))
+          ∙ ap₂ (λ text at. take step.copied (drop (at - step.back) text)) is_after (sym long) in
+        subst₂ (λ kept text. Regrows (drop (suc i) steps) kept text whole) (drop-drop step.fresh from kept)
+          (sym (is_more ∙ ap₂ ◌++◌ is_after same_copy)) rest)

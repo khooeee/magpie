@@ -1,16 +1,23 @@
 //! A column that is being loaded.
 
-use crate::files::{append, data_file, ends_file};
+use crate::files::{append, blocks_file, data_file};
+use packing::{pack_numbers, pack_texts};
 use sql::{ColType, parse_date, parse_timestamp};
+
+/// The rows that are packed together.
+pub const BLOCK: usize = 8192;
 
 /// The values that aren't on disk yet.
 pub struct Builder {
     kind: ColType,
-    data: Vec<u8>,
-    /// Where each text ends, counted from the start of the file.
-    ends: Vec<u8>,
-    /// Bytes of text already on disk.
+    numbers: Vec<i64>,
+    texts: Vec<u8>,
+    /// Where each of those texts ends.
+    ends: Vec<usize>,
+    /// Bytes already on disk.
     written: usize,
+    /// Bytes that the texts on disk have when unpacked.
+    unpacked: usize,
 }
 
 /// A whole number that fits so many bytes.
@@ -34,7 +41,7 @@ fn parse_int(text: &[u8], width: usize) -> Option<i64> {
 
 impl Builder {
     pub fn new(kind: ColType) -> Builder {
-        Builder { kind, data: Vec::new(), ends: Vec::new(), written: 0 }
+        Builder { kind, numbers: Vec::new(), texts: Vec::new(), ends: Vec::new(), written: 0, unpacked: 0 }
     }
 
     /// Adds a field, or says that it doesn't fit the column's type.
@@ -45,8 +52,8 @@ impl Builder {
                 if std::str::from_utf8(field).is_err() {
                     return false;
                 }
-                self.data.extend_from_slice(field);
-                self.ends.extend_from_slice(&((self.written + self.data.len()) as u64).to_le_bytes());
+                self.texts.extend_from_slice(field);
+                self.ends.push(self.texts.len());
                 return true;
             }
             ColType::Int16 | ColType::Int32 | ColType::Int64 => parse_int(field, self.kind.width()),
@@ -55,22 +62,55 @@ impl Builder {
         };
         match n {
             Some(n) => {
-                self.data.extend_from_slice(&n.to_le_bytes()[..self.kind.width()]);
+                self.numbers.push(n);
                 true
             }
             None => false,
         }
     }
 
-    /// Appends what is held to the column's files.
-    pub fn flush(&mut self, dir: &str, column: usize) -> Result<(), String> {
+    fn end_block(&mut self, bytes: &[u8], stops: &mut Vec<u8>) {
+        stops.extend_from_slice(&((self.written + bytes.len()) as u64).to_le_bytes());
         if self.kind == ColType::Text {
-            append(&ends_file(dir, column), &self.ends)?;
-            self.ends.clear();
+            stops.extend_from_slice(&(self.unpacked as u64).to_le_bytes());
         }
-        append(&data_file(dir, column), &self.data)?;
-        self.written += self.data.len();
-        self.data.clear();
-        Ok(())
+    }
+
+    /// Appends whole blocks to the column's files, and the rest too if there are no more rows to come.
+    pub fn flush(&mut self, dir: &str, column: usize, is_last: bool) -> Result<(), String> {
+        let (mut bytes, mut stops) = (Vec::new(), Vec::new());
+        if self.kind == ColType::Text {
+            let mut start = 0;
+            let mut row = 0;
+            while row + BLOCK <= self.ends.len() || (is_last && row < self.ends.len()) {
+                let stop = self.ends.len().min(row + BLOCK);
+                let mut texts = Vec::with_capacity(stop - row);
+                for end in &self.ends[row..stop] {
+                    texts.push(&self.texts[start..*end]);
+                    self.unpacked += end - start;
+                    start = *end;
+                }
+                pack_texts(&texts, &mut bytes);
+                self.end_block(&bytes, &mut stops);
+                row = stop;
+            }
+            self.texts.drain(..start);
+            self.ends.drain(..row);
+            for end in self.ends.iter_mut() {
+                *end -= start;
+            }
+        } else {
+            let mut row = 0;
+            while row + BLOCK <= self.numbers.len() || (is_last && row < self.numbers.len()) {
+                let stop = self.numbers.len().min(row + BLOCK);
+                pack_numbers(&self.numbers[row..stop], &mut bytes);
+                self.end_block(&bytes, &mut stops);
+                row = stop;
+            }
+            self.numbers.drain(..row);
+        }
+        self.written += bytes.len();
+        append(&data_file(dir, column), &bytes)?;
+        append(&blocks_file(dir, column), &stops)
     }
 }

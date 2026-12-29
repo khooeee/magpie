@@ -1,0 +1,86 @@
+//! Finds bytes of a text that were there before.
+
+use crate::bits::word_at;
+
+const LONGEST: usize = 63;
+const SLOTS: usize = 65536;
+/// How many earlier places to try.
+const TRIES: usize = 8;
+
+/// Places by the hash of the eight bytes there, each with one added, or 0. They are only hints: `find` compares the bytes.
+#[derive(Drop)]
+pub struct Seen {
+    /// The last place for each hash.
+    last: Vec<u32>,
+    /// For each place, the one before it with the same hash.
+    earlier: Vec<u32>,
+}
+
+fn slot_of(text: &[u8], at: usize) -> usize {
+    (word_at(text, at).wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 48) as usize
+}
+
+fn hint(hints: &Vec<u32>, i: usize) -> usize
+    ensures { result < 2 ^ 32 }
+{
+    match hints.get(i) {
+        Some(hint) => *hint as usize,
+        None => 0,
+    }
+}
+
+/// How many bytes are the same at two places, before the first ones reach the others.
+fn same_from(text: &[u8], place: usize, at: usize) -> usize
+    requires { at ≤ length text.now }
+    ensures { specs.IsCopy text.now place at result }
+{
+    let mut size = 0;
+    while size < LONGEST && place < at - size && size < text.len() - at && text[place + size] == text[at + size] {
+        size += 1;
+    }
+    size
+}
+
+impl Seen {
+    pub fn new(count: usize) -> Seen {
+        Seen { last: vec![0; SLOTS], earlier: Vec::with_capacity(count) }
+    }
+
+    fn note(&mut self, text: &[u8], until: usize)
+        requires { until < 2 ^ 32 }
+    {
+        while self.earlier.len() < until {
+            let place = self.earlier.len();
+            let slot = slot_of(text, place);
+            self.earlier.push(hint(&self.last, slot) as u32);
+            if let Some(last) = self.last.get_mut(slot) {
+                *last = place as u32 + 1;
+            }
+        }
+    }
+
+    /// An earlier place with the same bytes as here, and how many. There may be none.
+    pub fn find(&mut self, text: &[u8], at: usize) -> (usize, usize)
+        requires few { length text.now < 2 ^ 32 }
+        requires within { at ≤ length text.now }
+        ensures { specs.IsCopy text.now result.0 at result.1 }
+    {
+        if text.len() - at < 8 {
+            return (0, 0);
+        }
+        self.note(text, at);
+        let (mut place, mut size) = (0, 0);
+        let mut before = hint(&self.last, slot_of(text, at));
+        let mut tries = 0;
+        while before > 0 && tries < TRIES {
+            let found = same_from(text, before - 1, at);
+            if found > size {
+                size = found;
+                place = before - 1;
+            }
+            before = hint(&self.earlier, before - 1);
+            tries += 1;
+        }
+        (place, size)
+    }
+}

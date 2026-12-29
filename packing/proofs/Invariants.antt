@@ -1,0 +1,161 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+use Rattle.packing.crate.given {𝓁} as given
+from Rattle.packing.specs use
+    AreBelow, AreSteps, HasPut, Holds, IsCopy, Picks, Reaches, Regrows, Step, bytes_for, height, join, joined, spread, starts
+from Rattle.packing.specs.Lemmas.Lists use SameUpTo
+from RattleIntegers.Integer use pos, ℤ
+from native.List use drop, get_elem?, length, replicate, take
+from std.List use List, [], map, ◌++◌
+from std.Logic use ◌⊎◌
+from std.Option use some
+from std.Path use ◌≡◌
+
+abbrev pub bits-put_bits : given.bits-put_bits-given
+bits-put_bits = record {
+  loop-item = λ now.
+      (done : List ℕ)
+      × (done ++ now.item-iterator ≡ now.args.items.now)
+      × HasPut now.args.bytes.old (joined now.args.width done) now.written now.held now.bytes.old
+      × (8 * now.written + now.count ≡ now.args.width * length done)
+      × now.count < 8
+      × now.held < 2 ^ now.count;
+  loop-count = λ now.
+      (done : List ℕ)
+      × (done ++ now.item-iterator ≡ now.args.items.now)
+      × HasPut now.args.bytes.old (joined now.args.width done) now.written now.held now.bytes.old
+      × (8 * now.written + now.count ≡ now.args.width * length done)
+      × now.held < 2 ^ now.count;
+  loop-written = λ now.
+      HasPut now.args.bytes.old (joined now.args.width now.args.items.now) now.written now.held now.bytes.old
+      × now.written ≤ bytes_for (length now.args.items.now) now.args.width;
+}
+
+abbrev pub frame-heights : given.frame-heights-given
+frame-heights = record {
+  loop-item = λ now.
+      (map (height now.args.low) now.args.items.now ≡ now.heights ++ map (height now.args.low) now.item-iterator)
+      × AreBelow (now.most + 1) now.heights;
+}
+
+abbrev pub frame-impl-Frame-fill : (g : _) → given.frame-impl-Frame-fill-given g
+frame-impl-Frame-fill g = record {
+  loop-i = λ now.
+      let self = now.args.self.now in
+      now.i ≤ length now.into.old
+      × (now.bit ≡ now.i * self.width % 2 ^ 64)
+      × ((items : List ℤ) → Holds self.low self.width self.mask self.bytes.now items → length items ≡ length now.into.old
+        → SameUpTo now.i (map g.T-Number.whole now.into.old) (map g.T-Number.cut items));
+}
+
+abbrev pub span-fill_span : (g : _) → given.span-fill_span-given g
+span-fill_span g = record {
+  loop-at = λ now.
+      ((k : ℕ) → now.args.from ≤ k → k < now.at → get_elem? now.into.old k ≡ some now.args.value)
+      × ((k : ℕ) → k < now.args.from → get_elem? now.into.old k ≡ get_elem? now.args.into.old k)
+      × now.args.from ≤ now.at;
+}
+
+abbrev pub listing-list_of : (g : _) → given.listing-list_of-given g
+listing-list_of g = record {
+  loop-item = λ now.
+      (places : List ℕ) × (done : List g.T.Value)
+      × (done ++ now.item-iterator ≡ now.args.items.now)
+      × (now.places ≡ map pos places)
+      × length now.listed ≤ length done
+      × Picks (λ it item. (it ≡ item) ⊎ g.T-Listed.Alike it item) now.listed places done;
+}
+
+abbrev pub runs-runs_of : given.runs-runs_of-given
+runs-runs_of = record {
+  loop-item = λ now.
+      (sizes : List ℕ) × (done : List ℤ)
+      × (done ++ now.item-iterator ≡ now.args.items.now)
+      × (now.sizes ≡ map pos sizes)
+      × (length sizes ≡ length now.firsts)
+      × now.size ≤ length done
+      × (done ≡ spread now.firsts sizes ++ replicate now.size now.first);
+}
+
+abbrev pub runs-fill_runs : (g : _) → given.runs-fill_runs-given g
+runs-fill_runs g = record {
+  loop-i = λ now.
+      let firsts = now.args.firsts.now in
+      let sizes = now.args.sizes.now in
+      now.at ≤ length now.into.old
+      × ((numbers : List ℤ) (counts : List ℕ)
+        → Holds firsts.low firsts.width firsts.mask firsts.bytes.now numbers
+        → Holds sizes.low sizes.width sizes.mask sizes.bytes.now (map pos counts)
+        → length numbers ≡ now.args.count → length counts ≡ now.args.count
+        → length (spread numbers counts) ≡ length now.args.into.old
+        → (drop now.at (spread numbers counts) ≡ spread (drop now.i numbers) (drop now.i counts))
+          × SameUpTo now.at (map g.T-Number.whole now.into.old) (map g.T-Number.cut (spread numbers counts)));
+}
+
+abbrev pub numbers-fill_listed : (g : _) → given.numbers-fill_listed-given g
+numbers-fill_listed g = record {
+  loop-i = λ now.
+      let listed = now.args.listed.now in
+      let places = now.args.places.now in
+      now.i ≤ length now.into.old
+      × ((numbers items : List ℤ) (codes : List ℕ)
+        → Holds listed.low listed.width listed.mask listed.bytes.now numbers
+        → Holds places.low places.width places.mask places.bytes.now (map pos codes)
+        → length numbers ≡ now.args.count → length items ≡ length now.args.into.old
+        → Picks (λ one other. one ≡ other) numbers codes items
+        → SameUpTo now.i (map g.T-Number.whole now.into.old) (map g.T-Number.cut items));
+}
+
+abbrev pub seen-same_from : given.seen-same_from-given
+seen-same_from = record { loop-size = λ now. IsCopy now.args.text.now now.args.place now.args.at now.size; }
+
+abbrev pub seen-impl-Seen-find : given.seen-impl-Seen-find-given
+seen-impl-Seen-find = record { loop-before = λ now. IsCopy now.args.text.now now.place now.args.at now.size; }
+
+abbrev pub steps-steps_of : given.steps-steps_of-given
+steps-steps_of = record {
+  loop-at = λ now.
+      now.from ≤ now.at
+      × now.at ≤ length now.args.text.now
+      × Reaches now.steps.fresh now.steps.copied now.steps.back now.steps.kept now.args.text.now now.from;
+}
+
+abbrev pub squeeze-regrow : given.squeeze-regrow-given
+squeeze-regrow = record {
+  loop-i = λ now.
+      let fresh = now.args.fresh.now in
+      let copied = now.args.copied.now in
+      let back = now.args.back.now in
+      now.at ≤ length now.text.old
+      × now.from ≤ length now.args.kept.now
+      × ((steps : List Step) (one two three : List ℤ) (whole : List ℕ)
+        → Holds fresh.low fresh.width fresh.mask fresh.bytes.now one
+        → Holds copied.low copied.width copied.mask copied.bytes.now two
+        → Holds back.low back.width back.mask back.bytes.now three
+        → AreSteps steps one two three → length steps ≡ now.args.count → Regrows steps now.args.kept.now [] whole
+        → length whole ≡ length now.args.text.old
+        → Regrows (drop now.i steps) (drop now.from now.args.kept.now) (take now.at now.text.old) whole);
+}
+
+abbrev pub texts-join : given.texts-join-given
+texts-join = record {
+  loop-text = λ now.
+      (done : List (List ℕ))
+      × (done ++ map (λ text. text.now) now.text-iterator ≡ map (λ text. text.now) now.args.texts.now)
+      × length now.joined < 2 ^ 31
+      × (now.joined ≡ join done)
+      × (now.lengths ≡ map (λ text. pos (length text)) done);
+}
+
+abbrev pub texts-add_up : given.texts-add_up-given
+texts-add_up = record {
+  loop-length = λ now.
+      (texts : List (List ℕ)) → length (join texts) < 2 ^ 31 → now.args.lengths.now ≡ map (λ text. pos (length text)) texts
+      → (done rest : List (List ℕ))
+        × (done ++ rest ≡ texts)
+        × (now.length-iterator ≡ map (λ text. pos (length text)) rest)
+        × (now.at ≡ length (join done))
+        × (now.starts.old ++ starts now.at rest ≡ starts 0 texts);
+}

@@ -4,6 +4,9 @@ use std::fs;
 use std::fs::OpenOptions;
 use std::io::Write;
 
+/// Changes whenever tables are stored in another way. The first tables had no format file.
+pub const FORMAT: &str = "2\n";
+
 pub fn table_dir(db: &str, table: &str) -> String {
     format!("{}/{}", db, table.to_ascii_lowercase())
 }
@@ -12,8 +15,13 @@ pub fn data_file(dir: &str, column: usize) -> String {
     format!("{}/{}.data", dir, column)
 }
 
-pub fn ends_file(dir: &str, column: usize) -> String {
-    format!("{}/{}.ends", dir, column)
+pub fn blocks_file(dir: &str, column: usize) -> String {
+    format!("{}/{}.blocks", dir, column)
+}
+
+/// Says how the files are packed.
+pub fn format_file(dir: &str) -> String {
+    format!("{}/format", dir)
 }
 
 pub fn exists(path: &str) -> bool {

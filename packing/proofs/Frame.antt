@@ -1,0 +1,210 @@
+-- Frames are packed and opened as the specification says.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Frame ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌
+from Rattle.packing.crate.needs use
+    bits-bytes_for-overflow_mul-result-goal, bits-bytes_for-overflow_add-result-goal,
+    bits-bytes_for-overflow_add-result-else-width-eq0-goal, frame-frame_size-overflow_add-result-goal,
+    frame-heights-loop-item-preserved-goal, frame-heights-returns-clause-heights-goal, frame-impl-Frame-at-returns-goal,
+    frame-impl-Frame-at-returns-then-width-eq0-goal, frame-impl-Frame-fill-loop-i-preserved-goal,
+    frame-impl-Frame-fill-returns-goal, frame-impl-Frame-fill-returns-then-width-eq0-goal, frame-open_frame-returns-goal,
+    frame-open_frame-returns-in_err-packed-goal, frame-pack_frame-put_bits-requires-goal, frame-pack_frame-returns-goal,
+    span-fill_span-loop-at-preserved-goal
+from Rattle.core.specs.Numbers.Bits use little_endian
+from Rattle.core.specs.Numbers.Int use signed
+from Rattle.packing.specs.Bits use AreBelow, bits_at, bytes_for, packed, word_at
+from Rattle.packing.specs.Frame use AreRaised, height, raised
+from Rattle.packing.specs.Lemmas.Frame use
+    all_low, few_bits, below_append, body_of, frame_block, frame_size_small, head_of, low_back, next_place, raised_back,
+    weaken
+from Rattle.packing.specs.Lemmas.Lists use SameUpTo, is_at, map_at, map_length, same_all, same_set, which
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_set_other, at_set_same
+from Rattle.core.specs.Lemmas.Traits.Clone use equal_clones
+from RattleGenerated.Prelude use usize_bits
+from native.List use get_elem?, length, length-set, set
+from std.List use [], append-nil, append_assoc, map, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use some
+from std.Path use ap, ap₂, subst, subst₂, sym, ◌∙◌, ◌≡◌
+
+pub bits-bytes_for-overflow_mul-result {𝓁} : bits-bytes_for-overflow_mul-result-goal {𝓁}
+bits-bytes_for-overflow_mul-result facts = grind (few_bits facts.args.count facts.args.width omega omega)
+
+pub bits-bytes_for-overflow_add-result {𝓁} : bits-bytes_for-overflow_add-result-goal {𝓁}
+bits-bytes_for-overflow_add-result facts = grind (few_bits facts.args.count facts.args.width omega omega)
+
+pub bits-bytes_for-overflow_add-result-else-width-eq0 {𝓁} : bits-bytes_for-overflow_add-result-else-width-eq0-goal {𝓁}
+bits-bytes_for-overflow_add-result-else-width-eq0 facts = grind (few_bits facts.args.count facts.args.width omega omega)
+
+pub frame-impl-Frame-at-returns-then-width-eq0 {𝓁} : frame-impl-Frame-at-returns-then-width-eq0-goal {𝓁}
+frame-impl-Frame-at-returns-then-width-eq0 facts items n holds at =
+    let self = facts.args.self.now in
+    facts.cast_signed.ensures.value
+    ∙ all_low self.low self.width self.mask self.bytes.now items facts.args.i n omega omega holds at
+
+pub frame-impl-Frame-at-returns {𝓁} : frame-impl-Frame-at-returns-goal {𝓁}
+frame-impl-Frame-at-returns facts items n holds at =
+    let self = facts.args.self.now in
+    let place : facts.wrapping_mul.result ≡ facts.args.i * self.width % 2 ^ 64 =
+      facts.wrapping_mul.ensures.value
+      ∙ ap (λ most. facts.args.i * self.width % most) (let goal : 2 ^ usize_bits ≡ 2 ^ 64 = grind in goal) in
+    facts.cast_signed-2.ensures.value
+    ∙ ap (signed 64)
+      (facts.wrapping_add.ensures.value
+        ∙ ap (λ height. (self.low + height) % 2 ^ 64)
+          (facts.bits_at.ensures.value self.width holds.1 ∙ ap (bits_at self.width self.bytes.now) place))
+    ∙ raised_back self.low self.width self.mask self.bytes.now items facts.args.i n holds at
+
+pub frame-heights-loop-item-preserved {𝓁} : frame-heights-loop-item-preserved-goal {𝓁}
+frame-heights-loop-item-preserved facts =
+    let (all, below) = facts.loop-item.invariant in
+    let height' = height facts.args.low facts.in-Some.field-0.now in
+    let more : facts.borrow-push.new ≡ facts.loop-item.heights ++ [ height' ] = grind in
+    let split : facts.loop-item.item-iterator ≡ facts.in-Some.field-0.now ∷ facts.borrow-next.new = grind in
+    (all ∙ ap (λ rest. facts.loop-item.heights ++ map (height facts.args.low) rest) split
+      ∙ sym (append_assoc facts.loop-item.heights [ height' ] _) ∙ ap (◌++ map (height facts.args.low) facts.borrow-next.new) (sym more) ,
+      subst (AreBelow (facts.if-height-most.most + 1)) (sym more)
+        (below_append (facts.if-height-most.most + 1) height' facts.loop-item.heights
+          (weaken (facts.loop-item.most + 1) (facts.if-height-most.most + 1) facts.loop-item.heights grind below) grind))
+
+pub frame-heights-returns-clause-heights {𝓁} : frame-heights-returns-clause-heights-goal {𝓁}
+frame-heights-returns-clause-heights facts =
+    let ended : facts.loop-item.item-iterator ≡ [] = grind (facts.next.ensures.value, facts.in-None.is) in
+    sym (facts.loop-item.invariant.0 ∙ ap (λ rest. facts.loop-item.heights ++ map (height facts.args.low) rest) ended
+      ∙ append-nil facts.loop-item.heights)
+
+pub frame-frame_size-overflow_add-result {𝓁} : frame-frame_size-overflow_add-result-goal {𝓁}
+frame-frame_size-overflow_add-result facts =
+    grind (frame_size_small facts.len.result facts.width_of.result omega (grind (facts.width_of.ensures)),
+      facts.bytes_for.ensures.value)
+
+pub frame-pack_frame-put_bits-requires {𝓁} : frame-pack_frame-put_bits-requires-goal {𝓁}
+frame-pack_frame-put_bits-requires facts =
+    let heights = facts.heights-heights in
+    let same : facts.deref.result.now ≡ heights.result.0 = facts.deref.ensures.value in
+    let width = facts.width_of-width in
+    record {
+      unnamed-1 = grind (same, heights.ensures.heights, map_length (height facts.cast_unsigned-low.result) facts.args.items.now);
+      unnamed-2 = grind (width.ensures.width);
+      unnamed-3 = subst (AreBelow (2 ^ width.result)) (sym same)
+        (weaken (heights.result.1 + 1) (2 ^ width.result) heights.result.0 omega heights.ensures.most);
+    }
+
+pub frame-pack_frame-returns {𝓁} : frame-pack_frame-returns-goal {𝓁}
+frame-pack_frame-returns facts =
+    let heights = facts.heights-heights in
+    let same : facts.deref.result.now ≡ heights.result.0 = facts.deref.ensures.value in
+    let width = facts.width_of-width in
+    let low = facts.cast_unsigned-low.result in
+    let two : facts.borrow-extend_from_slice.new ≡ facts.borrow-push.new ++ little_endian 8 low =
+      facts.extend_from_slice.ensures.value.2 ∙ ap (facts.borrow-push.new ++◌) (equal_clones facts.to_le_bytes.result facts.extend_from_slice.ensures.value.0 facts.extend_from_slice.ensures.value.1)
+      ∙ ap (facts.borrow-push.new ++◌) facts.to_le_bytes.ensures.value in
+    frame_block low width.result facts.args.items.now facts.args.bytes.old facts.borrow-push.new
+      facts.borrow-extend_from_slice.new facts.args.bytes.new facts.requires omega width.ensures.width
+      (subst (AreBelow (2 ^ width.result)) heights.ensures.heights
+        (weaken (heights.result.1 + 1) (2 ^ width.result) heights.result.0 omega heights.ensures.most))
+      (λ i n at. grind (facts.ranges.items-items i n at))
+      facts.push.ensures.value two
+      (facts.put_bits.ensures.value ∙ ap (λ items. facts.borrow-extend_from_slice.new ++ packed width.result items) (same ∙ heights.ensures.heights))
+
+pub frame-open_frame-returns-in_err-packed {𝓁} : frame-open_frame-returns-in_err-packed-goal {𝓁}
+frame-open_frame-returns-in_err-packed facts block rest items is (low , width , heights , less , is_block , holds) long =
+    let bytes = facts.args.bytes.now in
+    let parts = head_of low width heights rest bytes (is ∙ ap (◌++ rest) is_block) in
+    let head : facts.in_ok-head.field-0.0.now ≡ width ∷ little_endian 8 low =
+      grind (facts.split_first_chunk-head.ensures.value, facts.in_ok-head.is, parts.0) in
+    let after : facts.in_ok-head.field-0.1.now ≡ packed width heights ++ rest =
+      grind (facts.split_first_chunk-head.ensures.value, facts.in_ok-head.is, parts.1) in
+    let same_width : facts.width.result ≡ width = grind (facts.element-head.is, head) in
+    let count : length heights ≡ facts.args.count = sym (map_length (raised low) heights) ∙ ap length (sym holds.are) ∙ long in
+    let (fits , packed' , rest') = body_of width facts.args.count heights rest count in
+    let size : facts.bytes_for.result ≡ bytes_for facts.args.count width =
+      facts.bytes_for.ensures.value ∙ ap (bytes_for facts.args.count) same_width in
+    grind (facts.split_at_checked-packed.ensures.value, facts.in_err-packed.is, after, size, fits)
+
+pub frame-open_frame-returns {𝓁} : frame-open_frame-returns-goal {𝓁}
+frame-open_frame-returns facts block rest items is (low , width , heights , less , is_block , holds) long =
+    let bytes = facts.args.bytes.now in
+    let parts = head_of low width heights rest bytes (is ∙ ap (◌++ rest) is_block) in
+    let head : facts.in_ok-head.field-0.0.now ≡ width ∷ little_endian 8 low =
+      grind (facts.split_first_chunk-head.ensures.value, facts.in_ok-head.is, parts.0) in
+    let after : facts.in_ok-head.field-0.1.now ≡ packed width heights ++ rest =
+      grind (facts.split_first_chunk-head.ensures.value, facts.in_ok-head.is, parts.1) in
+    let same_width : facts.width.result ≡ width = grind (facts.element-head.is, head) in
+    let count : length heights ≡ facts.args.count = sym (map_length (raised low) heights) ∙ ap length (sym holds.are) ∙ long in
+    let (fits , packed' , rest') = body_of width facts.args.count heights rest count in
+    let size : facts.bytes_for.result ≡ bytes_for facts.args.count width =
+      facts.bytes_for.ensures.value ∙ ap (bytes_for facts.args.count) same_width in
+    let body : facts.in_ok-packed.field-0.0.now ≡ packed width heights =
+      grind (facts.split_at_checked-packed.ensures.value, facts.in_ok-packed.is, after, size, packed') in
+    let left : facts.in_ok-packed.field-0.1.now ≡ rest =
+      grind (facts.split_at_checked-packed.ensures.value, facts.in_ok-packed.is, after, size, rest') in
+    let same_low : facts.word_at.result ≡ low =
+      facts.word_at.ensures.value ∙ ap (λ bytes. word_at bytes 1) head ∙ low_back low width less in
+    ((heights , facts.mask_of.ensures.value , body ∙ ap (λ width. packed width heights) (sym same_width) ,
+      subst₂ (λ low width. AreRaised low width heights items) (sym same_low) (sym same_width) holds) , left)
+
+pub frame-impl-Frame-fill-returns-then-width-eq0 {𝓁} : frame-impl-Frame-fill-returns-then-width-eq0-goal {𝓁}
+frame-impl-Frame-fill-returns-then-width-eq0 g facts items holds long =
+    let self = facts.args.self.now in
+    let new = facts.args.into.new in
+    let whole = g.T-Number.whole in
+    let cut = g.T-Number.cut in
+    let sizes : length new ≡ length items = facts.ranges.into-last_length ∙ sym long in
+    same_all (map whole new) (map cut items) (map_length whole new ∙ sizes ∙ sym (map_length cut items)) λ i within.
+      let (n , at) = is_at items i (omega (within, map_length whole new, sizes)) in
+      let value : whole facts.narrow.result ≡ cut n =
+        facts.narrow.ensures.value ∙ ap cut (facts.cast_signed.ensures.value
+          ∙ all_low self.low self.width self.mask self.bytes.now items i n omega facts.if-width-eq0.is holds at) in
+      map_at whole new i facts.narrow.result (ap (λ list. get_elem? list i) facts.end-into
+        ∙ facts.fill_span.ensures.inside i omega (omega (within, map_length whole new, facts.len-count.ensures.value, facts.ranges.into-last_length))) ∙ ap some value ∙ sym (map_at cut items i n at)
+
+pub frame-impl-Frame-fill-loop-i-preserved {𝓁} : frame-impl-Frame-fill-loop-i-preserved-goal {𝓁}
+frame-impl-Frame-fill-loop-i-preserved g facts =
+    let self = facts.args.self.now in
+    let now = facts.loop-i in
+    let (within , place , same) = now.invariant in
+    let wrap : 2 ^ usize_bits ≡ 2 ^ 64 = grind in
+    let next : facts.wrapping_add-bit.result ≡ suc now.i * self.width % 2 ^ 64 =
+      facts.wrapping_add-bit.ensures.value ∙ ap₂ (λ bit most. (bit + self.width) % most) place wrap ∙ next_place now.i self.width in
+    let count : facts.i.result ≡ suc now.i = grind in
+    let size : length (set now.into now.i facts.narrow-into.result) ≡ length now.into = length-set now.into now.i facts.narrow-into.result in
+    (omega (count, size, facts.loop-i-test.is, facts.len.ensures.value) ,
+      next ∙ ap (λ i. i * self.width % 2 ^ 64) (sym count) , λ items holds long.
+      let long' : length items ≡ length now.into = long ∙ size in
+      let (n , at) = is_at items now.i grind in
+      let value : facts.cast_signed-2.result ≡ n =
+        facts.cast_signed-2.ensures.value
+        ∙ ap (signed 64)
+          (facts.wrapping_add.ensures.value
+            ∙ ap (λ height. (self.low + height) % 2 ^ 64)
+              (facts.bits_at.ensures.value self.width holds.1 ∙ ap (bits_at self.width self.bytes.now) place))
+        ∙ raised_back self.low self.width self.mask self.bytes.now items now.i n holds at in
+      subst (λ i. SameUpTo i (map g.T-Number.whole (set now.into now.i facts.narrow-into.result)) (map g.T-Number.cut items)) (sym count)
+        (same_set g.T-Number.whole now.into (map g.T-Number.cut items) now.i facts.narrow-into.result (g.T-Number.cut n)
+        (same items holds long') grind (map_at g.T-Number.cut items now.i n at)
+        (facts.narrow-into.ensures.value ∙ ap g.T-Number.cut value)))
+
+pub frame-impl-Frame-fill-returns {𝓁} : frame-impl-Frame-fill-returns-goal {𝓁}
+frame-impl-Frame-fill-returns g facts items holds long =
+    let now = facts.loop-i in
+    let (within , _ , same) = now.invariant in
+    let sizes : length items ≡ length now.into = long ∙ sym now.into-keeps_length in
+    let whole = g.T-Number.whole in
+    let cut = g.T-Number.cut in
+    ap (map whole) facts.end-into
+    ∙ same_all (map whole now.into) (map cut items) (map_length whole now.into ∙ sym sizes ∙ sym (map_length cut items)) λ i below.
+      same items holds sizes i (omega (facts.loop-i-test.is, facts.len.ensures.value, map_length whole now.into))
+
+pub span-fill_span-loop-at-preserved {𝓁} : span-fill_span-loop-at-preserved-goal {𝓁}
+span-fill_span-loop-at-preserved g facts =
+    let now = facts.loop-at in
+    let (inside , before , after) = now.invariant in
+    let within : now.at < length now.into = grind in
+    ((λ k least less. elim (which k now.at grind) [
+        | inl it ↦ ap (get_elem? (set now.into now.at facts.args.value)) it ∙ at_set_same now.into now.at facts.args.value within
+        | inr (other , below) ↦ at_set_other now.into now.at k facts.args.value other ∙ inside k least below
+      ]) ,
+      (λ k less. at_set_other now.into now.at k facts.args.value (λ same. absurd omega) ∙ before k less) , grind)

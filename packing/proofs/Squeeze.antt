@@ -1,0 +1,218 @@
+-- Texts are squeezed and unsqueezed as the specification says.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Squeeze ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌-◌
+from Rattle.core.specs.Lemmas.Traits.Clone use equal_clones, equal_copies
+from Rattle.core.specs.Numbers.Bits use little_endian
+from Rattle.packing.crate.needs use
+    squeeze-regrow-loop-i-preserved-goal, squeeze-regrow-returns-goal, squeeze-regrow-returns-then-again-len-goal,
+    squeeze-regrow-returns-then-new-len-goal, squeeze-squeeze-returns-goal, squeeze-unsqueeze-returns-goal,
+    squeeze-unsqueeze-returns-in_err-back-goal, squeeze-unsqueeze-returns-in_err-copied-goal,
+    squeeze-unsqueeze-returns-in_err-fresh-goal
+from Rattle.packing.specs.Frame use Gives, IsFrame
+from Rattle.packing.specs.Lemmas.Lists use given, given_none, gives_more, map_at, map_length
+from Rattle.packing.specs.Lemmas.Numbers use size_read
+from Rattle.packing.specs.Lemmas.Parts use resized, written
+from Rattle.packing.specs.Lemmas.Steps use next_step
+from Rattle.packing.specs.Steps use Regrows
+from RattleIntegers.Integer use pos
+from native.List use drop, drop_of_length-le, get_elem?, length, length-take_of_le, take, take-length, take_of_length-le
+from std.List use List, [], append-nil, append_assoc, ◌++◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, subst₂, sym, ◌∙◌, ◌≡◌
+
+pub squeeze-squeeze-returns {𝓁} : squeeze-squeeze-returns-goal {𝓁}
+squeeze-squeeze-returns facts =
+    let made = facts.steps_of-steps in
+    let text = facts.args.text.now in
+    let old = facts.args.bytes.old in
+    let kept = made.result.kept in
+    let (steps , are , few , reaches) = made.ensures.value in
+    let whole : Regrows steps kept [] text = subst₂ (λ steps kept. Regrows steps kept [] text) (append-nil steps) (append-nil kept)
+      (reaches [] [] (take-length text)) in
+    let count : facts.len.result ≡ length steps =
+      facts.len.ensures.value ∙ ap length are.0 ∙ map_length (λ step. pos step.fresh) steps in
+    let start : facts.borrow-put_count.new ≡ old ++ little_endian 4 (length steps) =
+      facts.put_count.ensures.value ∙ ap (λ count. old ++ little_endian 4 count) count in
+    let (first , is_first , one) = facts.pack_frame.ensures.value in
+    let (second , is_second , two) = facts.pack_frame-2.ensures.value in
+    let (third , is_third , three) = facts.pack_frame-3.ensures.value in
+    let end = facts.extend_from_slice.ensures.value in
+    let last : facts.args.bytes.new ≡ facts.borrow-pack_frame-3.new ++ kept =
+      end.2 ∙ ap (facts.borrow-pack_frame-3.new ++◌) (equal_clones facts.deref-4.result.now end.0 end.1 ∙ facts.deref-4.ensures.value) in
+    let head = little_endian 4 (length steps) in
+    let to_first = written old head first facts.borrow-put_count.new facts.borrow-pack_frame.new start is_first in
+    let to_second = written old (head ++ first) second facts.borrow-pack_frame.new facts.borrow-pack_frame-2.new to_first is_second in
+    let to_third =
+      written old (head ++ first ++ second) third facts.borrow-pack_frame-2.new facts.borrow-pack_frame-3.new to_second is_third in
+    (head ++ first ++ second ++ third ++ kept ,
+      written old (head ++ first ++ second ++ third) kept facts.borrow-pack_frame-3.new facts.args.bytes.new to_third last ,
+      (steps , made.result.fresh , made.result.copied , made.result.back , first , second , third , kept ,
+        omega (few, facts.requires) , refl , are ,
+        subst (IsFrame first) facts.deref.ensures.value one ,
+        subst (IsFrame second) facts.deref-2.ensures.value two ,
+        subst (IsFrame third) facts.deref-3.ensures.value three , whole))
+
+pub squeeze-regrow-returns-then-new-len {𝓁} : squeeze-regrow-returns-then-new-len-goal {𝓁}
+squeeze-regrow-returns-then-new-len facts steps one two three whole fresh copied back are many regrows long =
+    let now = facts.loop-i in
+    let (within , inside , go) = now.invariant in
+    let (step , at , fits , room , _ , _ , _) =
+      next_step steps facts.args.kept.now now.text whole now.i now.at now.from (omega (many, facts.loop-i-test.is)) within inside
+        (go steps one two three whole fresh copied back are many regrows long) in
+    let read : facts.at.result ≡ pos step.fresh =
+      facts.at.ensures.value one (pos step.fresh) fresh (ap (λ list. get_elem? list now.i) are.0 ∙ map_at (λ step. pos step.fresh) steps now.i step at) in
+    let new : facts.new.result ≡ step.fresh =
+      size_read facts.at.result step.fresh facts.cast_unsigned.result facts.new.result read (grind (facts.at.range, read))
+        facts.cast_unsigned.ensures.value facts.new.is in
+    elim facts.after-if-new-len-2.branch [
+      | inl way ↦ absurd (omega (way.if-new-len.is, facts.len.ensures.value, new, fits))
+      | inr way ↦ absurd (omega (way.if-new-len-else-new-len.is, way.len-else-new-len.ensures.value, new, room, long, now.text-keeps_length))
+    ]
+
+pub squeeze-regrow-returns-then-again-len {𝓁} : squeeze-regrow-returns-then-again-len-goal {𝓁}
+squeeze-regrow-returns-then-again-len facts steps one two three whole fresh copied back are many regrows long =
+    let now = facts.loop-i in
+    let (within , inside , go) = now.invariant in
+    let (step , at , fits , room , apart , there , _) =
+      next_step steps facts.args.kept.now now.text whole now.i now.at now.from (omega (many, facts.loop-i-test.is)) within inside
+        (go steps one two three whole fresh copied back are many regrows long) in
+    let read : facts.at.result ≡ pos step.fresh =
+      facts.at.ensures.value one (pos step.fresh) fresh (ap (λ list. get_elem? list now.i) are.0 ∙ map_at (λ step. pos step.fresh) steps now.i step at) in
+    let new : facts.new.result ≡ step.fresh =
+      size_read facts.at.result step.fresh facts.cast_unsigned.result facts.new.result read (grind (facts.at.range, read))
+        facts.cast_unsigned.ensures.value facts.new.is in
+    let read' : facts.at-2-2.result ≡ pos step.copied =
+      facts.at-2-2.ensures.value two (pos step.copied) copied (ap (λ list. get_elem? list now.i) are.1 ∙ map_at (λ step. pos step.copied) steps now.i step at) in
+    let again : facts.again.result ≡ step.copied =
+      size_read facts.at-2-2.result step.copied facts.cast_unsigned-2.result facts.again.result read' (grind (facts.at-2-2.range, read'))
+        facts.cast_unsigned-2.ensures.value facts.again.is in
+    let read'' : facts.at-3.result ≡ pos step.back =
+      facts.at-3.ensures.value three (pos step.back) back (ap (λ list. get_elem? list now.i) are.2 ∙ map_at (λ step. pos step.back) steps now.i step at) in
+    let distance : facts.distance.result ≡ step.back =
+      size_read facts.at-3.result step.back facts.cast_unsigned-3.result facts.distance.result read'' (grind (facts.at-3.range, read''))
+        facts.cast_unsigned-3.ensures.value facts.distance.is in
+    elim facts.after-if-again-distance-2.branch [
+      | inl way ↦ elim way.after-if-again-distance-3.branch [
+          | inl way ↦ absurd (omega (way.if-again-distance.is, again, distance, apart))
+          | inr way ↦ absurd (omega (way.if-distance-at.is, distance, facts.at-2.is, new, there))
+        ]
+      | inr way ↦ absurd (omega (way.if-again-len.is, way.len-else-distance-at.ensures.value, facts.at-2.is, new, again, room, long,
+          now.text-keeps_length, facts.borrow-put.length))
+    ]
+
+pub squeeze-regrow-loop-i-preserved {𝓁} : squeeze-regrow-loop-i-preserved-goal {𝓁}
+squeeze-regrow-loop-i-preserved facts =
+    let now = facts.loop-i in
+    let (within , inside , go) = now.invariant in
+    (omega (facts.at-4.is, facts.if-again-len.is, facts.len-else-distance-at.ensures.value, facts.borrow-repeat.length, facts.at-2.is,
+        facts.if-new-len-else-new-len.is, facts.len-else-new-len.ensures.value, facts.borrow-put.length) ,
+      omega (facts.from.is, facts.if-new-len.is, facts.len.ensures.value, inside) ,
+      λ steps one two three whole fresh copied back are many regrows long.
+      let (step , at , fits , room , apart , there , next) =
+        next_step steps facts.args.kept.now now.text whole now.i now.at now.from (omega (many, facts.loop-i-test.is)) within inside
+          (go steps one two three whole fresh copied back are many regrows long) in
+      let read : facts.at.result ≡ pos step.fresh =
+        facts.at.ensures.value one (pos step.fresh) fresh (ap (λ list. get_elem? list now.i) are.0 ∙ map_at (λ step. pos step.fresh) steps now.i step at) in
+      let new : facts.new.result ≡ step.fresh =
+        size_read facts.at.result step.fresh facts.cast_unsigned.result facts.new.result read (grind (facts.at.range, read))
+          facts.cast_unsigned.ensures.value facts.new.is in
+      let read' : facts.at-2-2.result ≡ pos step.copied =
+        facts.at-2-2.ensures.value two (pos step.copied) copied (ap (λ list. get_elem? list now.i) are.1 ∙ map_at (λ step. pos step.copied) steps now.i step at) in
+      let again : facts.again.result ≡ step.copied =
+        size_read facts.at-2-2.result step.copied facts.cast_unsigned-2.result facts.again.result read' (grind (facts.at-2-2.range, read'))
+          facts.cast_unsigned-2.ensures.value facts.again.is in
+      let read'' : facts.at-3.result ≡ pos step.back =
+        facts.at-3.ensures.value three (pos step.back) back (ap (λ list. get_elem? list now.i) are.2 ∙ map_at (λ step. pos step.back) steps now.i step at) in
+      let distance : facts.distance.result ≡ step.back =
+        size_read facts.at-3.result step.back facts.cast_unsigned-3.result facts.distance.result read'' (grind (facts.at-3.range, read''))
+          facts.cast_unsigned-3.ensures.value facts.distance.is in
+      let after = facts.borrow-put.new in
+      let more = facts.borrow-repeat.new in
+      let grown : take (now.at + step.fresh) after ≡ take now.at now.text ++ take step.fresh (drop now.from facts.args.kept.now) =
+        subst (λ n. take (now.at + n) after ≡ take now.at now.text ++ take n (drop now.from facts.args.kept.now)) new facts.put.ensures.copied in
+      let middle : facts.at-2.result ≡ now.at + step.fresh = omega (facts.at-2.is, new) in
+      let copy : take (now.at + step.fresh + step.copied) more
+          ≡ take (now.at + step.fresh) after ++ take step.copied (drop (now.at + step.fresh - step.back) after) =
+        subst₂ (λ at n. take (at + n) more ≡ take at after ++ take n (drop (at - step.back) after)) middle again
+          (subst (λ back. take (facts.at-2.result + facts.again.result) more
+              ≡ take facts.at-2.result after ++ take facts.again.result (drop (facts.at-2.result - back) after))
+            distance facts.repeat.ensures.copied) in
+      let next_i : suc now.i ≡ facts.i.result = omega (facts.i.is) in
+      let next_from : now.from + step.fresh ≡ facts.from.result = omega (facts.from.is, new) in
+      let next_at : now.at + step.fresh + step.copied ≡ facts.at-4.result = omega (facts.at-4.is, middle, again) in
+      subst (λ i. Regrows (drop i steps) (drop facts.from.result facts.args.kept.now) (take facts.at-4.result more) whole) next_i
+        (subst₂ (λ from at. Regrows (drop (suc now.i) steps) (drop from facts.args.kept.now) (take at more) whole) next_from next_at
+          (next after more grown copy)))
+
+pub squeeze-regrow-returns {𝓁} : squeeze-regrow-returns-goal {𝓁}
+squeeze-regrow-returns facts steps one two three whole fresh copied back are many regrows long =
+    let now = facts.loop-i in
+    let (within , _ , go) = now.invariant in
+    let none : drop now.i steps ≡ [] = drop_of_length-le steps (omega (many, facts.loop-i-test.is)) in
+    let same : take now.at now.text ≡ whole =
+      subst (λ steps. Regrows steps (drop now.from facts.args.kept.now) (take now.at now.text) whole) none
+        (go steps one two three whole fresh copied back are many regrows long) in
+    let end : now.at ≡ length now.text =
+      sym (length-take_of_le now.at now.text within) ∙ ap length same ∙ long ∙ sym now.text-keeps_length in
+    elim facts.if-at-len.branch [
+      | inl way ↦ subst (Gives (λ _. facts.args.text.new ≡ whole)) (sym way.value-is)
+          (facts.end-text ∙ sym (take_of_length-le now.text (omega (end))) ∙ same)
+      | inr way ↦ absurd (way.if-at-len.is (end ∙ sym facts.len-2.ensures.value))
+    ]
+
+-- Everything after each part, as it is read.
+nested : (a b c d e : List ℕ) → a ++ b ++ c ++ d ++ e ≡ a ++ (b ++ (c ++ (d ++ e)))
+nested a b c d e = append_assoc (a ++ b ++ c) d e ∙ append_assoc (a ++ b) c (d ++ e) ∙ append_assoc a b (c ++ (d ++ e))
+
+pub squeeze-unsqueeze-returns-in_err-fresh {𝓁} : squeeze-unsqueeze-returns-in_err-fresh-goal {𝓁}
+squeeze-unsqueeze-returns-in_err-fresh facts text
+  (steps , fresh , copied , back , first , second , third , kept , few , is , are , one , two , three , regrows) long =
+    let count = given (facts.open_count-count.ensures.value (length steps) (first ++ (second ++ (third ++ kept))) few
+      (is ∙ nested (little_endian 4 (length steps)) first second third kept)) facts.in_ok-count.is in
+    absurd (given_none (facts.open_frame-fresh.ensures.value first (second ++ (third ++ kept)) fresh count.1 one
+      (ap length are.0 ∙ map_length (λ step. pos step.fresh) steps ∙ sym count.0)) facts.in_err-fresh.is)
+
+pub squeeze-unsqueeze-returns-in_err-copied {𝓁} : squeeze-unsqueeze-returns-in_err-copied-goal {𝓁}
+squeeze-unsqueeze-returns-in_err-copied facts text
+  (steps , fresh , copied , back , first , second , third , kept , few , is , are , one , two , three , regrows) long =
+    let count = given (facts.open_count-count.ensures.value (length steps) (first ++ (second ++ (third ++ kept))) few
+      (is ∙ nested (little_endian 4 (length steps)) first second third kept)) facts.in_ok-count.is in
+    let first' = given (facts.open_frame-fresh.ensures.value first (second ++ (third ++ kept)) fresh count.1 one
+      (ap length are.0 ∙ map_length (λ step. pos step.fresh) steps ∙ sym count.0)) facts.in_ok-fresh.is in
+    absurd (given_none (facts.open_frame-copied.ensures.value second (third ++ kept) copied first'.1 two
+      (ap length are.1 ∙ map_length (λ step. pos step.copied) steps ∙ sym count.0)) facts.in_err-copied.is)
+
+pub squeeze-unsqueeze-returns-in_err-back {𝓁} : squeeze-unsqueeze-returns-in_err-back-goal {𝓁}
+squeeze-unsqueeze-returns-in_err-back facts text
+  (steps , fresh , copied , back , first , second , third , kept , few , is , are , one , two , three , regrows) long =
+    let count = given (facts.open_count-count.ensures.value (length steps) (first ++ (second ++ (third ++ kept))) few
+      (is ∙ nested (little_endian 4 (length steps)) first second third kept)) facts.in_ok-count.is in
+    let first' = given (facts.open_frame-fresh.ensures.value first (second ++ (third ++ kept)) fresh count.1 one
+      (ap length are.0 ∙ map_length (λ step. pos step.fresh) steps ∙ sym count.0)) facts.in_ok-fresh.is in
+    let second' = given (facts.open_frame-copied.ensures.value second (third ++ kept) copied first'.1 two
+      (ap length are.1 ∙ map_length (λ step. pos step.copied) steps ∙ sym count.0)) facts.in_ok-copied.is in
+    absurd (given_none (facts.open_frame-back.ensures.value third kept back second'.1 three
+      (ap length are.2 ∙ map_length (λ step. pos step.back) steps ∙ sym count.0)) facts.in_err-back.is)
+
+pub squeeze-unsqueeze-returns {𝓁} : squeeze-unsqueeze-returns-goal {𝓁}
+squeeze-unsqueeze-returns facts text
+  (steps , fresh , copied , back , first , second , third , kept , few , is , are , one , two , three , regrows) long =
+    let count = given (facts.open_count-count.ensures.value (length steps) (first ++ (second ++ (third ++ kept))) few
+      (is ∙ nested (little_endian 4 (length steps)) first second third kept)) facts.in_ok-count.is in
+    let first' = given (facts.open_frame-fresh.ensures.value first (second ++ (third ++ kept)) fresh count.1 one
+      (ap length are.0 ∙ map_length (λ step. pos step.fresh) steps ∙ sym count.0)) facts.in_ok-fresh.is in
+    let second' = given (facts.open_frame-copied.ensures.value second (third ++ kept) copied first'.1 two
+      (ap length are.1 ∙ map_length (λ step. pos step.copied) steps ∙ sym count.0)) facts.in_ok-copied.is in
+    let third' = given (facts.open_frame-back.ensures.value third kept back second'.1 three
+      (ap length are.2 ∙ map_length (λ step. pos step.back) steps ∙ sym count.0)) facts.in_ok-back.is in
+    let room = facts.resize.ensures.value in
+    let size : length facts.borrow-resize.new ≡ facts.args.size =
+      resized facts.args.room.old facts.borrow-resize.new room.0 facts.args.size 0 (equal_copies _ room.0 room.1) room.2 in
+    gives_more (λ _. facts.deref_mut.result.new ≡ text) (λ _. facts.args.room.new ≡ text) facts.regrow.result
+      (λ _ same. sym facts.deref_mut.ensures.after ∙ same)
+      (facts.regrow.ensures.value steps fresh copied back text first'.0 second'.0 third'.0 are (sym count.0)
+        (subst (λ kept. Regrows steps kept [] text) (sym third'.1) regrows)
+        (long ∙ sym size ∙ ap length (sym facts.deref_mut.ensures.before)))

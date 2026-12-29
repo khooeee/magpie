@@ -1,0 +1,156 @@
+-- Lists of different items, runs and pairs of frames.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Lists use at_replicate
+from Rattle.core.specs.Numbers.Bits use little_endian
+from Rattle.core.specs.Numbers.Int use unsigned
+from Rattle.packing.specs.Frame use IsFrame
+from Rattle.packing.specs.Lemmas.Bits use is_there
+from Rattle.packing.specs.Lemmas.Lists use at_before, at_drop, at_last, drop_at, is_at, one_more, which
+from Rattle.packing.specs.Numbers use IsPair, Picks, spread
+from RattleIntegers.Integer use pos, ℤ
+from native.List use drop, drop-drop, drop_left, get_elem?, length, length-append, length-drop, length-replicate, replicate
+from native.Nat use mod-eq_of_lt
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use some
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub pair_tail : (kind : ℕ) (bytes count first second block rest : List ℕ)
+    → kind ∷ bytes ≡ block ++ rest
+    → block ≡ kind ∷ count ++ first ++ second
+    → bytes ≡ count ++ (first ++ (second ++ rest))
+pair_tail kind bytes count first second block rest is is_block =
+    let after : bytes ≡ (count ++ first ++ second) ++ rest = ap (drop 1) (is ∙ ap (◌++ rest) is_block) in
+    after ∙ append_assoc (count ++ first) second rest ∙ append_assoc count first (second ++ rest)
+
+-- The bytes that `pack_pair` writes one after another.
+pub pair_block : (kind : ℕ) (one other : List ℤ) (before a b c after first second : List ℕ)
+    → length one < 2 ^ 32
+    → a ≡ before ++ [ kind ]
+    → b ≡ a ++ little_endian 4 (length one)
+    → c ≡ b ++ first
+    → after ≡ c ++ second
+    → IsFrame first one
+    → IsFrame second other
+    → (block : List ℕ) × (after ≡ before ++ block) × IsPair kind block one other
+pair_block kind one other before a b c after first second few is_a is_b is_c is_after one_is other_is =
+    let count = little_endian 4 (length one) in
+    (kind ∷ count ++ first ++ second ,
+      is_after ∙ ap (◌++ second) (is_c ∙ ap (◌++ first) (is_b ∙ ap (◌++ count) is_a))
+        ∙ ap (◌++ second) (append_assoc (before ++ [ kind ]) count first)
+        ∙ append_assoc (before ++ [ kind ]) (count ++ first) second
+        ∙ append_assoc before [ kind ] (count ++ first ++ second) ,
+      (first , second , few , refl , one_is , other_is))
+
+-- ---- Lists of different items
+
+pub picks_none : {A : Type 0} (Alike : A → A → Type 0) → Picks Alike [] [] []
+picks_none Alike = (refl , λ row item at. absurd (grind at))
+
+pub picks_more : {A : Type 0} (Alike : A → A → Type 0) (listed more : List A) (places : List ℕ) (items : List A)
+    (place : ℕ) (it item : A)
+    → Picks Alike listed places items
+    → get_elem? (listed ++ more) place ≡ some it
+    → Alike it item
+    → Picks Alike (listed ++ more) (places ++ [ place ]) (items ++ [ item ])
+picks_more Alike listed more places items place it item (long , picks) at alike =
+    (length-append places [ place ] ∙ ap (λ n. n + 1) long ∙ sym (length-append items [ item ]) , λ row item' at'.
+      elim (which row (length items) (omega (is_there (items ++ [ item ]) row item' at', length-append items [ item ]))) [
+        | inl last ↦
+            let same : some item ≡ some item' = sym (at_last items item) ∙ ap (get_elem? (items ++ [ item ])) (sym last) ∙ at' in
+            (place , it , ap (get_elem? (places ++ [ place ])) (last ∙ sym long) ∙ at_last places place , at ,
+              subst (Alike it) (grind same) alike)
+        | inr (_ , before) ↦
+            let (old , old_at) = is_at items row before in
+            let same : some old ≡ some item' = sym (at_before items [ item ] row old old_at) ∙ at' in
+            let (place' , it' , place_at , it_at , alike') = picks row old old_at in
+            (place' , it' , at_before places [ place ] row place' place_at , at_before listed more place' it' it_at ,
+              subst (Alike it') (grind same) alike')
+      ])
+
+-- ---- Runs
+
+pub spread_more : {A : Type 0} (firsts : List A) (sizes : List ℕ) (first : A) (size : ℕ) → length sizes ≡ length firsts
+    → spread (firsts ++ [ first ]) (sizes ++ [ size ]) ≡ spread firsts sizes ++ replicate size first
+spread_more [] [] first size _ = append-nil (replicate size first)
+spread_more [] (_ ∷ _) _ _ long = absurd omega
+spread_more (_ ∷ _) [] _ _ long = absurd omega
+spread_more (one ∷ firsts) (many ∷ sizes) first size long =
+    ap (replicate many one ++◌) (spread_more firsts sizes first size omega)
+    ∙ sym (append_assoc (replicate many one) (spread firsts sizes) (replicate size first))
+
+-- What is left after another run.
+pub after_run : {A : Type 0} (all left : List A) (at size : ℕ) (x : A) → at ≤ length all
+    → drop at all ≡ replicate size x ++ left
+    → (drop (at + size) all ≡ left)
+      × (length all ≡ at + size + length left)
+      × ((k : ℕ) → k < size → get_elem? all (at + k) ≡ some x)
+after_run all left at size x within is =
+    let run = replicate size x in
+    let long = length-replicate size x in
+    (sym (drop-drop size at all) ∙ ap (drop size) is ∙ ap (λ n. drop n (run ++ left)) (sym long) ∙ drop_left run left ,
+      omega (length-drop at all, ap length is, length-append run left, long) ,
+      λ k below. sym (at_drop all at k) ∙ ap (λ list. get_elem? list k) is ∙ at_before run left k x (at_replicate size k x below))
+
+-- A run ends before another item.
+pub end_run : {A : Type 0} (firsts : List A) (sizes : List ℕ) (first : A) (size : ℕ) (done : List A) → length sizes ≡ length firsts
+    → done ≡ spread firsts sizes ++ replicate size first
+    → done ≡ spread (firsts ++ [ first ]) (sizes ++ [ size ])
+end_run firsts sizes first size done long is = is ∙ sym (spread_more firsts sizes first size long)
+
+-- A run gets longer.
+pub next_run : {A : Type 0} (before done : List A) (size : ℕ) (x : A) → done ≡ before ++ replicate size x
+    → done ++ [ x ] ≡ before ++ replicate (suc size) x
+next_run before done size x is =
+    ap (◌++ [ x ]) is ∙ append_assoc before (replicate size x) [ x ] ∙ ap (before ++◌) (one_more size x)
+
+-- A count that was packed as a signed number.
+pub size_back : (count : ℕ) → count < 2 ^ 63 → unsigned 64 (pos count) ≡ count
+size_back count small = mod-eq_of_lt (let goal : count < 2 ^ 64 = omega in goal)
+
+pub first_of_run : {A : Type 0} (before done : List A) (size : ℕ) (x : A) → size ≡ 1 → done ≡ before
+    → done ++ [ x ] ≡ before ++ replicate size x
+unfolding replicate
+first_of_run before done size x one is = ap₂ ◌++◌ is (ap (λ size. replicate size x) (sym one))
+
+pub same_run : {A : Type 0} (before done : List A) (size : ℕ) (first x : A) → (size ≤ 0) ⊎ (x ≡ first)
+    → done ≡ before ++ replicate size first → done ≡ before ++ replicate size x
+unfolding replicate
+same_run before done zero first x _ is = is
+same_run before done (suc size) first x same is =
+    elim same [ | inl none ↦ absurd omega | inr it ↦ is ∙ ap (λ x. before ++ replicate (suc size) x) (sym it) ]
+
+pub no_run : {A : Type 0} (before done : List A) (size : ℕ) (x : A) → size ≤ 0 → done ≡ before ++ replicate size x → done ≡ before
+unfolding replicate
+no_run before done zero x _ is = is ∙ append-nil before
+no_run before done (suc _) x none _ = absurd omega
+
+-- The run that starts at this place.
+pub run_at : (numbers : List ℤ) (counts : List ℕ) (i at count total : ℕ)
+    → i < count → length numbers ≡ count → length counts ≡ count
+    → length (spread numbers counts) ≡ total → at ≤ total
+    → drop at (spread numbers counts) ≡ spread (drop i numbers) (drop i counts)
+    → (n : ℤ) × (c : ℕ) × (get_elem? numbers i ≡ some n) × (get_elem? counts i ≡ some c) × at + c ≤ total
+      × (drop (at + c) (spread numbers counts) ≡ spread (drop (suc i) numbers) (drop (suc i) counts))
+      × ((k : ℕ) → k < c → get_elem? (spread numbers counts) (at + k) ≡ some n)
+run_at numbers counts i at count total below many as_many whole within left =
+    let (n , n_at) = is_at numbers i omega in
+    let (c , c_at) = is_at counts i omega in
+    let all = spread numbers counts in
+    let next = spread (drop (suc i) numbers) (drop (suc i) counts) in
+    let (after , long , are) = after_run all next at c n omega (left ∙ ap₂ spread (drop_at numbers i n n_at) (drop_at counts i c c_at)) in
+    (n , c , n_at , c_at , omega only (long, whole) , after , are)
+
+pub picks_weaken : {A : Type 0} (One Other : A → A → Type 0) (listed : List A) (places : List ℕ) (items : List A)
+    → ((a b : A) → One a b → Other a b) → Picks One listed places items → Picks Other listed places items
+picks_weaken One Other listed places items weaker (long , picks) =
+    (long , λ row item at. let (place , it , place_at , it_at , one) = picks row item at in (place , it , place_at , it_at , weaker it item one))
+
+pub first_byte : (kind wanted : ℕ) (left after block rest : List ℕ) → kind ∷ left ≡ block ++ rest → block ≡ wanted ∷ after → kind ≡ wanted
+first_byte kind wanted left after block rest is is_block =
+    let same : kind ∷ left ≡ wanted ∷ (after ++ rest) = is ∙ ap (◌++ rest) is_block in
+    grind only (same)
+
+pub size_read : (read : ℤ) (n word size : ℕ) → read ≡ pos n → n < 2 ^ 63 → word ≡ unsigned 64 read → size ≡ word → size ≡ n
+size_read read n word size is small is_word is_size = is_size ∙ is_word ∙ ap (unsigned 64) is ∙ size_back n small

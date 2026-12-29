@@ -1,0 +1,42 @@
+-- Numbers as how far each is above a low one.
+
+from Rattle.packing.specs.Bits use AreBelow, IsWidth, packed
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌
+from Rattle.core.specs.Numbers.Bits use little_endian
+from Rattle.core.specs.Numbers.Int use signed, unsigned
+from RattleIntegers.Integer use ℤ
+from native.List use length
+from std.List use List, map, ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- The low number is kept as the 64 bits that stand for it, so that no distance is too large.
+abbrev pub height : (low : ℕ) → ℤ → ℕ
+height low n = (unsigned 64 n + 2 ^ 64 - low) % 2 ^ 64
+
+abbrev pub raised : (low height : ℕ) → ℤ
+raised low height = signed 64 ((low + height) % 2 ^ 64)
+
+pub record AreRaised (low width : ℕ) (heights : List ℕ) (items : List ℤ) : Type 0 where
+  pub few : length heights < 2 ^ 32
+  pub is_width : IsWidth width
+  pub below : AreBelow (2 ^ width) heights
+  pub are : items ≡ map (raised low) heights
+
+-- These bytes are a frame with these numbers.
+abbrev pub IsFrame : (block : List ℕ) (items : List ℤ) → Type 0
+IsFrame block items =
+    (low width : ℕ) × (heights : List ℕ)
+    × low < 2 ^ 64
+    × (block ≡ width ∷ little_endian 8 low ++ packed width heights)
+    × AreRaised low width heights items
+
+-- An open frame has these numbers.
+abbrev pub Holds : (low width mask : ℕ) (bytes : List ℕ) (items : List ℤ) → Type 0
+Holds low width mask bytes items =
+    (heights : List ℕ) × (mask + 1 ≡ 2 ^ width) × (bytes ≡ packed width heights) × AreRaised low width heights items
+
+-- Something is there, and is right.
+abbrev pub Gives : {A : Type 0} → (IsRight : A → Type 0) → Option A → Type 0
+Gives IsRight (some it) = IsRight it
+Gives _ none = ⊥

@@ -1,0 +1,84 @@
+-- The list has each item of a block.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Listing ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌+◌, ◌-◌, ◌<◌, ◌^◌
+from Rattle.packing.crate.needs use
+    listing-list_of-cast-place_of-goal, listing-list_of-loop-item-init-goal, listing-list_of-loop-item-preserved-goal,
+    listing-list_of-place_of-requires-goal, listing-list_of-returns-clause-few-goal,
+    listing-list_of-returns-clause-picks-goal, listing-place_of-returns-clause-there-goal,
+    listing-place_of-returns-then-is_same-clause-more-goal
+from Rattle.packing.specs.Lemmas.Bits use is_there
+from Rattle.packing.specs.Lemmas.Lists use at_last, map_append
+from Rattle.packing.specs.Lemmas.Numbers use picks_more, picks_none
+from Rattle.packing.specs.Numbers use Picks
+from RattleIntegers.Integer use pos
+from native.List use get_elem?, length, length-append
+from std.List use [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, ◌⊎◌
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub listing-place_of-returns-then-is_same-clause-more {𝓁} : listing-place_of-returns-then-is_same-clause-more-goal {𝓁}
+listing-place_of-returns-then-is_same-clause-more g facts =
+    ([] , facts.end-listed ∙ sym (append-nil facts.args.listed.old) , grind)
+
+pub listing-place_of-returns-clause-there {𝓁} : listing-place_of-returns-clause-there-goal {𝓁}
+listing-place_of-returns-clause-there g facts =
+    let old = facts.args.listed.old in
+    let item = facts.args.item in
+    let new : facts.args.listed.new ≡ old ++ [ item ] = facts.end-listed ∙ facts.push.ensures.value in
+    let last : facts.len-2.result - 1 ≡ length old =
+      omega (facts.len-2.ensures.value, ap length facts.push.ensures.value, length-append old [ item ]) in
+    (item , ap₂ get_elem? new last ∙ at_last old item , inl refl)
+
+pub listing-list_of-loop-item-init {𝓁} : listing-list_of-loop-item-init-goal {𝓁}
+listing-list_of-loop-item-init g facts =
+    ([] , [] , grind , grind , grind ,
+      subst (λ listed. Picks (λ it item. (it ≡ item) ⊎ g.T-Listed.Alike it item) listed [] [])
+        (sym facts.new-listed.ensures.value) (picks_none (λ it item. (it ≡ item) ⊎ g.T-Listed.Alike it item)))
+
+pub listing-list_of-place_of-requires {𝓁} : listing-list_of-place_of-requires-goal {𝓁}
+listing-list_of-place_of-requires g facts =
+    let (places , done , all , _ , long , _) = facts.loop-item.invariant in
+    omega (facts.requires, long, ap length all, length-append done facts.loop-item.item-iterator)
+
+pub listing-list_of-cast-place_of {𝓁} : listing-list_of-cast-place_of-goal {𝓁}
+listing-list_of-cast-place_of g facts =
+    let (places , done , all , _ , long , _) = facts.loop-item.invariant in
+    let (it , at , _) = facts.place_of.ensures.there in
+    let (more , is , few) = facts.place_of.ensures.more in
+    let within = is_there facts.borrow-place_of-2.new facts.place_of.result it at in
+    let small : facts.place_of.result < 2 ^ 32 =
+      omega (within, few, ap length is, length-append facts.loop-item.listed more, facts.requires, long, ap length all,
+        length-append done facts.loop-item.item-iterator) in
+    grind (small)
+
+pub listing-list_of-loop-item-preserved {𝓁} : listing-list_of-loop-item-preserved-goal {𝓁}
+listing-list_of-loop-item-preserved g facts =
+    let alike : g.T.Value → g.T.Value → Type 0 = λ it item. (it ≡ item) ⊎ g.T-Listed.Alike it item in
+    let (places , done , all , are , long , picks) = facts.loop-item.invariant in
+    let item = facts.in-Some.field-0.now in
+    let (it , at , same) = facts.place_of.ensures.there in
+    let (more , is , few) = facts.place_of.ensures.more in
+    let split : facts.loop-item.item-iterator ≡ item ∷ facts.borrow-next.new = grind (facts.next.ensures.value, facts.in-Some.is) in
+    let listed = facts.loop-item.listed in
+    let place = facts.place_of.result in
+    (places ++ [ place ] , done ++ [ item ] ,
+      append_assoc done [ item ] facts.borrow-next.new ∙ ap (done ++◌) (sym split) ∙ all ,
+      facts.push.ensures.value ∙ ap (◌++ [ pos place ]) are ∙ sym (map_append pos places [ place ]) ,
+      omega (long, few, ap length is, length-append listed more, length-append done [ item ]) ,
+      subst (λ listed. Picks alike listed (places ++ [ place ]) (done ++ [ item ])) (sym is)
+        (picks_more alike listed more places done place it item picks (ap (λ list. get_elem? list place) (sym is) ∙ at) same))
+
+pub listing-list_of-returns-clause-few {𝓁} : listing-list_of-returns-clause-few-goal {𝓁}
+listing-list_of-returns-clause-few g facts =
+    let (_ , done , all , _ , long , _) = facts.loop-item.invariant in
+    omega (long, ap length all, length-append done facts.loop-item.item-iterator)
+
+pub listing-list_of-returns-clause-picks {𝓁} : listing-list_of-returns-clause-picks-goal {𝓁}
+listing-list_of-returns-clause-picks g facts =
+    let (places , done , all , are , long , picks) = facts.loop-item.invariant in
+    let ended : facts.loop-item.item-iterator ≡ [] = grind (facts.next.ensures.value, facts.in-None.is) in
+    let whole : done ≡ facts.args.items.now = sym (append-nil done) ∙ ap (done ++◌) (sym ended) ∙ all in
+    (places , are , subst (Picks (λ it item. (it ≡ item) ⊎ g.T-Listed.Alike it item) facts.loop-item.listed places) whole picks)

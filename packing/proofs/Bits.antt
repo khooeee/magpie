@@ -1,0 +1,106 @@
+-- Numbers of a few bits are packed as the specification says.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Bits ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use bit_and, log2, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.packing.specs.Lemmas.Bits use byte_below, held_below, is_below, one_longer, put_byte, put_item, whole_bytes
+from Rattle.packing.specs.Bits use AreBelow, HasPut, joined
+from Rattle.packing.crate.needs use
+    bits-bits_at-returns-goal, bits-mask_of-overflow_sub-result-goal, bits-mask_of-returns-goal, bits-put_bits-loop-count-init-goal,
+    bits-put_bits-loop-count-preserved-goal, bits-put_bits-loop-item-init-goal, bits-put_bits-loop-written-init-goal,
+    bits-put_bits-loop-written-preserved-goal,
+    bits-width_of-returns-clause-fits-goal
+from native.Bits use bit_and-two-pow-sub-one, lt-log2_self, two-pow-le-two-pow, two-pow-lt-two-pow, two-pow-pos
+from native.List use length
+from native.Nat use mod-eq_of_lt
+from std.List use [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, subst₂, sym, ◌∙◌, ◌≡◌
+
+by_zero : {A : Type 0} (n : ℕ) → (n ≡ 0 → A) → (0 < n → A) → A
+by_zero zero none _ = none refl
+by_zero (suc _) _ some = some omega
+
+below_all : (width : ℕ) → width < 64 → 2 ^ width < 2 ^ 64
+below_all width less = omega (two-pow-lt-two-pow width 64 less)
+
+pub bits-width_of-returns-clause-fits {𝓁} : bits-width_of-returns-clause-fits-goal {𝓁}
+bits-width_of-returns-clause-fits facts =
+    let most = facts.args.most in
+    let zeros = facts.leading_zeros.ensures.value in
+    let count = facts.leading_zeros.result in
+    let fits : (width : ℕ) → 64 - count ≤ width → most < 2 ^ width =
+      λ width enough. by_zero most (λ none. subst (λ it. it < 2 ^ width) (sym none) (two-pow-pos width))
+        (λ some. let top = zeros.above_one some in
+          omega (lt-log2_self most, two-pow-le-two-pow (suc (log2 most)) width omega)) in
+    grind (fits (64 - count) omega, fits 64 omega)
+
+pub bits-put_bits-loop-item-init {𝓁} : bits-put_bits-loop-item-init-goal {𝓁}
+bits-put_bits-loop-item-init facts = ([] , grind , (sym (append-nil _) , refl) , grind , grind , grind)
+
+pub bits-put_bits-loop-count-init {𝓁} : bits-put_bits-loop-count-init-goal {𝓁}
+bits-put_bits-loop-count-init facts =
+    let args = facts.args in
+    let n = facts.in-Some.field-0.now in
+    let (done, is, put, at, few, small) = facts.loop-item.invariant in
+    let rest = facts.borrow-next.new in
+    let all : done ++ n ∷ rest ≡ args.items.now = grind in
+    let below : n < 2 ^ args.width =
+      is_below (2 ^ args.width) done rest n (subst (AreBelow (2 ^ args.width)) (sym all) facts.requires.unnamed-3) in
+    let fits = held_below facts.loop-item.count args.width facts.loop-item.held n small below in
+    let room : n * 2 ^ facts.loop-item.count < 2 ^ 128 =
+      omega (fits, two-pow-le-two-pow (facts.loop-item.count + args.width) 128 omega) in
+    let held : facts.held.result ≡ facts.loop-item.held + n * 2 ^ facts.loop-item.count =
+      facts.held.is ∙ ap (facts.loop-item.held +◌) (mod-eq_of_lt room) in
+    (done ++ [ n ] , append_assoc done [ n ] rest ∙ all ,
+      subst (λ held. HasPut args.bytes.old (joined args.width (done ++ [ n ])) facts.loop-item.written held facts.loop-item.bytes)
+        (sym held) (put_item args.bytes.old facts.loop-item.bytes args.width facts.loop-item.written facts.loop-item.count
+          facts.loop-item.held n done at put) ,
+      omega (at, facts.count.is, one_longer args.width done n) , subst₂ (λ held count. held < 2 ^ count) (sym held) (sym facts.count.is) fits)
+
+pub bits-put_bits-loop-count-preserved {𝓁} : bits-put_bits-loop-count-preserved-goal {𝓁}
+bits-put_bits-loop-count-preserved facts =
+    let args = facts.args in
+    let now = facts.loop-count in
+    let (done, is, put, at, small) = now.invariant in
+    let whole = joined args.width done in
+    let more = put_byte args.bytes.old now.bytes whole now.written now.held put in
+    (done , is ,
+      grind (more.0, more.1) ,
+      omega ,
+      grind (byte_below now.count now.held facts.loop-count-test.is small))
+
+pub bits-put_bits-loop-written-init {𝓁} : bits-put_bits-loop-written-init-goal {𝓁}
+bits-put_bits-loop-written-init facts =
+    let args = facts.args in
+    let now = facts.loop-item in
+    let (done, is, put, at, few, small) = now.invariant in
+    let ended : now.item-iterator ≡ [] = grind (facts.next.ensures.value, facts.in-None.is) in
+    let all : done ≡ args.items.now = sym (append-nil done) ∙ ap (done ++◌) (sym ended) ∙ is in
+    let written : 8 * now.written + now.count ≡ args.width * length args.items.now = at ∙ ap (λ it. args.width * length it) all in
+    (subst (λ items. HasPut args.bytes.old (joined args.width items) now.written now.held now.bytes) all put ,
+      whole_bytes now.written now.count args.width (length args.items.now) written)
+
+pub bits-put_bits-loop-written-preserved {𝓁} : bits-put_bits-loop-written-preserved-goal {𝓁}
+bits-put_bits-loop-written-preserved facts =
+    let args = facts.args in
+    let now = facts.loop-written in
+    let more = put_byte args.bytes.old now.bytes (joined args.width args.items.now) now.written now.held now.invariant.0 in
+    (grind (more.0, more.1) , grind)
+
+pub bits-mask_of-overflow_sub-result {𝓁} : bits-mask_of-overflow_sub-result-goal {𝓁}
+bits-mask_of-overflow_sub-result facts = grind (two-pow-pos facts.args.width, below_all facts.args.width omega)
+
+pub bits-mask_of-returns {𝓁} : bits-mask_of-returns-goal {𝓁}
+bits-mask_of-returns facts = elim facts.if-width-eq64.branch [
+    | inl all ↦ grind (all.if-width-eq64.is, all.value-is)
+    | inr few ↦ grind (few.value-is, two-pow-pos facts.args.width, below_all facts.args.width (let is = few.if-width-eq64.is in omega))
+  ]
+
+pub bits-bits_at-returns {𝓁} : bits-bits_at-returns-goal {𝓁}
+bits-bits_at-returns facts width is =
+    let word = facts.word_at.result / 2 ^ (facts.args.bit % 8) in
+    let mask : facts.args.mask ≡ 2 ^ width - 1 = omega in
+    ap (bit_and word) mask ∙ bit_and-two-pow-sub-one width word
+    ∙ ap (λ it. it / 2 ^ (facts.args.bit % 8) % 2 ^ width) facts.word_at.ensures.value

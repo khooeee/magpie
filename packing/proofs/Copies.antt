@@ -1,0 +1,117 @@
+-- Copies put the right bytes in their place, whichever way they are made.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Copies ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌≤◌
+from Rattle.packing.crate.needs use copies-put-returns-clause-copied-goal, copies-repeat-returns-clause-copied-goal
+from Rattle.packing.specs.Lemmas.Parts use part_before, pasted
+from native.List use drop, drop-drop, length, length-drop, length-take_of_le, take
+from std.Bool use true
+from std.List use List, append_assoc, ◌++◌
+from std.Logic use inl, inr
+from std.Path use ap, ap₂, sym, ◌∙◌, ◌≡◌
+
+-- A chunk of `size` bytes is written at once.
+at_once : (text to old new chunk source : List ℕ) (at count size : ℕ)
+    → text ≡ to
+    → chunk ≡ take size source
+    → (length new ≡ size → to ≡ take at old ++ new ++ drop (at + size) old)
+    → new ≡ chunk
+    → at ≤ length old → count ≤ size → size ≤ length source
+    → take (at + count) text ≡ take at old ++ take count source
+at_once text to old new chunk source at count size is is_chunk after ended within few there =
+    let long : length new ≡ size = ap length (ended ∙ is_chunk) ∙ length-take_of_le size source there in
+    pasted old text source new at count size within few there (ended ∙ is_chunk) (is ∙ after long)
+
+-- The bytes are written into a part that was split off.
+in_parts : (text old front rest part left source : List ℕ) (at count : ℕ)
+    → text ≡ front ++ rest
+    → rest ≡ part ++ left
+    → front ≡ take at old
+    → left ≡ drop count (drop at old)
+    → part ≡ take count source
+    → at ≤ length old → count ≤ length source
+    → take (at + count) text ≡ take at old ++ take count source
+in_parts text old front rest part left source at count is is_rest is_front is_left is_part within there =
+    pasted old text source part at count count within omega there is_part
+      (is ∙ ap₂ ◌++◌ is_front (is_rest ∙ ap (part ++◌) (is_left ∙ drop-drop count at old))
+        ∙ sym (append_assoc (take at old) part (drop (at + count) old)))
+
+pub copies-put-returns-clause-copied {𝓁} : copies-put-returns-clause-copied-goal {𝓁}
+copies-put-returns-clause-copied facts =
+    let old = facts.args.to.old in
+    let source = drop facts.args.start facts.args.from.now in
+    let within : facts.args.at ≤ length old = omega (facts.requires.fits) in
+    let there : facts.args.count ≤ length source = omega (facts.requires.there, length-drop facts.args.start facts.args.from.now) in
+    let much : facts.after-if-len-ge64.is_wide ≡ true → 64 ≤ length source = λ wide. elim facts.after-if-len-ge64.branch [
+        | inl way ↦ omega (way.if-len-ge64-then-len-ge64.is, way.len-then-len-ge64.ensures.value, length-drop facts.args.start facts.args.from.now)
+        | inr way ↦ absurd (grind (wide, way.is_wide-is))
+      ] in
+    let end = facts.end-to in
+    elim facts.after-if-is_wide.branch [
+      | inl way ↦
+          at_once facts.args.to.new way.borrow-chunk_at_mut.new old way.chunk_at_mut.result.new way.copy_chunk_at-chunk_at_mut.result source
+            facts.args.at facts.args.count 16 (end ∙ way.to-is) way.copy_chunk_at-chunk_at_mut.ensures.value
+            way.chunk_at_mut.ensures.after way.end-value within way.if-count-le16.is (omega (much way.if-is_wide.is))
+      | inr way ↦
+          let to = end ∙ way.to-is in
+          elim way.after-if-is_wide-else-is_wide.branch [
+            | inl way ↦
+                let chunk = way.copy_chunk_at-chunk_at_mut-then-count-le64 in
+                at_once facts.args.to.new way.borrow-chunk_at_mut-then-count-le64.new old way.chunk_at_mut-then-count-le64.result.new
+                  chunk.result source facts.args.at facts.args.count 64 (to ∙ way.to-is) chunk.ensures.value
+                  way.chunk_at_mut-then-count-le64.ensures.after way.end-value within way.if-count-le64.is
+                  (much way.if-is_wide-else-is_wide.is)
+            | inr way ↦
+                let outer = way.split_at_mut in
+                let inner = way.split_at_mut-else-is_wide in
+                in_parts facts.args.to.new old outer.result.0.new outer.result.1.new inner.result.0.new inner.result.1.new source
+                  facts.args.at facts.args.count (to ∙ way.to-is ∙ outer.ensures.writes_back) (way.end-value-2.1.0 ∙ inner.ensures.writes_back)
+                  (way.end-value-2.0 ∙ outer.ensures.front)
+                  (way.end-value.1.0 ∙ inner.ensures.rest ∙ ap (drop facts.args.count) outer.ensures.rest)
+                  (way.end-value.0 ∙ way.copy_from_slice.ensures.value ∙ way.split_at-else-is_wide.ensures.front
+                    ∙ ap (take facts.args.count) way.split_at.ensures.rest)
+                  within there
+          ]
+    ]
+
+pub copies-repeat-returns-clause-copied {𝓁} : copies-repeat-returns-clause-copied-goal {𝓁}
+copies-repeat-returns-clause-copied facts =
+    let old = facts.args.text.old in
+    let start = facts.args.at - facts.args.back in
+    let source = drop start old in
+    let within : facts.args.at ≤ length old = omega (facts.requires.fits) in
+    let long = length-drop start old in
+    let there : facts.args.count ≤ length source = omega (facts.requires.fits, long) in
+    let much : facts.is_wide.result ≡ true → 64 ≤ length source = λ wide.
+      let room : 64 ≤ facts.len.result - facts.args.at = grind (wide, facts.is_wide.is) in
+      omega (room, facts.len.ensures.value, long) in
+    let end = facts.end-text in
+    elim facts.after-if-is_wide.branch [
+      | inl way ↦
+          at_once facts.args.text.new way.borrow-chunk_at_mut.new old way.chunk_at_mut.result.new way.copy_chunk_at-bytes.result source
+            facts.args.at facts.args.count 16 (end ∙ way.text-is) way.copy_chunk_at-bytes.ensures.value
+            way.chunk_at_mut.ensures.after way.end-value within way.if-count-le16.is (omega (much way.if-is_wide.is))
+      | inr way ↦
+          let text = end ∙ way.text-is in
+          elim way.after-if-is_wide-else-is_wide.branch [
+            | inl way ↦
+                let chunk = way.copy_chunk_at-bytes-then-count-le64 in
+                at_once facts.args.text.new way.borrow-chunk_at_mut-then-count-le64.new old way.chunk_at_mut-then-count-le64.result.new
+                  chunk.result source facts.args.at facts.args.count 64 (text ∙ way.text-is) chunk.ensures.value
+                  way.chunk_at_mut-then-count-le64.ensures.after way.end-value within way.if-count-le64.is
+                  (much way.if-is_wide-else-is_wide.is)
+            | inr way ↦
+                let outer = way.split_at_mut-done in
+                let inner = way.split_at_mut in
+                in_parts facts.args.text.new old outer.result.0.new outer.result.1.new inner.result.0.new inner.result.1.new source
+                  facts.args.at facts.args.count (text ∙ way.text-is ∙ outer.ensures.writes_back) (way.end-left ∙ inner.ensures.writes_back)
+                  (way.end-done ∙ outer.ensures.front)
+                  (way.end-value.1.0 ∙ inner.ensures.rest ∙ ap (drop facts.args.count) outer.ensures.rest)
+                  (way.end-value.0 ∙ way.copy_from_slice.ensures.value ∙ way.split_at-else-is_wide.ensures.front
+                    ∙ ap (take facts.args.count) (way.split_at.ensures.rest ∙ ap (drop start) outer.ensures.front)
+                    ∙ part_before old start facts.args.count facts.args.at (omega (facts.requires.apart, facts.requires.there)))
+                  within there
+          ]
+    ]

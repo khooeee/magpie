@@ -1,0 +1,133 @@
+-- Lists that are filled one item at a time.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_set_other, at_set_same
+from Rattle.core.specs.Lemmas.Lists use at_pushed
+from Rattle.core.specs.Sequences.Slice use Gets
+from Rattle.packing.specs.Frame use Gives
+from native.List use drop, get_elem?, length, replicate, set
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
+from std.Option use Option, none, some
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub at_map : {A B : Type 0} (f : A → B) (items : List A) (i : ℕ) (b : B) → get_elem? (map f items) i ≡ some b
+    → (a : A) × (get_elem? items i ≡ some a) × (f a ≡ b)
+at_map _ [] _ _ at = absurd (grind at)
+at_map f (a ∷ _) zero b at = (a , refl , grind at)
+at_map f (_ ∷ rest) (suc i) b at = at_map f rest i b at
+
+pub is_at : {A : Type 0} (items : List A) (i : ℕ) → i < length items → (a : A) × (get_elem? items i ≡ some a)
+is_at [] _ within = absurd omega
+is_at (a ∷ _) zero _ = (a , refl)
+is_at (_ ∷ rest) (suc i) within = is_at rest i omega
+
+abbrev pub SameUpTo : {A : Type 0} (count : ℕ) (a b : List A) → Type 0
+SameUpTo count a b = (i : ℕ) → i < count → get_elem? a i ≡ get_elem? b i
+
+pub same_all : {A : Type 0} (a b : List A) → length a ≡ length b → SameUpTo (length a) a b → a ≡ b
+same_all [] [] _ _ = refl
+same_all [] (_ ∷ _) long _ = absurd omega
+same_all (_ ∷ _) [] long _ = absurd omega
+same_all (x ∷ a) (y ∷ b) long same =
+    let first : some x ≡ some y = same 0 omega in
+    ap₂ ◌∷◌ (grind first) (same_all a b omega λ i within. same (suc i) omega)
+
+pub map_set : {A B : Type 0} (f : A → B) (items : List A) (i : ℕ) (a : A) → map f (set items i a) ≡ set (map f items) i (f a)
+map_set _ [] _ _ = refl
+map_set _ (_ ∷ _) zero _ = refl
+map_set f (x ∷ rest) (suc i) a = ap (f x ∷◌) (map_set f rest i a)
+
+pub map_length : {A B : Type 0} (f : A → B) (items : List A) → length (map f items) ≡ length items
+map_length _ [] = refl
+map_length f (_ ∷ rest) = ap suc (map_length f rest)
+
+pub which : (k i : ℕ) → k < suc i → (k ≡ i) ⊎ ((k ≢ i) × k < i)
+which k i below = grind
+
+-- One more item is written.
+pub same_set : {A B : Type 0} (f : A → B) (items : List A) (wanted : List B) (i : ℕ) (a : A) (b : B)
+    → SameUpTo i (map f items) wanted
+    → i < length items
+    → get_elem? wanted i ≡ some b
+    → f a ≡ b
+    → SameUpTo (suc i) (map f (set items i a)) wanted
+same_set f items wanted i a b same within at is k below =
+    let long : i < length (map f items) = grind (map_length f items) in
+    ap (λ list. get_elem? list k) (map_set f items i a)
+    ∙ elim (which k i omega) [
+      | inl it ↦ grind (it, at_set_same (map f items) i (f a) long, at, is)
+      | inr (other , less) ↦ at_set_other (map f items) i k (f a) other ∙ same k less
+    ]
+
+pub map_at : {A B : Type 0} (f : A → B) (items : List A) (i : ℕ) (a : A) → get_elem? items i ≡ some a
+    → get_elem? (map f items) i ≡ some (f a)
+map_at _ [] _ _ at = absurd (grind at)
+map_at f (_ ∷ _) zero a at = grind at
+map_at f (_ ∷ rest) (suc i) a at = map_at f rest i a at
+
+pub at_drop : {A : Type 0} (list : List A) (from i : ℕ) → get_elem? (drop from list) i ≡ get_elem? list (from + i)
+at_drop list zero i = grind
+at_drop [] (suc _) _ = grind
+at_drop (_ ∷ rest) (suc from) i = at_drop rest from i ∙ ap (get_elem? (_ ∷ rest)) {x = suc (from + i)} {y = suc from + i} omega
+
+pub drop_at : {A : Type 0} (list : List A) (i : ℕ) (x : A) → get_elem? list i ≡ some x → drop i list ≡ x ∷ drop (suc i) list
+drop_at [] _ _ at = absurd (grind at)
+drop_at (_ ∷ _) zero _ at = grind at
+drop_at (_ ∷ rest) (suc i) x at = drop_at rest i x at
+
+pub at_before : {A : Type 0} (list more : List A) (i : ℕ) (x : A) → get_elem? list i ≡ some x → get_elem? (list ++ more) i ≡ some x
+at_before [] _ _ _ at = absurd (grind at)
+at_before (_ ∷ _) _ zero _ at = at
+at_before (_ ∷ rest) more (suc i) x at = at_before rest more i x at
+
+pub at_last : {A : Type 0} (list : List A) (x : A) → get_elem? (list ++ [ x ]) (length list) ≡ some x
+at_last list x = at_pushed list x (length list) refl
+
+pub one_more : {A : Type 0} (count : ℕ) (x : A) → replicate count x ++ [ x ] ≡ replicate (suc count) x
+unfolding replicate
+one_more zero _ = refl
+one_more (suc count) x = ap (x ∷◌) (one_more count x)
+
+-- ---- What an `Option` holds
+
+pub given : {A : Type 0} {IsRight : A → Type 0} {result : Option A} {it : A} → Gives IsRight result → result ≡ some it → IsRight it
+given {IsRight} gives is = subst (Gives IsRight) is gives
+
+pub given_none : {A : Type 0} {IsRight : A → Type 0} {result : Option A} → Gives IsRight result → result ≡ none → ⊥
+given_none {IsRight} gives is = subst (Gives IsRight) is gives
+
+pub got : {A : Type 0} {Fits : Type 0} {Picks : A → Type 0} {result : Option A} {it : A} → Gets Fits Picks result → result ≡ some it → Picks it
+got {Fits} {Picks} gets is = (subst (Gets Fits Picks) is gets).1
+
+pub map_append : {A B : Type 0} (f : A → B) (one other : List A) → map f (one ++ other) ≡ map f one ++ map f other
+map_append _ [] _ = refl
+map_append f (x ∷ rest) other = ap (f x ∷◌) (map_append f rest other)
+
+pub same_map_at : {A B : Type 0} (f : A → B) (one other : List A) (i : ℕ) → get_elem? one i ≡ get_elem? other i
+    → get_elem? (map f one) i ≡ get_elem? (map f other) i
+same_map_at f one other i same = at_option f one i ∙ ap (map_option f) same ∙ sym (at_option f other i)
+  where
+    map_option : {A B : Type 0} → (A → B) → Option A → Option B
+    map_option f (some a) = some (f a)
+    map_option _ none = none
+
+    at_option : {A B : Type 0} (f : A → B) (items : List A) (i : ℕ) → get_elem? (map f items) i ≡ map_option f (get_elem? items i)
+    at_option _ [] _ = grind
+    at_option _ (_ ∷ _) zero = grind
+    at_option f (_ ∷ rest) (suc i) = at_option f rest i
+
+-- A place is before another, or so far after it.
+pub split : (k at : ℕ) → k < at ⊎ ((j : ℕ) × (k ≡ at + j))
+split k zero = inr (k , omega)
+split zero (suc _) = inl omega
+split (suc k) (suc at) = elim (split k at) [ | inl less ↦ inl omega | inr (j , is) ↦ inr (j , omega is) ]
+
+pub gives_more : {A : Type 0} (One Other : A → Type 0) (it : Option A) → ((a : A) → One a → Other a) → Gives One it → Gives Other it
+gives_more _ _ (some a) more is = more a is
+gives_more _ _ none _ is = is
+
+pub fits_gives : {A : Type 0} (Fits : Type 0) (Picks Other : A → Type 0) (it : Option A) → Gets Fits Picks it → Fits
+    → ((a : A) → Picks a → Other a) → Gives Other it
+fits_gives _ _ _ (some a) (_ , is) _ more = more a is
+fits_gives _ _ _ none missing fits _ = missing fits

@@ -1,0 +1,43 @@
+//! Copies of a few bytes, many at once where there is room.
+
+use core::slice::{chunk_at_mut, copy_chunk_at};
+
+/// Copies `count` bytes. Anything can be after them, because 16 or 64 are copied at once where they fit.
+#[inline]
+pub fn put(to: &mut [u8], at: usize, from: &[u8], start: usize, count: usize)
+    requires fits { at + count ≤ length to.old }
+    requires there { start + count ≤ length from.now }
+    ensures long { length to.new ≡ length to.old }
+    ensures copied { take (at + count) to.new ≡ take at to.old ++ take count (drop start from.now) }
+{
+    let is_wide = to.len() - at >= 64 && from.len() - start >= 64;
+    if is_wide && count <= 16 {
+        *chunk_at_mut(to, at) = copy_chunk_at::<u8, 16>(from, start);
+    } else if is_wide && count <= 64 {
+        *chunk_at_mut(to, at) = copy_chunk_at::<u8, 64>(from, start);
+    } else {
+        to.split_at_mut(at).1.split_at_mut(count).0.copy_from_slice(from.split_at(start).1.split_at(count).0);
+    }
+}
+
+/// The same for bytes that are so far back in the same text.
+#[inline]
+pub fn repeat(text: &mut [u8], at: usize, back: usize, count: usize)
+    requires apart { count ≤ back }
+    requires there { back ≤ at }
+    requires fits { at + count ≤ length text.old }
+    ensures long { length text.new ≡ length text.old }
+    ensures copied { take (at + count) text.new ≡ take at text.old ++ take count (drop (at - back) text.old) }
+{
+    let is_wide = text.len() - at >= 64;
+    if is_wide && count <= 16 {
+        let bytes: [u8; 16] = copy_chunk_at(text, at - back);
+        *chunk_at_mut(text, at) = bytes;
+    } else if is_wide && count <= 64 {
+        let bytes: [u8; 64] = copy_chunk_at(text, at - back);
+        *chunk_at_mut(text, at) = bytes;
+    } else {
+        let (done, left) = text.split_at_mut(at);
+        left.split_at_mut(count).0.copy_from_slice(done.split_at(at - back).1.split_at(count).0);
+    }
+}

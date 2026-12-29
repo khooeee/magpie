@@ -1,0 +1,59 @@
+//! Two frames after a count of the numbers in the first one.
+
+use crate::frame::{Frame, open_frame, pack_frame};
+ghost { from RattleIntegers.Integer use ℤ };
+ghost { from std.Bool use cond };
+
+pub fn put_count(count: usize, bytes: &mut Vec<u8>)
+    requires { count < 2 ^ 32 }
+    ensures { bytes.new ≡ bytes.old ++ specs.little_endian 4 count }
+{
+    bytes.extend_from_slice(&(count as u32).to_le_bytes());
+}
+
+pub fn open_count(bytes: &[u8]) -> Option<(usize, &[u8])>
+    ensures {
+        (count : ℕ) (rest : List ℕ) → count < 2 ^ 32 → bytes.now ≡ specs.little_endian 4 count ++ rest
+        → specs.Gives (λ it. (it.0 ≡ count) × (it.1.now ≡ rest)) result
+    }
+{
+    let (count, rest) = bytes.split_first_chunk::<4>()?;
+    Some((u32::from_le_bytes(*count) as usize, rest))
+}
+
+pub fn pack_pair(kind: u8, one: &[i64], other: &[i64], bytes: &mut Vec<u8>)
+    requires { length one.now < 2 ^ 32 }
+    requires { length other.now < 2 ^ 32 }
+    ensures { (block : List ℕ) × (bytes.new ≡ bytes.old ++ block) × specs.IsPair kind block one.now other.now }
+{
+    bytes.push(kind);
+    put_count(one.len(), bytes);
+    pack_frame(one, bytes);
+    pack_frame(other, bytes);
+}
+
+/// Two open frames, and the count of the numbers in the first one.
+#[derive(Drop)]
+pub struct Pair<'a> {
+    pub count: usize,
+    pub one: Frame<'a>,
+    pub other: Frame<'a>,
+}
+
+/// What comes after the kind, and the bytes after that. The second frame has as many numbers as the first, or `rows`.
+pub fn open_pair(bytes: &[u8], is_even: bool, rows: usize) -> Option<(Pair<'_>, &[u8])>
+    ensures {
+        (kind : ℕ) (block rest : List ℕ) (one other : List ℤ)
+        → kind ∷ bytes.now ≡ block ++ rest → specs.IsPair kind block one other
+        → length other ≡ cond is_even (length one) rows
+        → specs.Gives (λ it. (it.0.count ≡ length one)
+            × specs.Holds it.0.one.low it.0.one.width it.0.one.mask it.0.one.bytes.now one
+            × specs.Holds it.0.other.low it.0.other.width it.0.other.mask it.0.other.bytes.now other
+            × (it.1.now ≡ rest)) result
+    }
+{
+    let (count, rest) = open_count(bytes)?;
+    let (one, rest) = open_frame(rest, count)?;
+    let (other, rest) = open_frame(rest, if is_even { count } else { rows })?;
+    Some((Pair { count, one, other }, rest))
+}

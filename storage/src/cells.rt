@@ -1,123 +1,110 @@
-//! Reads some rows of a column, without the rest of its file.
+//! Reads some rows of a column, without the blocks that have none of them.
 
-use crate::bytes::{Stored, open, wrong};
-use std::fs::File;
+use crate::blocks::Blocks;
+use crate::builder::BLOCK;
+use packing::{Number, Texts, unpack_numbers};
 use std::lang::rust::native::thread::join;
-use std::os::unix::fs::FileExt;
 
 /// The rows that one thread reads.
-const SHARE: usize = 32 << 10;
-/// The rows that are read together, if they are near one another.
-const SPAN: usize = 8 << 10;
-/// Texts are read together up to this many bytes, along with the bytes between them if those are few.
-const BLOCK: u64 = 256 << 10;
-const GAP: u64 = 4 << 10;
+const SHARE: usize = 16 << 10;
 
-/// How many of these rows are near the first, and one more than the last of them.
-fn near(rows: &[usize]) -> (usize, usize) {
-    let (first, mut last) = (rows[0], rows[0]);
-    let mut count = 0;
-    for row in rows {
-        if *row < first || *row >= first + SPAN {
-            break;
-        }
-        last = last.max(*row);
-        count += 1;
-    }
-    (count, last + 1)
+/// How many of these rows are in the first one's block.
+fn together(rows: &[usize]) -> usize {
+    let block = rows[0] / BLOCK;
+    rows.iter().take_while(|row| **row / BLOCK == block).count()
 }
 
-/// Reads the items in these rows, sharing them out among threads.
-fn fill_at<T: Stored>(file: &File, rows: &[usize], into: &mut [T]) -> std::io::Result<()> {
+fn damaged() -> std::io::Error {
+    std::io::Error::from(std::io::ErrorKind::InvalidData)
+}
+
+fn fill<T: Number + Send>(blocks: &Blocks, rows: &[usize], into: &mut [T]) -> std::io::Result<()> {
     if rows.len() > SHARE {
         let middle = rows.len() / 2;
         let (first, second) = into.split_at_mut(middle);
-        let (one, other) = join(|| fill_at(file, &rows[..middle], first), || fill_at(file, &rows[middle..], second));
+        let (one, other) = join(|| fill(blocks, &rows[..middle], first), || fill(blocks, &rows[middle..], second));
         return one.and(other);
     }
-    let mut block = Vec::new();
+    let mut bytes = Vec::new();
+    let mut items = vec![T::narrow(0); BLOCK];
     let mut done = 0;
     while done < rows.len() {
-        let first = rows[done];
-        let (count, end) = near(&rows[done..]);
-        block.resize((end - first) * T::SIZE, 0u8);
-        file.read_exact_at(&mut block, (first * T::SIZE) as u64)?;
+        let block = rows[done] / BLOCK;
+        let count = together(&rows[done..]);
+        blocks.read(block, block + 1, &mut bytes)?;
+        unpack_numbers(&bytes, &mut items[..blocks.rows_in(block)]).ok_or_else(damaged)?;
         for i in done..done + count {
-            let at = (rows[i] - first) * T::SIZE;
-            into[i] = T::decode(&block[at..at + T::SIZE]);
+            into[i] = items[rows[i] % BLOCK];
         }
         done += count;
     }
     Ok(())
 }
 
-/// The items in these rows, or nothing if the file doesn't hold `count` items.
-pub fn read_items_at<T: Stored>(path: &str, count: usize, rows: &[usize]) -> Result<Option<Vec<T>>, String> {
-    let (file, size) = open(path).map_err(|error| wrong(path, error))?;
-    if Some(size) != count.checked_mul(T::SIZE) {
-        return Ok(None);
-    }
-    let mut items = vec![T::ZERO; rows.len()];
-    fill_at(&file, rows, &mut items).map_err(|error| wrong(path, error))?;
-    Ok(Some(items))
+pub fn numbers_at<T: Number + Send>(blocks: &Blocks, rows: &[usize]) -> std::io::Result<Vec<T>> {
+    let mut items = vec![T::narrow(0); rows.len()];
+    fill(blocks, rows, &mut items)?;
+    Ok(items)
 }
 
-/// Reads texts that start and stop at these places, sharing them out among threads.
-fn fill_texts(file: &File, places: &[(u64, u64)], into: &mut [u8]) -> std::io::Result<()> {
-    if places.len() > SHARE {
-        let (early, late) = places.split_at(places.len() / 2);
-        let size: u64 = early.iter().map(|(start, stop)| stop - start).sum();
-        let (first, second) = into.split_at_mut(size as usize);
-        let (one, other) = join(|| fill_texts(file, early, first), || fill_texts(file, late, second));
-        return one.and(other);
-    }
-    let (mut block, mut done, mut filled) = (Vec::new(), 0, 0);
-    while done < places.len() {
-        let (start, mut end) = places[done];
-        let mut next = done + 1;
-        while next < places.len() {
-            let (from, to) = places[next];
-            if from < end || from - end > GAP || to - start > BLOCK {
-                break;
-            }
-            end = to;
-            next += 1;
+/// Some texts joined up, and how many bytes come before the end of each.
+type Joined = (Vec<u8>, Vec<u64>);
+
+/// Reads the texts in some rows that are near one another.
+fn read_share(blocks: &Blocks, rows: &[usize]) -> std::io::Result<Joined> {
+    let mut text = Vec::with_capacity(blocks.usual_size(rows.len()));
+    let mut ends = Vec::with_capacity(rows.len());
+    let (mut bytes, mut texts) = (Vec::new(), Texts::new());
+    let mut done = 0;
+    while done < rows.len() {
+        let block = rows[done] / BLOCK;
+        let count = together(&rows[done..]);
+        blocks.read(block, block + 1, &mut bytes)?;
+        texts.open(&bytes, blocks.rows_in(block)).ok_or_else(damaged)?;
+        for row in &rows[done..done + count] {
+            text.extend_from_slice(texts.at(*row % BLOCK).ok_or_else(damaged)?);
+            ends.push(text.len() as u64);
         }
-        block.resize((end - start) as usize, 0u8);
-        file.read_exact_at(&mut block, start)?;
-        for (from, to) in &places[done..next] {
-            let size = (to - from) as usize;
-            into[filled..filled + size].copy_from_slice(&block[(from - start) as usize..(to - start) as usize]);
-            filled += size;
-        }
-        done = next;
+        done += count;
     }
-    Ok(())
+    Ok((text, ends))
 }
 
-/// The texts in these rows joined up, and where each ends. It is nothing if the file of ends is damaged.
-pub fn read_texts_at(
-    path: &str, ends_path: &str, count: usize, rows: &[usize],
-) -> Result<Option<(Vec<u8>, Vec<u64>)>, String> {
-    let before: Vec<usize> = rows.iter().map(|row| row.saturating_sub(1)).collect();
-    let (starts, stops) = join(|| read_items_at(ends_path, count, &before), || read_items_at(ends_path, count, rows));
-    let (starts, stops): (Vec<u64>, Vec<u64>) = match (starts?, stops?) {
-        (Some(starts), Some(stops)) => (starts, stops),
-        _ => return Ok(None),
-    };
-    let (file, size) = open(path).map_err(|error| wrong(path, error))?;
-    let (mut places, mut ends, mut end) = (Vec::with_capacity(rows.len()), Vec::with_capacity(rows.len()), 0);
-    for i in 0..rows.len() {
-        let start = if rows[i] == 0 { 0 } else { starts[i] };
-        let stop = stops[i];
-        if stop < start || (size as u64) < stop {
-            return Ok(None);
-        }
-        places.push((start, stop));
-        end += stop - start;
-        ends.push(end);
+/// Reads shares at the same time.
+fn read_shares(blocks: &Blocks, rows: &[usize]) -> std::io::Result<Vec<Joined>> {
+    if rows.len() <= SHARE {
+        return Ok(vec![read_share(blocks, rows)?]);
     }
-    let mut texts = vec![0u8; end as usize];
-    fill_texts(&file, &places, &mut texts).map_err(|error| wrong(path, error))?;
-    Ok(Some((texts, ends)))
+    let (some, others) = rows.split_at(rows.len() / 2);
+    let (one, other) = join(|| read_shares(blocks, some), || read_shares(blocks, others));
+    let mut shares = one?;
+    shares.extend(other?);
+    Ok(shares)
+}
+
+/// Puts shares one after the other, after this many bytes.
+fn put_together(shares: &[Joined], before: u64, text: &mut [u8], ends: &mut [u64]) {
+    if shares.len() == 1 {
+        text.copy_from_slice(&shares[0].0);
+        for (end, from) in ends.iter_mut().zip(shares[0].1.iter()) {
+            *end = before + *from;
+        }
+        return;
+    }
+    let (some, others) = shares.split_at(shares.len() / 2);
+    let size: usize = some.iter().map(|share| share.0.len()).sum();
+    let count: usize = some.iter().map(|share| share.1.len()).sum();
+    let ((text, texts), (first, second)) = (text.split_at_mut(size), ends.split_at_mut(count));
+    join(|| put_together(some, before, text, first), || put_together(others, before + size as u64, texts, second));
+}
+
+pub fn texts_at(blocks: &Blocks, rows: &[usize]) -> std::io::Result<Joined> {
+    let mut shares = read_shares(blocks, rows)?;
+    if shares.len() == 1 {
+        return Ok(shares.remove(0));
+    }
+    let mut text = vec![0u8; shares.iter().map(|share| share.0.len()).sum()];
+    let mut ends = vec![0u64; rows.len()];
+    put_together(&shares, 0, &mut text, &mut ends);
+    Ok((text, ends))
 }
