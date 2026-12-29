@@ -64,7 +64,8 @@ def load_clickhouse(data):
     if (data / "clickhouse").exists():
         return
     create = (data / "create.sql").read_text().strip().rstrip(";")
+    csv = next(file for file in (data / "hits.csv", data / "hits.csv.gz") if file.exists())
     done = clickhouse(data, f"{create} ENGINE = MergeTree ORDER BY tuple(); "
-                            f"INSERT INTO hits FROM INFILE '{data / 'hits.csv'}' FORMAT CSV")
+                            f"INSERT INTO hits FROM INFILE '{csv}' FORMAT CSV")
     if done.returncode != 0:
         raise SystemExit(done.stderr)

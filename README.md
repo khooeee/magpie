@@ -79,6 +79,16 @@ python3 bench/check.py data/10m
 python3 bench/time.py data/10m
 ```
 
+The full benchmark has 99,997,497 records. The download stays compressed, so 50 GB of disk are enough: 17 GB for the file, 10 GB for Magpie's table and up to 23 GB for ClickHouse's, which shrinks to 9 GB later. Magpie loads it in under five minutes. All 43 queries match on it as written. Comparing every row would take about 90 GB of memory, so `--as-written` leaves that out.
+
+```sh
+bench/fetch.sh data/100m all
+python3 bench/check.py data/100m --as-written
+python3 bench/time.py data/100m
+```
+
+The query that needs the most memory there takes 23 GB, because Magpie reads the columns of a query whole.
+
 ### Optimized build
 
 For timing, point `RATTLE_SRC` at an unpacked [rattle-macos source tree](https://github.com/punnerud/rattle-macos/tree/f6ec9c20317d82505750f3f04adf27eb33adcc8c). Its experimental LLVM backend compiles the exact intermediate program checked by the prover. Homebrew supplies the compiler and prover but omits this backend.
@@ -95,7 +105,8 @@ Total time for the 43 queries on an Apple M5:
 
 | Rows | Magpie, optimized | ClickHouse |
 | --- | --- | --- |
-| 1 million | **0.32 s** | **0.25 s** |
-| 10 million | **2.3 s** | **1.2 s** |
+| 1 million | **0.32 s** | **0.23 s** |
+| 10 million | **2.3 s** | **1.1 s** |
+| 100 million | **24.7 s** | **9.0 s** |
 
-These are local sample measurements. Each total adds the faster of the second and third runs of each query. The ten-million totals are the middle ones of three such passes. Magpie times planning, column reads and execution before formatting. Both use all the cores. Magpie's times are from before tables were packed. Run in turns with that version, the packed tables take about 6% longer in total.
+These are local sample measurements. Each total adds the faster of the second and third runs of each query. The totals for one and ten million rows are the middle ones of three such passes. Magpie times planning, column reads and execution before formatting. Both use all the cores.

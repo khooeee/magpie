@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Check Magpie's answers to the ClickBench queries against ClickHouse's.
 
-Usage: bench/check.py [DATA_DIR]. Each query runs twice: as written, and without
-LIMIT and OFFSET so that every row is compared. Both get extra sort keys, because
-ClickBench leaves the order of tied rows open.
+Usage: bench/check.py [DATA_DIR] [--as-written]. Each query runs twice: as written, and
+without LIMIT and OFFSET so that every row is compared, unless --as-written leaves that out.
+Both get extra sort keys, because ClickBench leaves the order of tied rows open.
 """
 
 import itertools
@@ -69,15 +69,17 @@ def compare(data, sql):
 
 
 def main():
-    data = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else "data").resolve()
+    folders = [arg for arg in sys.argv[1:] if arg != "--as-written"]
+    ways = (False, True) if folders == sys.argv[1:] else (False,)
+    data = pathlib.Path(folders[0] if folders else "data").resolve()
     engines.load_clickhouse(data)
     sqls = engines.queries(data)
     good = 0
     for i, sql in enumerate(sqls):
-        problems = [compare(data, with_ties_broken(sql, every)) for every in (False, True)]
-        good += not any(problems)
-        if any(problems):
-            print(f"query {i + 1}: {sql[:100]}\n  {(problems[0] or problems[1])[:600]}", flush=True)
+        problems = list(filter(None, (compare(data, with_ties_broken(sql, every)) for every in ways)))
+        good += not problems
+        if problems:
+            print(f"query {i + 1}: {sql[:100]}\n  {problems[0][:600]}", flush=True)
     print(f"{good} of {len(sqls)} queries match ClickHouse")
     return 0 if good == len(sqls) else 1
 

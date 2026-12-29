@@ -20,7 +20,7 @@ Magpie is a column-store SQL database for ClickBench. Write the database in Ratt
   - `slots.rt` lists the columns to read. Without `GROUP BY`, `magpie/src/prepare.rt` reads the columns that are only shown after it knows the rows.
 - `engine/specs/Answer.antt` defines a correct answer. `engine/lemmas/` contains supporting facts. `engine/proofs/` connects them to the code. `packing/` has the same folders, and its specifications define what a packed block holds.
 - `tests/src/` covers dates and exact fractions. `tests/test_cli.py` exercises the built command, `tests/test_storage.py` loads columns of every kind and damages their files, and `tests/test_many_rows.py`, `tests/test_distinct.py`, `tests/test_distinct_per_group.py`, `tests/test_first_groups.py` and `tests/test_repeated_keys.py` do so with enough rows for several threads.
-- `bench/` downloads the ClickBench sample and compares results and timings with ClickHouse. Keep the data, queries and schema out of Git.
+- `bench/` downloads a ClickBench sample, or all of it, and compares results and timings with ClickHouse. Keep the data, queries and schema out of Git.
 
 ## Rules
 
