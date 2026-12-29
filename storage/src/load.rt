@@ -2,14 +2,26 @@
 
 use crate::builder::Builder;
 use crate::csv::{last_record_end, read_records};
-use crate::files::{check_name, exists, table_dir, write};
+use crate::files::{FORMAT, check_name, exists, format_file, table_dir, write};
 use sql::Schema;
 use std::fs;
 use std::fs::File;
 use std::io::Read;
+use std::lang::rust::native::thread::join;
 
 /// How much of the file is read at once.
 const CHUNK: u64 = 64 * 1024 * 1024;
+
+/// Packs several columns at the same time.
+fn flush_all(columns: &mut [Builder], dir: &str, first: usize, is_last: bool) -> Result<(), String> {
+    if columns.len() == 1 {
+        return columns[0].flush(dir, first, is_last);
+    }
+    let middle = columns.len() / 2;
+    let (some, others) = columns.split_at_mut(middle);
+    let (one, other) = join(|| flush_all(some, dir, first, is_last), || flush_all(others, dir, first + middle, is_last));
+    one.and(other)
+}
 
 /// Reads the file in pieces. Each ends on a record's boundary, and what is left over starts the next.
 fn load_chunks(file: &mut File, csv: &str, dir: &str, schema: &Schema) -> Result<usize, String> {
@@ -26,9 +38,7 @@ fn load_chunks(file: &mut File, csv: &str, dir: &str, schema: &Schema) -> Result
         let count = read.map_err(|error| format!("cannot read {}: {}", csv, error))?;
         let stop = if count == 0 { buffer.len() } else { last_record_end(&buffer) };
         rows += read_records(&buffer[..stop], &names, &mut columns, rows)?;
-        for i in 0..columns.len() {
-            columns[i].flush(dir, i)?;
-        }
+        flush_all(&mut columns, dir, 0, count == 0)?;
         if count == 0 {
             return Ok(rows);
         }
@@ -40,6 +50,7 @@ fn fill(file: &mut File, csv: &str, dir: &str, schema: &Schema) -> Result<usize,
     let rows = load_chunks(file, csv, dir, schema)?;
     write(&format!("{}/schema.sql", dir), schema.sql().as_bytes())?;
     write(&format!("{}/rows", dir), format!("{}\n", rows).as_bytes())?;
+    write(&format_file(dir), FORMAT.as_bytes())?;
     Ok(rows)
 }
 

@@ -1,0 +1,44 @@
+-- Steps are added as the specification says.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Steps ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Traits.Clone use equal_clones
+from Rattle.packing.crate.needs use steps-impl-Steps-add-returns-goal
+from Rattle.packing.specs.Lemmas.Lists use map_append
+from Rattle.packing.specs.Lemmas.Steps use one_step
+from Rattle.packing.specs.Steps use Reaches, Regrows, Step
+from RattleIntegers.Integer use pos
+from native.List use drop, length, length-append, take
+from std.List use [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub steps-impl-Steps-add-returns {𝓁} : steps-impl-Steps-add-returns-goal {𝓁}
+steps-impl-Steps-add-returns facts =
+    let (steps , (fresh , copied , back) , few , reaches) = facts.requires.reaches in
+    let text = facts.args.text.now in
+    let from = facts.args.from in
+    let at = facts.args.at in
+    let size = facts.args.size in
+    let new = drop from (take at text) in
+    let old = facts.args.self.old in
+    let (far , is_far , way) : (far : ℕ) × (facts.if-size-gt0.value ≡ pos far)
+        × ((0 < size × (far ≡ at - facts.args.place)) ⊎ (size ≤ 0 × (far ≡ 0))) = elim facts.if-size-gt0.branch [
+        | inl way ↦ (at - facts.args.place , way.value-is , inl (way.if-size-gt0.is , refl))
+        | inr way ↦ (0 , way.value-is , inr (way.if-size-gt0.is , refl))
+      ] in
+    let step : Step = record { fresh = at - from; copied = size; back = far } in
+    let bytes = facts.extend_from_slice.ensures.value in
+    let kept : facts.borrow-extend_from_slice.new ≡ old.kept ++ new =
+      bytes.2 ∙ ap (old.kept ++◌) (equal_clones facts.split_at-2.result.1.now bytes.0 bytes.1
+        ∙ facts.split_at-2.ensures.rest ∙ ap (drop from) facts.split_at.ensures.front) in
+    subst (λ self. Reaches self.fresh self.copied self.back self.kept text (at + size)) (sym facts.end-self)
+      (steps ++ [ step ] ,
+        (facts.push.ensures.value ∙ ap (◌++ [ pos (at - from) ]) fresh ∙ sym (map_append (λ step. pos step.fresh) steps [ step ]) ,
+          facts.push-2.ensures.value ∙ ap (◌++ [ pos size ]) copied ∙ sym (map_append (λ step. pos step.copied) steps [ step ]) ,
+          facts.push-3.ensures.value ∙ ap₂ (λ list far. list ++ [ far ]) back is_far ∙ sym (map_append (λ step. pos step.back) steps [ step ])) ,
+        omega (few, facts.requires.more, length-append steps [ step ]) ,
+        λ more more_kept rest. subst (λ kept. Regrows ((steps ++ [ step ]) ++ more) (kept ++ more_kept) [] text) (sym kept)
+          (one_step steps old.kept text from at facts.args.place size far facts.requires.order facts.requires.copy way reaches more more_kept rest))

@@ -1,0 +1,117 @@
+//! Numbers as how far each is above a low one.
+
+use crate::bits::{bits_at, bytes_for, mask_of, put_bits, width_of, word_at};
+use crate::number::Number;
+use crate::span::fill_span;
+ghost { from native.List use get_elem? };
+ghost { from std.List use map };
+ghost { from std.Option use some };
+
+/// The width and the low number.
+pub const HEAD: usize = 9;
+
+fn lowest(items: &[i64]) -> i64 {
+    let mut low = i64::MAX;
+    for item in items {
+        if *item < low {
+            low = *item;
+        }
+    }
+    low
+}
+
+/// How far each number is above `low`, going round from the largest number to the smallest.
+fn heights(items: &[i64], low: u64) -> (Vec<u64>, u64)
+    ensures heights { result.0 ≡ map (specs.height low) items.now }
+    ensures most { specs.AreBelow (result.1 + 1) result.0 }
+{
+    let mut most = 0;
+    let mut heights = Vec::with_capacity(items.len());
+    for item in items {
+        let height = item.cast_unsigned().wrapping_sub(low);
+        if height > most {
+            most = height;
+        }
+        heights.push(height);
+    }
+    (heights, most)
+}
+
+pub fn frame_size(items: &[i64]) -> usize
+    requires { length items.now < 2 ^ 32 }
+    ensures { result < 2 ^ 40 }
+{
+    let (_, most) = heights(items, lowest(items).cast_unsigned());
+    HEAD + bytes_for(items.len(), width_of(most))
+}
+
+pub fn pack_frame(items: &[i64], bytes: &mut Vec<u8>)
+    requires { length items.now < 2 ^ 32 }
+    ensures { (block : List ℕ) × (bytes.new ≡ bytes.old ++ block) × specs.IsFrame block items.now }
+{
+    let low = lowest(items).cast_unsigned();
+    let (heights, most) = heights(items, low);
+    let width = width_of(most);
+    bytes.push(width as u8);
+    bytes.extend_from_slice(&low.to_le_bytes());
+    put_bits(&heights, width, bytes);
+}
+
+/// Packed numbers.
+#[derive(Drop)]
+pub struct Frame<'a> {
+    pub low: u64,
+    pub width: usize,
+    pub mask: u64,
+    pub bytes: &'a [u8],
+}
+
+/// So many packed numbers, and the bytes after them.
+pub fn open_frame(bytes: &[u8], count: usize) -> Option<(Frame<'_>, &[u8])>
+    ensures {
+        (block rest : List ℕ) (items : List ℤ) → bytes.now ≡ block ++ rest → specs.IsFrame block items → length items ≡ count
+        → specs.Gives (λ it. specs.Holds it.0.low it.0.width it.0.mask it.0.bytes.now items × (it.1.now ≡ rest)) result
+    }
+{
+    let (head, rest) = bytes.split_first_chunk::<HEAD>()?;
+    let width = head[0] as usize;
+    if width > 64 || count >= 0x1_0000_0000 {
+        return None;
+    }
+    let (packed, rest) = rest.split_at_checked(bytes_for(count, width))?;
+    Some((Frame { low: word_at(head, 1), width, mask: mask_of(width), bytes: packed }, rest))
+}
+
+impl Frame<'_> {
+    #[inline]
+    pub fn at(&self, i: usize) -> i64
+        ensures {
+            (items : List ℤ) (n : ℤ) → specs.Holds self.now.low self.now.width self.now.mask self.now.bytes.now items
+            → get_elem? items i ≡ some n → result ≡ n
+        }
+    {
+        if self.width == 0 {
+            return self.low.cast_signed();
+        }
+        self.low.wrapping_add(bits_at(self.bytes, i.wrapping_mul(self.width), self.mask)).cast_signed()
+    }
+
+    pub fn fill<T: Number>(&self, into: &mut [T])
+        ensures {
+            (items : List ℤ) → specs.Holds self.now.low self.now.width self.now.mask self.now.bytes.now items
+            → length items ≡ length into.old → map T-Number.whole into.new ≡ map T-Number.cut items
+        }
+    {
+        if self.width == 0 {
+            let count = into.len();
+            fill_span(into, 0, count, T::narrow(self.low.cast_signed()));
+            return;
+        }
+        let (mut i, mut bit): (usize, usize) = (0, 0);
+        while i < into.len() {
+            into[i] = T::narrow(self.low.wrapping_add(bits_at(self.bytes, bit, self.mask)).cast_signed());
+            bit = bit.wrapping_add(self.width);
+            i += 1;
+        }
+    }
+}

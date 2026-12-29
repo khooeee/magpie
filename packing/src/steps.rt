@@ -1,0 +1,68 @@
+//! A text as steps. Each has some new bytes, and then a copy of bytes from before.
+
+use crate::seen::Seen;
+
+const LONGEST: usize = 63;
+const SHORTEST: usize = 8;
+
+#[derive(Drop)]
+pub struct Steps {
+    /// How many new bytes each step has.
+    pub fresh: Vec<i64>,
+    /// How many bytes it copies.
+    pub copied: Vec<i64>,
+    /// How far back they are.
+    pub back: Vec<i64>,
+    /// The new bytes of all steps.
+    pub kept: Vec<u8>,
+}
+
+impl Steps {
+    fn new() -> Steps
+        ensures { (text : List ℕ) → specs.Reaches result.fresh result.copied result.back result.kept text 0 }
+    {
+        Steps { fresh: Vec::new(), copied: Vec::new(), back: Vec::new(), kept: Vec::new() }
+    }
+
+    /// Adds the bytes between two places as new ones, and then a copy of those at another place.
+    fn add(&mut self, text: &[u8], from: usize, at: usize, place: usize, size: usize)
+        requires few { length text.now < 2 ^ 32 }
+        requires order { from ≤ at }
+        requires more { from < at + size }
+        requires copy { specs.IsCopy text.now place at size }
+        requires reaches { specs.Reaches self.old.fresh self.old.copied self.old.back self.old.kept text.now from }
+        ensures { specs.Reaches self.new.fresh self.new.copied self.new.back self.new.kept text.now (at + size) }
+    {
+        self.fresh.push((at - from) as i64);
+        self.copied.push(size as i64);
+        self.back.push(if size > 0 { (at - place) as i64 } else { 0 });
+        self.kept.extend_from_slice(text.split_at(at).0.split_at(from).1);
+    }
+}
+
+pub fn steps_of(text: &[u8]) -> Steps
+    requires { length text.now < 2 ^ 32 }
+    ensures { specs.Reaches result.fresh result.copied result.back result.kept text.now (length text.now) }
+{
+    let mut steps = Steps::new();
+    let mut seen = Seen::new(text.len());
+    let (mut at, mut from) = (0, 0);
+    while at < text.len() {
+        let (place, size) = seen.find(text, at);
+        if size >= SHORTEST {
+            steps.add(text, from, at, place, size);
+            at += size;
+            from = at;
+        } else {
+            at += 1;
+            if at - from >= LONGEST {
+                steps.add(text, from, at, 0, 0);
+                from = at;
+            }
+        }
+    }
+    if from < at {
+        steps.add(text, from, at, 0, 0);
+    }
+    steps
+}

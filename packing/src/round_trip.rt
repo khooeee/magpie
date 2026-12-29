@@ -1,0 +1,36 @@
+//! What is packed always comes back exactly. The contracts here say so without saying how a block is laid out.
+
+use crate::number::Number;
+use crate::numbers::{pack_numbers, unpack_numbers};
+use crate::texts::{Texts, pack_texts};
+ghost { from native.List use get_elem? };
+ghost { from std.List use map };
+ghost { from std.Option use some };
+
+/// Packs numbers and unpacks them, as numbers that may be smaller: `cut` changes only those that don't fit.
+pub fn numbers<T: Number>(items: &[i64]) -> Option<Vec<T>>
+    requires { length items.now < 2 ^ 32 - 1 }
+    ensures { specs.Gives (λ back. map T-Number.whole back ≡ map T-Number.cut items.now) result }
+{
+    let mut bytes = Vec::new();
+    pack_numbers(items, &mut bytes);
+    let mut back = Vec::new();
+    back.resize(items.len(), T::narrow(0));
+    unpack_numbers(&bytes, &mut back)?;
+    Some(back)
+}
+
+/// Packs texts, unpacks them and finds the one at a place.
+pub fn text_at(texts: &[&[u8]], i: usize) -> Option<Vec<u8>>
+    ensures {
+        (text : List ℕ) → get_elem? (map (λ text. text.now) texts.now) i ≡ some text → specs.Gives (λ back. back ≡ text) result
+    }
+{
+    let mut bytes = Vec::new();
+    pack_texts(texts, &mut bytes);
+    let mut block = Texts::new();
+    block.open(&bytes, texts.len())?;
+    let mut back = Vec::new();
+    back.extend_from_slice(block.at(i)?);
+    Some(back)
+}

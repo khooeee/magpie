@@ -1,0 +1,18 @@
+//! Writes the same value to some rows.
+
+ghost { from Prim.Native.Nat use ℕ };
+ghost { from native.List use get_elem? };
+ghost { from std.Option use some };
+
+#[inline]
+pub fn fill_span<T: Copy>(into: &mut [T], from: usize, to: usize, value: T)
+    requires { to ≤ length into.old }
+    ensures inside { (k : ℕ) → from ≤ k → k < to → get_elem? into.new k ≡ some value }
+    ensures before { (k : ℕ) → k < from → get_elem? into.new k ≡ get_elem? into.old k }
+{
+    let mut at = from;
+    while at < to {
+        into[at] = value;
+        at += 1;
+    }
+}

@@ -1,0 +1,49 @@
+-- Pairs of frames are packed and opened as the specification says.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Pairs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Numbers.Bits use little_endian
+from Rattle.packing.crate.needs use
+    pair-open_pair-returns-goal, pair-open_pair-returns-in_err-one-goal, pair-open_pair-returns-in_err-other-goal,
+    pair-pack_pair-returns-goal
+from Rattle.packing.specs.Lemmas.Lists use given, given_none
+from Rattle.packing.specs.Lemmas.Numbers use pair_block, pair_tail
+from native.List use length
+from std.List use ◌++◌
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+pub pair-pack_pair-returns {𝓁} : pair-pack_pair-returns-goal {𝓁}
+pair-pack_pair-returns facts =
+    let args = facts.args in
+    let (first , is_first , one_is) = facts.pack_frame.ensures.value in
+    let (second , is_second , other_is) = facts.pack_frame-2.ensures.value in
+    let two : facts.borrow-put_count.new ≡ facts.borrow-push.new ++ little_endian 4 (length args.one.now) =
+      facts.put_count.ensures.value ∙ ap (λ count. facts.borrow-push.new ++ little_endian 4 count) facts.len.ensures.value in
+    pair_block args.kind args.one.now args.other.now args.bytes.old facts.borrow-push.new facts.borrow-put_count.new
+      facts.borrow-pack_frame.new args.bytes.new first second facts.requires.unnamed-1 facts.push.ensures.value two is_first
+      is_second one_is other_is
+
+pub pair-open_pair-returns-in_err-one {𝓁} : pair-open_pair-returns-in_err-one-goal {𝓁}
+pair-open_pair-returns-in_err-one facts kind block rest one other is (first , second , few , is_block , one_is , other_is) same =
+    let tail = pair_tail kind facts.args.bytes.now (little_endian 4 (length one)) first second block rest is is_block in
+    let count = given (facts.open_count-count.ensures.value (length one) (first ++ (second ++ rest)) few tail) facts.in_ok-count.is in
+    given_none (facts.open_frame-one.ensures.value first (second ++ rest) one count.1 one_is (sym count.0)) facts.in_err-one.is
+
+pub pair-open_pair-returns-in_err-other {𝓁} : pair-open_pair-returns-in_err-other-goal {𝓁}
+pair-open_pair-returns-in_err-other facts kind block rest one other is (first , second , few , is_block , one_is , other_is) same =
+    let tail = pair_tail kind facts.args.bytes.now (little_endian 4 (length one)) first second block rest is is_block in
+    let count = given (facts.open_count-count.ensures.value (length one) (first ++ (second ++ rest)) few tail) facts.in_ok-count.is in
+    let opened = given (facts.open_frame-one.ensures.value first (second ++ rest) one count.1 one_is (sym count.0)) facts.in_ok-one.is in
+    given_none (facts.open_frame-other.ensures.value second rest other opened.1 other_is (grind (facts.if-is_even, same, count.0)))
+      facts.in_err-other.is
+
+pub pair-open_pair-returns {𝓁} : pair-open_pair-returns-goal {𝓁}
+pair-open_pair-returns facts kind block rest one other is (first , second , few , is_block , one_is , other_is) same =
+    let tail = pair_tail kind facts.args.bytes.now (little_endian 4 (length one)) first second block rest is is_block in
+    let count = given (facts.open_count-count.ensures.value (length one) (first ++ (second ++ rest)) few tail) facts.in_ok-count.is in
+    let opened = given (facts.open_frame-one.ensures.value first (second ++ rest) one count.1 one_is (sym count.0)) facts.in_ok-one.is in
+    let opened' = given
+      (facts.open_frame-other.ensures.value second rest other opened.1 other_is (grind (facts.if-is_even, same, count.0)))
+      facts.in_ok-other.is in
+    (count.0 , opened.0 , opened'.0 , opened'.1)

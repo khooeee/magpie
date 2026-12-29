@@ -136,7 +136,7 @@ class Queries(Database):
         self.query("SELECT COUNT(*) FROM visits", "4\n")
 
     def test_column_selection_and_damage(self):
-        with (self.db / "visits" / "4.ends").open("ab") as file:
+        with (self.db / "visits" / "4.blocks").open("ab") as file:
             file.write(b"x")
         self.query("SELECT COUNT(*) FROM visits", "4\n")
         self.command("query", "SELECT Page FROM visits", error="is damaged")

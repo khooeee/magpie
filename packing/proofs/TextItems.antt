@@ -1,0 +1,12 @@
+-- Texts that are told to be the same are the same.
+
+from RattleGenerated.Prelude use ThisTarget
+mod TextItems ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Traits.CmpLists use same_if_list_eq
+from Rattle.packing.crate.needs use text_item-impl-Listed-for-u8-is_same-returns-goal
+from std.Path use sym, ◌∙◌
+
+pub text_item-impl-Listed-for-u8-is_same-returns {𝓁} : text_item-impl-Listed-for-u8-is_same-returns-goal {𝓁}
+text_item-impl-Listed-for-u8-is_same-returns facts is =
+    same_if_list_eq _ facts.args.self.now facts.args.other.now (sym facts.eq.ensures.value ∙ is) λ x y same. grind (same)

@@ -1,0 +1,85 @@
+//! The different items of a block, and which of them each row has.
+
+ghost { from RattleIntegers.Integer use pos };
+ghost { from native.List use get_elem? };
+ghost { from std.List use map };
+ghost { from std.Logic use ◌⊎◌ };
+ghost { from std.Option use some };
+
+/// How many places to look for an item before it is listed again.
+const TRIES: usize = 64;
+const SLOTS: usize = 32768;
+
+pub trait Listed: Copy {
+    ghost Alike: { Self → Self → Type 0 };
+
+    fn is_same(self, other: Self) -> bool
+        ensures { result ≡ true → Alike self other };
+
+    fn hash(self) -> u64;
+}
+
+impl Listed for i64 {
+    ghost Alike = { λ one other. one ≡ other };
+
+    #[inline]
+    fn is_same(self, other: i64) -> bool {
+        self == other
+    }
+
+    #[inline]
+    fn hash(self) -> u64 {
+        let mixed = self.cast_unsigned().wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        mixed ^ (mixed >> 32)
+    }
+}
+
+/// The place of an item in the list, which it is added to if it isn't found. A slot has one more than a place, or 0.
+fn place_of<T: Listed>(item: T, slots: &mut Vec<u32>, listed: &mut Vec<T>) -> usize
+    requires { length listed.old < 2 ^ 32 - 1 }
+    ensures there { (it : T) × (get_elem? listed.new result ≡ some it) × ((it ≡ item) ⊎ T-Listed.Alike it item) }
+    ensures more { (more : List T) × (listed.new ≡ listed.old ++ more) × length more ≤ 1 }
+{
+    let mut at = (item.hash() % 32768) as usize;
+    let mut tries = 0;
+    while tries < TRIES {
+        let place = match slots.get(at) {
+            Some(place) => *place,
+            None => 0,
+        };
+        if place == 0 {
+            break;
+        }
+        let place = place as usize - 1;
+        if let Some(it) = listed.get(place) {
+            if it.is_same(item) {
+                return place;
+            }
+        }
+        at = (at + 1) % SLOTS;
+        tries += 1;
+    }
+    listed.push(item);
+    if let Some(slot) = slots.get_mut(at) {
+        *slot = listed.len() as u32;
+    }
+    listed.len() - 1
+}
+
+/// The different items, and the place of each item among them.
+pub fn list_of<T: Listed>(items: &[T]) -> (Vec<T>, Vec<i64>)
+    requires { length items.now < 2 ^ 32 - 1 }
+    ensures few { length result.0 ≤ length items.now }
+    ensures picks {
+        (places : List ℕ) × (result.1 ≡ map pos places)
+        × specs.Picks (λ it item. (it ≡ item) ⊎ T-Listed.Alike it item) result.0 places items.now
+    }
+{
+    let mut slots: Vec<u32> = vec![0; SLOTS];
+    let mut listed = Vec::new();
+    let mut places = Vec::with_capacity(items.len());
+    for item in items {
+        places.push(place_of(*item, &mut slots, &mut listed) as i64);
+    }
+    (listed, places)
+}

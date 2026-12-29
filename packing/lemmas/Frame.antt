@@ -1,0 +1,140 @@
+-- Numbers come back from how far each is above a low one.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Numbers.Bits use little_endian, of_little_endian
+from Rattle.core.specs.Numbers.Int use Fits, signed, unsigned
+from Rattle.packing.specs.Bits use AreBelow, IsWidth, bits_at, bytes_for, packed, word_at
+from Rattle.packing.specs.Frame use Holds, IsFrame, height, raised
+from Rattle.packing.specs.Lemmas.Bits use bits_back, is_there, of_bytes
+from Rattle.packing.specs.Lemmas.Lists use at_map, map_length
+from RattleIntegers.Integer use ℤ
+from native.List use drop, drop_left, get_elem?, length, length-append, take, take-length, take_left
+from native.Nat use mod-eq_of_lt, mul-le-mul_right
+from std.List use List, [], append_assoc, map, ◌++◌, ◌∷◌
+from std.Option use some
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub length_bytes : (count n : ℕ) → length (little_endian count n) ≡ count
+length_bytes zero _ = refl
+length_bytes (suc count) n = ap suc (length_bytes count (n / 256))
+
+pub weaken : (few many : ℕ) (items : List ℕ) → few ≤ many → AreBelow few items → AreBelow many items
+weaken _ _ [] _ _ = _
+weaken few many (_ ∷ rest) less below = (omega (below.0) , weaken few many rest less below.1)
+
+pub few_bits : (count width : ℕ) → count < 2 ^ 32 → width ≤ 64 → count * width ≤ 2 ^ 32 * 64
+few_bits count width few narrow =
+    let one : count * width ≤ 2 ^ 32 * width = mul-le-mul_right width (let goal : count ≤ 2 ^ 32 = omega in goal) in
+    omega only (one, narrow)
+
+pub raised_low : (low : ℕ) → low < 2 ^ 64 → raised low 0 ≡ signed 64 low
+raised_low low less = ap (signed 64) (let goal : (low + 0) % 2 ^ 64 ≡ low = omega in goal)
+
+-- The bytes of an open frame.
+pub head_of : (low width : ℕ) (heights rest bytes : List ℕ)
+    → bytes ≡ (width ∷ little_endian 8 low ++ packed width heights) ++ rest
+    → (take 9 bytes ≡ width ∷ little_endian 8 low) × (drop 9 bytes ≡ packed width heights ++ rest)
+head_of low width heights rest bytes is =
+    let head = width ∷ little_endian 8 low in
+    let after = packed width heights ++ rest in
+    let whole : bytes ≡ head ++ after = is ∙ append_assoc head (packed width heights) rest in
+    (ap (take 9) whole ∙ take_left head after , ap (drop 9) whole ∙ drop_left head after)
+
+pub low_back : (low width : ℕ) → low < 2 ^ 64 → word_at (width ∷ little_endian 8 low) 1 ≡ low
+low_back low width less = ap of_little_endian (take-length (little_endian 8 low)) ∙ of_bytes 8 low ∙ mod-eq_of_lt less
+
+packed_length : (width : ℕ) (heights : List ℕ) → length (packed width heights) ≡ bytes_for (length heights) width
+packed_length width heights = length_bytes (bytes_for (length heights) width) _
+
+pub body_of : (width count : ℕ) (heights rest : List ℕ) → length heights ≡ count
+    → let bytes = packed width heights ++ rest in
+      bytes_for count width ≤ length bytes
+      × (take (bytes_for count width) bytes ≡ packed width heights)
+      × (drop (bytes_for count width) bytes ≡ rest)
+body_of width count heights rest long =
+    let body = packed width heights in
+    let size : bytes_for count width ≡ length body = ap (λ count. bytes_for count width) (sym long) ∙ sym (packed_length width heights) in
+    (omega (size, length-append body rest) ,
+      ap (λ size. take size (body ++ rest)) size ∙ take_left body rest ,
+      ap (λ size. drop size (body ++ rest)) size ∙ drop_left body rest)
+
+pub raised_back : (low width mask : ℕ) (bytes : List ℕ) (items : List ℤ) (i : ℕ) (n : ℤ)
+    → Holds low width mask bytes items
+    → get_elem? items i ≡ some n
+    → signed 64 ((low + bits_at width bytes (i * width % 2 ^ 64)) % 2 ^ 64) ≡ n
+raised_back low width mask bytes items i n (heights , _ , are_bytes , holds) at =
+    let (h , there , is) = at_map (raised low) heights i n (ap (λ items. get_elem? items i) (sym holds.are) ∙ at) in
+    let small = few_bits i width (omega (is_there heights i h there, holds.few)) (narrow width holds.is_width) in
+    let place : i * width % 2 ^ 64 ≡ i * width = mod-eq_of_lt (omega only small) in
+    let back : bits_at width bytes (i * width % 2 ^ 64) ≡ h =
+      ap₂ (bits_at width) are_bytes place ∙ bits_back width heights i h holds.is_width holds.below there in
+    ap (raised low) back ∙ is
+  where
+    narrow : (width : ℕ) → IsWidth width → width ≤ 64
+    narrow width is = grind
+
+-- With no bits, all the numbers are the low one.
+pub all_low : (low width mask : ℕ) (bytes : List ℕ) (items : List ℤ) (i : ℕ) (n : ℤ)
+    → low < 2 ^ 64
+    → width ≡ 0
+    → Holds low width mask bytes items
+    → get_elem? items i ≡ some n
+    → signed 64 low ≡ n
+all_low low width mask bytes items i n less none holds at =
+    let is_low : bits_at width bytes (i * width % 2 ^ 64) ≡ 0 =
+      ap (λ width. bits_at width bytes (i * width % 2 ^ 64)) none ∙ grind in
+    sym (raised_low low less) ∙ ap (raised low) (sym is_low) ∙ raised_back low width mask bytes items i n holds at
+
+-- ---- Packing
+
+around : (n : ℤ) → Fits 64 n → signed 64 (unsigned 64 n) ≡ n
+around n fits = grind
+
+pub height_back : (low : ℕ) (n : ℤ) → low < 2 ^ 64 → Fits 64 n → raised low (height low n) ≡ n
+height_back low n less fits =
+    let u = unsigned 64 n in
+    let below : u < 2 ^ 64 = grind in
+    ap (signed 64) (let goal : (low + (u + 2 ^ 64 - low) % 2 ^ 64) % 2 ^ 64 ≡ u = omega in goal) ∙ around n fits
+
+pub heights_back : (low : ℕ) (items : List ℤ) → low < 2 ^ 64
+    → ((i : ℕ) (n : ℤ) → get_elem? items i ≡ some n → Fits 64 n)
+    → items ≡ map (raised low) (map (height low) items)
+heights_back _ [] _ _ = refl
+heights_back low (n ∷ rest) less fit =
+    ap₂ ◌∷◌ (sym (height_back low n less (fit 0 n refl))) (heights_back low rest less λ i. fit (suc i))
+
+pub below_append : (limit n : ℕ) (items : List ℕ) → AreBelow limit items → n < limit → AreBelow limit (items ++ [ n ])
+below_append _ _ [] _ less = (less , _)
+below_append limit n (_ ∷ rest) below less = (below.0 , below_append limit n rest below.1 less)
+
+pub frame_block : (low width : ℕ) (items : List ℤ) (before one two after : List ℕ)
+    → length items < 2 ^ 32
+    → low < 2 ^ 64
+    → IsWidth width
+    → AreBelow (2 ^ width) (map (height low) items)
+    → ((i : ℕ) (n : ℤ) → get_elem? items i ≡ some n → Fits 64 n)
+    → one ≡ before ++ [ width ]
+    → two ≡ one ++ little_endian 8 low
+    → after ≡ two ++ packed width (map (height low) items)
+    → (block : List ℕ) × (after ≡ before ++ block) × IsFrame block items
+frame_block low width items before one two after few less is_width below fit is_one is_two is_after =
+    let heights = map (height low) items in
+    let bytes = little_endian 8 low in
+    (width ∷ bytes ++ packed width heights ,
+      is_after ∙ ap (◌++ packed width heights) (is_two ∙ ap (◌++ bytes) is_one ∙ append_assoc before [ width ] bytes)
+        ∙ append_assoc before (width ∷ bytes) (packed width heights) ,
+      (low , width , heights , less , refl , record {
+        few = subst (λ count. count < 2 ^ 32) (sym (map_length (height low) items)) few;
+        is_width = is_width;
+        below = below;
+        are = heights_back low items less fit;
+      }))
+
+-- ---- Filling
+
+pub frame_size_small : (count width : ℕ) → count < 2 ^ 32 → width ≤ 64 → 9 + bytes_for count width < 2 ^ 40
+frame_size_small count zero _ _ = omega
+frame_size_small count (suc less) few narrow = let is = few_bits count (suc less) few narrow in omega only is
+
+pub next_place : (i width : ℕ) → (i * width % 2 ^ 64 + width) % 2 ^ 64 ≡ suc i * width % 2 ^ 64
+next_place i width = let more : suc i * width ≡ i * width + width = grind in omega only more

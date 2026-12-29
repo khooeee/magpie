@@ -1,0 +1,41 @@
+-- A block of texts.
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Numbers.Bits use little_endian
+from Rattle.packing.specs.Numbers use IsNumbers, Picks
+from Rattle.packing.specs.Steps use IsSqueezed
+from RattleIntegers.Integer use pos, ℤ
+from native.List use length
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Path use ◌≡◌
+
+abbrev pub join : (texts : List (List ℕ)) → List ℕ
+join [] = []
+join (text ∷ texts) = text ++ join texts
+
+-- Where each text starts when they are joined up, and where the last one ends.
+abbrev pub starts : (at : ℕ) (texts : List (List ℕ)) → List ℕ
+starts at [] = [ at ]
+starts at (text ∷ texts) = at ∷ starts (at + length text) texts
+
+-- These bytes are a block with these texts.
+abbrev pub IsTexts : (block : List ℕ) (texts : List (List ℕ)) → Type 0
+IsTexts block texts =
+    (listed : List (List ℕ)) × (places : List ℕ) × (first second third : List ℕ)
+    × length listed ≤ length texts
+    × length listed < 2 ^ 31
+    × length (join listed) < 2 ^ 31
+    × (block ≡ little_endian 4 (length listed) ++ first ++ second ++ third)
+    × IsNumbers first (map pos places)
+    × IsNumbers second (map (λ text. pos (length text)) listed)
+    × IsSqueezed third (join listed)
+    × Picks (λ one other. one ≡ other) listed places texts
+
+-- The parts of an unpacked block with these texts.
+abbrev pub HasTexts : (codes : List ℤ) (places : List ℕ) (joined : List ℕ) (texts : List (List ℕ)) → Type 0
+HasTexts codes places joined texts =
+    (listed : List (List ℕ)) × (picks : List ℕ)
+    × (codes ≡ map pos picks)
+    × (places ≡ starts 0 listed)
+    × (joined ≡ join listed)
+    × Picks (λ one other. one ≡ other) listed picks texts

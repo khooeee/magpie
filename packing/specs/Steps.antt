@@ -1,0 +1,56 @@
+-- A text as steps, each with some new bytes and then a copy of others.
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Numbers.Bits use little_endian
+from Rattle.packing.specs.Frame use IsFrame
+from RattleIntegers.Integer use pos, ℤ
+from native.List use drop, get_elem?, length, take
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Path use ◌≡◌
+
+pub record Step : Type 0 where
+  pub fresh : ℕ
+  pub copied : ℕ
+  pub back : ℕ
+
+-- After this text, the steps give the rest of the whole one.
+abbrev pub Regrows : (steps : List Step) (kept text whole : List ℕ) → Type 0
+Regrows [] kept text whole = text ≡ whole
+Regrows (step ∷ steps) kept text whole =
+    let grown = text ++ take step.fresh kept in
+    step.fresh ≤ length kept
+    × step.copied ≤ step.back
+    × step.back ≤ length grown
+    × Regrows steps (drop step.fresh kept) (grown ++ take step.copied (drop (length grown - step.back) grown)) whole
+
+abbrev pub AreSteps : (steps : List Step) (fresh copied back : List ℤ) → Type 0
+AreSteps steps fresh copied back =
+    (fresh ≡ map (λ step. pos step.fresh) steps)
+    × (copied ≡ map (λ step. pos step.copied) steps)
+    × (back ≡ map (λ step. pos step.back) steps)
+
+-- These bytes are steps that give this text.
+abbrev pub IsSqueezed : (block text : List ℕ) → Type 0
+IsSqueezed block text =
+    (steps : List Step) × (fresh copied back : List ℤ) × (first second third kept : List ℕ)
+    × length steps < 2 ^ 32
+    × (block ≡ little_endian 4 (length steps) ++ first ++ second ++ third ++ kept)
+    × AreSteps steps fresh copied back
+    × IsFrame first fresh × IsFrame second copied × IsFrame third back
+    × Regrows steps kept [] text
+
+-- So many bytes at a place are the same as at another place, and those end no later than these start.
+abbrev pub IsCopy : (text : List ℕ) (place at size : ℕ) → Type 0
+IsCopy text place at size =
+    (0 < size → place + size ≤ at)
+    × at + size ≤ length text
+    × ((k : ℕ) → k < size → get_elem? text (place + k) ≡ get_elem? text (at + k))
+
+-- With more steps that give the rest of the text from this place on, these give the whole text.
+abbrev pub Reaches : (fresh copied back : List ℤ) (kept text : List ℕ) (from : ℕ) → Type 0
+Reaches fresh copied back kept text from =
+    (steps : List Step)
+    × AreSteps steps fresh copied back
+    × length steps ≤ from
+    × ((more : List Step) (more_kept : List ℕ)
+      → Regrows more more_kept (take from text) text → Regrows (steps ++ more) (kept ++ more_kept) [] text)

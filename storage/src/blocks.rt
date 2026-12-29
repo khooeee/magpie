@@ -1,0 +1,141 @@
+//! Reads whole columns, with several threads if they are large.
+
+use crate::builder::BLOCK;
+use packing::{Number, Texts, unpack_numbers};
+use std::fs::File;
+use std::os::unix::fs::FileExt;
+use std::lang::rust::native::thread::join;
+
+/// The blocks that one thread reads.
+const SHARE: usize = 64;
+/// The same for texts, which take more bytes.
+const TEXT_SHARE: usize = 16;
+
+/// A column's file, and where its blocks end.
+pub struct Blocks {
+    file: File,
+    pub rows: usize,
+    stops: Vec<usize>,
+    /// Where the text of each block ends, once unpacked.
+    texts: Vec<usize>,
+}
+
+fn numbers_in(bytes: &[u8]) -> Vec<usize> {
+    let mut found = Vec::with_capacity(bytes.len() / 8);
+    for b in bytes.chunks_exact(8) {
+        found.push(u64::from_le_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]]) as usize);
+    }
+    found
+}
+
+fn are_rising(ends: &[usize]) -> bool {
+    ends.windows(2).all(|pair| pair[0] <= pair[1])
+}
+
+fn damaged() -> std::io::Error {
+    std::io::Error::from(std::io::ErrorKind::InvalidData)
+}
+
+impl Blocks {
+    pub fn open(path: &str, index: &[u8], rows: usize, are_texts: bool) -> std::io::Result<Blocks> {
+        let file = File::open(path)?;
+        let size = file.metadata()?.len() as usize;
+        let blocks = rows.div_ceil(BLOCK);
+        if index.len() != blocks * if are_texts { 16 } else { 8 } {
+            return Err(damaged());
+        }
+        let found = numbers_in(index);
+        let (stops, texts) = if are_texts {
+            (found.iter().copied().step_by(2).collect(), found.iter().copied().skip(1).step_by(2).collect())
+        } else {
+            (found, Vec::new())
+        };
+        let last = stops.last().copied().unwrap_or(0);
+        if last != size || !are_rising(&stops) || !are_rising(&texts) {
+            return Err(damaged());
+        }
+        // A wrong size could be far more than there is memory for.
+        let all = texts.last().copied().unwrap_or(0);
+        Vec::<u8>::new().try_reserve_exact(all).map_err(|_| damaged())?;
+        Ok(Blocks { file, rows, stops, texts })
+    }
+
+    fn start(ends: &[usize], block: usize) -> usize {
+        if block == 0 { 0 } else { ends[block - 1] }
+    }
+
+    /// The bytes of some blocks.
+    pub fn read(&self, from: usize, to: usize, into: &mut Vec<u8>) -> std::io::Result<()> {
+        let start = Self::start(&self.stops, from);
+        into.resize(self.stops[to - 1] - start, 0);
+        self.file.read_exact_at(into, start as u64)
+    }
+
+    /// How many bytes to expect in so many texts.
+    pub fn usual_size(&self, rows: usize) -> usize {
+        let all = self.texts.last().copied().unwrap_or(0);
+        rows.saturating_mul(all / self.rows.max(1) + 8)
+    }
+
+    pub fn rows_in(&self, block: usize) -> usize {
+        BLOCK.min(self.rows - block * BLOCK)
+    }
+
+    fn fill<T: Number + Send>(&self, from: usize, to: usize, into: &mut [T]) -> std::io::Result<()> {
+        if to - from > SHARE {
+            let middle = from + (to - from) / 2;
+            let (first, second) = into.split_at_mut((middle - from) * BLOCK);
+            let (one, other) = join(|| self.fill(from, middle, first), || self.fill(middle, to, second));
+            return one.and(other);
+        }
+        let mut bytes = Vec::new();
+        for (i, part) in into.chunks_mut(BLOCK).enumerate() {
+            let block = from + i;
+            self.read(block, block + 1, &mut bytes)?;
+            unpack_numbers(&bytes, part).ok_or_else(damaged)?;
+        }
+        Ok(())
+    }
+
+    pub fn numbers<T: Number + Send + 'static>(&self) -> std::io::Result<Vec<T>> {
+        let mut items = vec![T::narrow(0); self.rows];
+        if self.rows > 0 {
+            self.fill(0, self.stops.len(), &mut items)?;
+        }
+        Ok(items)
+    }
+
+    fn fill_texts(&self, from: usize, to: usize, text: &mut [u8], ends: &mut [u64]) -> std::io::Result<()> {
+        let before = Self::start(&self.texts, from);
+        if to - from > TEXT_SHARE {
+            let middle = from + (to - from) / 2;
+            let (text, texts) = text.split_at_mut(self.texts[middle - 1] - before);
+            let (first, second) = ends.split_at_mut((middle - from) * BLOCK);
+            let (one, other) = join(|| self.fill_texts(from, middle, text, first), || self.fill_texts(middle, to, texts, second));
+            return one.and(other);
+        }
+        let (mut bytes, mut texts) = (Vec::new(), Texts::new());
+        let mut at = 0;
+        for (i, part) in ends.chunks_mut(BLOCK).enumerate() {
+            let block = from + i;
+            self.read(block, block + 1, &mut bytes)?;
+            texts.open(&bytes, part.len()).ok_or_else(damaged)?;
+            for (row, end) in part.iter_mut().enumerate() {
+                let one = texts.at(row).ok_or_else(damaged)?;
+                text.get_mut(at..at + one.len()).ok_or_else(damaged)?.copy_from_slice(one);
+                at += one.len();
+                *end = (before + at) as u64;
+            }
+        }
+        if at == text.len() { Ok(()) } else { Err(damaged()) }
+    }
+
+    pub fn texts(&self) -> std::io::Result<(Vec<u8>, Vec<u64>)> {
+        let mut text = vec![0u8; self.texts.last().copied().unwrap_or(0)];
+        let mut ends = vec![0u64; self.rows];
+        if self.rows > 0 {
+            self.fill_texts(0, self.stops.len(), &mut text, &mut ends)?;
+        }
+        Ok((text, ends))
+    }
+}

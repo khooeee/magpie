@@ -28,6 +28,11 @@ if [ ! -f "$data/hits.csv" ]; then
   mv "$data/hits.csv.part" "$data/hits.csv"
 fi
 
+# Tables from before Magpie packed its columns have to be loaded again.
+if [ -f "$data/db/hits/rows" ] && [ ! -f "$data/db/hits/format" ]; then
+  rm -r "$data/db/hits"
+fi
+
 if [ ! -f "$data/db/hits/rows" ]; then
   "$magpie" load --db "$data/db" --schema "$data/create.sql" "$data/hits.csv"
 fi

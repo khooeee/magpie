@@ -1,0 +1,157 @@
+-- A block of numbers comes back as it was, whichever way it is packed.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Numbers ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, ◌+◌, ◌-◌
+from Rattle.core.specs.Numbers.Int use unsigned
+from Rattle.packing.crate.needs use
+    numbers-fill_listed-loop-i-init-goal, numbers-fill_listed-loop-i-preserved-goal, numbers-fill_listed-returns-goal,
+    numbers-fill_listed-returns-then-place-count-goal, numbers-pack_numbers-returns-goal,
+    numbers-unpack_numbers-returns-goal, numbers-unpack_numbers-returns-in_err-pair-goal
+from Rattle.packing.specs.Frame use Gives
+from Rattle.packing.specs.Lemmas.Bits use is_there
+from Rattle.packing.specs.Lemmas.Lists use SameUpTo, got, given, given_none, is_at, map_at, map_length, same_all, same_set
+from Rattle.packing.specs.Lemmas.Numbers use first_byte, picks_weaken, size_back
+from Rattle.packing.specs.Numbers use IsPair
+from RattleIntegers.Integer use pos
+from native.List use get_elem?, length, length-set, set
+from std.Bool use true
+from std.List use [], append_assoc, map, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, subst₂, sym, ◌∙◌, ◌≡◌
+
+pub numbers-fill_listed-loop-i-init {𝓁} : numbers-fill_listed-loop-i-init-goal {𝓁}
+numbers-fill_listed-loop-i-init g facts = (omega , λ numbers items codes one other many long picks i below. absurd omega)
+
+pub numbers-fill_listed-returns-then-place-count {𝓁} : numbers-fill_listed-returns-then-place-count-goal {𝓁}
+numbers-fill_listed-returns-then-place-count g facts numbers items codes one other many long picks =
+    let now = facts.loop-i in
+    let (item , at) = is_at items now.i (omega (long, facts.loop-i-test.is, facts.len.ensures.value, now.into-keeps_length)) in
+    let (place , it , place_at , it_at , same) = picks.1 now.i item at in
+    let read : facts.at.result ≡ pos place = facts.at.ensures.value (map pos codes) (pos place) other (map_at pos codes now.i place place_at) in
+    let found : facts.place.result ≡ place =
+      facts.place.is ∙ facts.cast_unsigned.ensures.value ∙ ap (unsigned 64) read ∙ size_back place (grind (facts.at.range, read)) in
+    absurd (omega (found, is_there numbers place it it_at, many, facts.if-place-count.is))
+
+pub numbers-fill_listed-loop-i-preserved {𝓁} : numbers-fill_listed-loop-i-preserved-goal {𝓁}
+numbers-fill_listed-loop-i-preserved g facts =
+    let whole = g.T-Number.whole in
+    let cut = g.T-Number.cut in
+    let now = facts.loop-i in
+    let new = set now.into now.i facts.narrow-into.result in
+    let next : facts.i.result ≡ suc now.i = omega (facts.i.is) in
+    (omega (next, length-set now.into now.i facts.narrow-into.result, facts.loop-i-test.is, facts.len.ensures.value) ,
+      λ numbers items codes one other many long picks.
+      let (item , at) = is_at items now.i (omega (long, facts.loop-i-test.is, facts.len.ensures.value, now.into-keeps_length)) in
+      let (place , it , place_at , it_at , same) = picks.1 now.i item at in
+      let read : facts.at.result ≡ pos place = facts.at.ensures.value (map pos codes) (pos place) other (map_at pos codes now.i place place_at) in
+      let found : facts.place.result ≡ place =
+        facts.place.is ∙ facts.cast_unsigned.ensures.value ∙ ap (unsigned 64) read ∙ size_back place (grind (facts.at.range, read)) in
+      let value : whole facts.narrow-into.result ≡ cut item =
+        facts.narrow-into.ensures.value
+        ∙ ap cut (facts.at-2.ensures.value numbers it one (ap (get_elem? numbers) found ∙ it_at) ∙ same) in
+      subst (λ i. SameUpTo i (map whole new) (map cut items)) (sym next)
+        (same_set whole now.into (map cut items) now.i facts.narrow-into.result (cut item)
+          (now.invariant.1 numbers items codes one other many long picks) (omega (facts.loop-i-test.is, facts.len.ensures.value))
+          (map_at cut items now.i item at) value))
+
+pub numbers-fill_listed-returns {𝓁} : numbers-fill_listed-returns-goal {𝓁}
+numbers-fill_listed-returns g facts numbers items codes one other many long picks =
+    let now = facts.loop-i in
+    let whole = g.T-Number.whole in
+    let cut = g.T-Number.cut in
+    (refl ,
+      ap (map whole) facts.end-into
+      ∙ same_all (map whole now.into) (map cut items)
+        (map_length whole now.into ∙ now.into-keeps_length ∙ sym long ∙ sym (map_length cut items))
+        λ i below. now.invariant.1 numbers items codes one other many long picks i
+          (omega (below, map_length whole now.into, facts.loop-i-test.is, facts.len.ensures.value)))
+
+pub numbers-pack_numbers-returns {𝓁} : numbers-pack_numbers-returns-goal {𝓁}
+numbers-pack_numbers-returns facts =
+    let items = facts.args.items.now in
+    let runs = facts.runs_of-firsts in
+    let list = facts.list_of-listed in
+    elim facts.after-if-in_runs-plain.branch [
+      | inl way ↦
+          let (sizes , are , long , is) = runs.ensures.value in
+          let (block , after , pair) = way.pack_pair.ensures.value in
+          (block , after , inr (inr (runs.result.0 , sizes ,
+            subst₂ (IsPair 2 block) way.deref-then-len-lt65536-3.ensures.value (way.deref-then-len-lt65536-4.ensures.value ∙ are) pair ,
+            long , is)))
+      | inr way ↦ elim way.after-if-in_list-plain.branch [
+          | inl way ↦
+              let (places , are , picks) = list.ensures.picks in
+              let (block , after , pair) = way.pack_pair-then-len-lt65536.ensures.value in
+              (block , after , inr (inl (list.result.0 , places ,
+                subst₂ (IsPair 1 block) way.deref-then-len-lt65536-5.ensures.value (way.deref-then-len-lt65536-6.ensures.value ∙ are) pair ,
+                picks_weaken (λ it item. (it ≡ item) ⊎ (it ≡ item)) (λ one other. one ≡ other) list.result.0 places items
+                  (λ a b either. elim either [ | inl same ↦ same | inr same ↦ same ]) picks)))
+          | inr way ↦
+              let (frame , after , is) = way.pack_frame.ensures.value in
+              (0 ∷ frame , after ∙ ap (◌++ frame) way.push.ensures.value ∙ append_assoc facts.args.bytes.old [ 0 ] frame , inl (frame , refl , is))
+        ]
+    ]
+
+pub numbers-unpack_numbers-returns-in_err-pair {𝓁} : numbers-unpack_numbers-returns-in_err-pair-goal {𝓁}
+numbers-unpack_numbers-returns-in_err-pair g facts block rest items is is_block long =
+    let into = length facts.args.into.old in
+    let kind = facts.in_ok-kind.field-0.0.now in
+    let left = facts.in_ok-kind.field-0.1.now in
+    let bytes : facts.args.bytes.now ≡ kind ∷ left = got facts.split_first-kind.ensures.value facts.in_ok-kind.is in
+    let joined' : kind ∷ left ≡ block ++ rest = sym bytes ∙ is in
+    let rows : length items ≡ facts.len-2.result = long ∙ sym facts.len-2.ensures.value in
+    elim is_block [
+      | inl (frame , is_frame , _) ↦ absurd (facts.if-kind-eq0.is (first_byte kind 0 left frame block rest joined' is_frame))
+      | inr (inl (numbers , places , pair , picks)) ↦
+          let one = first_byte kind 1 left _ block rest joined' pair.3 in
+          absurd (given_none (facts.open_pair-pair.ensures.value 1 block rest numbers (map pos places)
+            (ap (◌∷ left) (sym one) ∙ joined') pair (grind (one, map_length pos places, picks.0, rows))) facts.in_err-pair.is)
+      | inr (inr (numbers , sizes , pair , as_many , _)) ↦
+          let two = first_byte kind 2 left _ block rest joined' pair.3 in
+          absurd (given_none (facts.open_pair-pair.ensures.value 2 block rest numbers (map pos sizes)
+            (ap (◌∷ left) (sym two) ∙ joined') pair (grind (two, map_length pos sizes, as_many))) facts.in_err-pair.is)
+    ]
+
+pub numbers-unpack_numbers-returns {𝓁} : numbers-unpack_numbers-returns-goal {𝓁}
+numbers-unpack_numbers-returns g facts block rest items is is_block long =
+    let into = length facts.args.into.old in
+    let kind = facts.in_ok-kind.field-0.0.now in
+    let left = facts.in_ok-kind.field-0.1.now in
+    let bytes : facts.args.bytes.now ≡ kind ∷ left = got facts.split_first-kind.ensures.value facts.in_ok-kind.is in
+    let joined' : kind ∷ left ≡ block ++ rest = sym bytes ∙ is in
+    let rows : length items ≡ facts.len-2.result = long ∙ sym facts.len-2.ensures.value in
+    let done : (facts.if-kind-eq2.is_right ≡ true) → facts.in_ok-pair.field-0.1.now ≡ rest → Gives (λ it. it.now ≡ rest) facts.if-is_right.value =
+      λ right same. elim facts.if-is_right.branch [
+        | inl way ↦ subst (Gives (λ it. it.now ≡ rest)) (sym way.value-is) same
+        | inr way ↦ absurd (grind (right, way.if-is_right.is))
+      ] in
+    let finish : (into : _) → facts.if-kind-eq2.into ≡ into → map g.T-Number.whole into ≡ map g.T-Number.cut items
+        → map g.T-Number.whole facts.args.into.new ≡ map g.T-Number.cut items =
+      λ into is same. ap (map g.T-Number.whole) (facts.end-into ∙ is) ∙ same in
+    elim is_block [
+      | inl (frame , is_frame , _) ↦ absurd (facts.if-kind-eq0.is (first_byte kind 0 left frame block rest joined' is_frame))
+      | inr (inl (numbers , places , pair , picks)) ↦
+          let one = first_byte kind 1 left _ block rest joined' pair.3 in
+          let (count , first , second , same) = given (facts.open_pair-pair.ensures.value 1 block rest numbers (map pos places)
+            (ap (◌∷ left) (sym one) ∙ joined') pair (grind (one, map_length pos places, picks.0, rows))) facts.in_ok-pair.is in
+          elim facts.if-kind-eq2.branch [
+            | inl way ↦ absurd (grind (one, way.if-kind-eq2.is))
+            | inr way ↦
+                let (right , filled) = way.fill_listed-is_right.ensures.value numbers items places first second (sym count) long picks in
+                (done (way.is_right-is ∙ right) same , finish way.borrow-fill_listed.new way.into-is filled)
+          ]
+      | inr (inr (numbers , sizes , pair , as_many , is_spread)) ↦
+          let two = first_byte kind 2 left _ block rest joined' pair.3 in
+          let (count , first , second , same) = given (facts.open_pair-pair.ensures.value 2 block rest numbers (map pos sizes)
+            (ap (◌∷ left) (sym two) ∙ joined') pair (grind (two, map_length pos sizes, as_many))) facts.in_ok-pair.is in
+          elim facts.if-kind-eq2.branch [
+            | inl way ↦
+                let (right , filled) = way.fill_runs-is_right.ensures.value numbers sizes first second (sym count) (as_many ∙ sym count)
+                  (ap length (sym is_spread) ∙ long) in
+                (done (way.is_right-is ∙ right) same ,
+                  finish way.borrow-fill_runs.new way.into-is (filled ∙ ap (map g.T-Number.cut) (sym is_spread)))
+            | inr way ↦ absurd (way.if-kind-eq2.is two)
+          ]
+    ]

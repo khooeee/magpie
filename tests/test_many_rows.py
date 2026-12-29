@@ -172,9 +172,10 @@ class ManyRows(Database):
                     pages(row for row in self.rows if row[2] > -45 and row[3] < "/page/2"))
 
     def test_damage(self):
-        with (self.db / "events" / "3.ends").open("r+b") as file:
+        with (self.db / "events" / "3.blocks").open("r+b") as file:
             file.write(b"\xff" * 8)
         self.command("query", "SELECT COUNT(*) FROM events WHERE Page LIKE '%x'", error="is damaged")
         self.command("query", "SELECT Page FROM events LIMIT 1", error="is damaged")
         self.command("query", "SELECT Page, COUNT(*) FROM events WHERE Size < -45 GROUP BY Page", error="is damaged")
-        self.expect("SELECT Page FROM events LIMIT 1 OFFSET 5", [self.rows[5][3:]])
+        self.command("query", "SELECT Page FROM events LIMIT 1 OFFSET 5", error="is damaged")
+        self.expect("SELECT Id FROM events LIMIT 1 OFFSET 5", [self.rows[5][:1]])

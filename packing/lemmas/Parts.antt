@@ -1,0 +1,61 @@
+-- Parts of lists that are copied to other places.
+
+from Prim.Native.Nat use min, suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from native.List use
+    drop, drop-drop, drop-take, drop_left, get_elem?, length, length-append, length-drop, length-replicate, length-take, length-take_of_le, replicate, take, take-add,
+    take-append_of_le, take-take, take_left
+from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from std.Option use some
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+
+pub fewer : (few many : ℕ) → few ≤ many → min few many ≡ few
+fewer few many less = omega
+
+-- What comes after a front of a known length.
+pub front_more : {A : Type 0} (front more : List A) (at count : ℕ) → length front ≡ at
+    → take (at + count) (front ++ more) ≡ front ++ take count more
+front_more front more at count long =
+    ap (λ at. take (at + count) (front ++ more)) (sym long)
+    ∙ take-add (length front) count (front ++ more)
+    ∙ ap₂ (λ one other. one ++ take count other) (take_left front more) (drop_left front more)
+
+pub take_few : {A : Type 0} (list : List A) (few many : ℕ) → few ≤ many → take few (take many list) ≡ take few list
+take_few list few many less = take-take few many list ∙ ap (λ n. take n list) (fewer few many less)
+
+-- A part that ends before the rest is cut off is the same after that.
+pub part_before : {A : Type 0} (list : List A) (start count at : ℕ) → start + count ≤ at
+    → take count (drop start (take at list)) ≡ take count (drop start list)
+part_before list start count at within =
+    ap (take count) (drop-take start at list) ∙ take_few (drop start list) count (at - start) omega
+
+-- A list after a chunk of another one was written over it, of which only the first `count` items matter.
+pub pasted : {A : Type 0} (to new source chunk : List A) (at count size : ℕ)
+    → at ≤ length to → count ≤ size → size ≤ length source → chunk ≡ take size source
+    → new ≡ take at to ++ chunk ++ drop (at + size) to
+    → take (at + count) new ≡ take at to ++ take count source
+pasted to new source chunk at count size within few there is_chunk is =
+    let front = take at to in
+    let rest = drop (at + size) to in
+    let long : length chunk ≡ size = ap length is_chunk ∙ length-take_of_le size source there in
+    ap (take (at + count)) (is ∙ append_assoc front chunk rest)
+    ∙ front_more front (chunk ++ rest) at count (length-take_of_le at to within)
+    ∙ ap (front ++◌) (take-append_of_le count chunk rest omega ∙ ap (take count) is_chunk ∙ take_few source count size few)
+
+pub same_take : {A : Type 0} (size : ℕ) (a b : List A) → size ≤ length a → size ≤ length b
+    → ((k : ℕ) → k < size → get_elem? a k ≡ get_elem? b k) → take size a ≡ take size b
+same_take zero _ _ _ _ _ = refl
+same_take (suc _) [] _ long _ _ = absurd omega
+same_take (suc _) (_ ∷ _) [] _ long _ = absurd omega
+same_take (suc size) (x ∷ a) (y ∷ b) one other same =
+    let first : some x ≡ some y = same 0 omega in
+    ap₂ ◌∷◌ (grind first) (same_take size a b omega omega λ k below. same (suc k) omega)
+
+-- Something is written, and then something more.
+pub written : {A : Type 0} (old a b x y : List A) → x ≡ old ++ a → y ≡ x ++ b → y ≡ old ++ (a ++ b)
+written old a b x y first more = more ∙ ap (◌++ b) first ∙ append_assoc old a b
+
+pub resized : {A : Type 0} (old new more : List A) (count : ℕ) (value : A) → more ≡ replicate (count - length old) value
+    → new ≡ take count old ++ more → length new ≡ count
+resized old new more count value is_more is =
+    let long : length more ≡ count - length old = ap length is_more ∙ length-replicate (count - length old) value in
+    omega (ap length is, length-append (take count old) more, length-take count old, long)

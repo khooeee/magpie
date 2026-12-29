@@ -1,9 +1,10 @@
 //! Reads a table's columns.
 
-use crate::bytes::{Stored, read_bytes, read_items};
-use crate::cells::{read_items_at, read_texts_at};
-use crate::files::{check_name, data_file, ends_file, exists, read_text, table_dir};
+use crate::blocks::Blocks;
+use crate::cells::{numbers_at, texts_at};
+use crate::files::{FORMAT, blocks_file, check_name, data_file, exists, format_file, read_text, table_dir};
 use engine::{Column, Table};
+use packing::Number;
 use sql::{ColType, Schema, parse_create_table};
 use std::lang::rust::native::thread::join;
 
@@ -20,58 +21,53 @@ pub fn open_table(db: &str, name: &str) -> Result<StoredTable, String> {
     if !exists(&dir) {
         return Err(format!("no table named '{}' in {}", name, db));
     }
+    let format = format_file(&dir);
+    if !exists(&format) || read_text(&format)? != FORMAT {
+        return Err(format!("table '{}' was stored by another version of Magpie: delete {} and load it again", name, dir));
+    }
     let damaged = |file: &str| format!("{}/{} is damaged", dir, file);
     let schema = parse_create_table(&read_text(&format!("{}/schema.sql", dir))?).map_err(|_| damaged("schema.sql"))?;
     let rows = read_text(&format!("{}/rows", dir))?.trim().parse::<usize>().map_err(|_| damaged("rows"))?;
     Ok(StoredTable { dir, schema, rows })
 }
 
-/// Do these say where each row's text ends, up to the end of all the text?
-fn are_ends(ends: &[u64], rows: usize, bytes: usize) -> bool {
-    let mut last = 0;
-    for end in ends {
-        if *end < last {
-            return false;
-        }
-        last = *end;
-    }
-    ends.len() == rows && last == bytes as u64
-}
-
 impl StoredTable {
+    fn open(&self, i: usize, are_texts: bool) -> std::io::Result<Blocks> {
+        let index = std::fs::read(&blocks_file(&self.dir, i))?;
+        Blocks::open(&data_file(&self.dir, i), &index, self.rows, are_texts)
+    }
+
     /// All of a column's items, or just those in some rows.
-    fn read_numbers<T: Stored>(&self, path: &str, rows: Option<&[usize]>) -> Result<Option<Vec<T>>, String> {
+    fn read_numbers<T: Number + Send + 'static>(&self, i: usize, rows: Option<&[usize]>) -> std::io::Result<Vec<T>> {
+        let blocks = self.open(i, false)?;
         match rows {
-            Some(rows) => read_items_at(path, self.rows, rows),
-            None => read_items(path, self.rows),
+            Some(rows) => numbers_at(&blocks, rows),
+            None => blocks.numbers(),
         }
     }
 
-    fn read_texts(&self, i: usize, rows: Option<&[usize]>) -> Result<Option<(Vec<u8>, Vec<u64>)>, String> {
-        let (path, ends_path) = (data_file(&self.dir, i), ends_file(&self.dir, i));
-        if let Some(rows) = rows {
-            return read_texts_at(&path, &ends_path, self.rows, rows);
+    fn read_texts(&self, i: usize, rows: Option<&[usize]>) -> std::io::Result<(Vec<u8>, Vec<u64>)> {
+        let blocks = self.open(i, true)?;
+        match rows {
+            Some(rows) => texts_at(&blocks, rows),
+            None => blocks.texts(),
         }
-        let ends = match read_items(&ends_path, self.rows)? {
-            Some(ends) => ends,
-            None => return Ok(None),
-        };
-        let data = read_bytes(&path)?;
-        Ok(if are_ends(&ends, self.rows, data.len()) { Some((data, ends)) } else { None })
     }
 
     fn read_column(&self, i: usize, rows: Option<&[usize]>) -> Result<Column, String> {
         let column = &self.schema.columns[i];
-        let damaged = || format!("column '{}' in {} is damaged", column.name, self.dir);
-        let path = data_file(&self.dir, i);
+        let wrong = |error: std::io::Error| match error.kind() {
+            std::io::ErrorKind::InvalidData => format!("column '{}' in {} is damaged", column.name, self.dir),
+            _ => format!("cannot read column '{}' in {}: {}", column.name, self.dir, error),
+        };
         Ok(match column.kind {
-            ColType::Int16 => Column::Int16(self.read_numbers(&path, rows)?.ok_or_else(damaged)?),
-            ColType::Int32 => Column::Int32(self.read_numbers(&path, rows)?.ok_or_else(damaged)?),
-            ColType::Int64 => Column::Int64(self.read_numbers(&path, rows)?.ok_or_else(damaged)?),
-            ColType::Date => Column::Date(self.read_numbers(&path, rows)?.ok_or_else(damaged)?),
-            ColType::Timestamp => Column::Timestamp(self.read_numbers(&path, rows)?.ok_or_else(damaged)?),
+            ColType::Int16 => Column::Int16(self.read_numbers(i, rows).map_err(wrong)?),
+            ColType::Int32 => Column::Int32(self.read_numbers(i, rows).map_err(wrong)?),
+            ColType::Int64 => Column::Int64(self.read_numbers(i, rows).map_err(wrong)?),
+            ColType::Date => Column::Date(self.read_numbers(i, rows).map_err(wrong)?),
+            ColType::Timestamp => Column::Timestamp(self.read_numbers(i, rows).map_err(wrong)?),
             ColType::Text => {
-                let (data, ends) = self.read_texts(i, rows)?.ok_or_else(damaged)?;
+                let (data, ends) = self.read_texts(i, rows).map_err(wrong)?;
                 Column::Text(data, ends)
             }
         })

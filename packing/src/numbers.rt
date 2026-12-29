@@ -1,0 +1,82 @@
+//! A block of numbers: as they are, as a list of the different ones, or as runs of the same one.
+
+use crate::bits::{bytes_for, width_of};
+use crate::frame::{Frame, HEAD, frame_size, open_frame, pack_frame};
+use crate::listing::list_of;
+use crate::number::Number;
+use crate::pair::{open_pair, pack_pair};
+use crate::runs::{fill_runs, runs_of};
+ghost { from RattleIntegers.Integer use pos, ℤ };
+ghost { from std.List use map };
+
+const PLAIN: u8 = 0;
+const LISTED: u8 = 1;
+const RUNS: u8 = 2;
+
+pub fn pack_numbers(items: &[i64], bytes: &mut Vec<u8>)
+    requires { length items.now < 2 ^ 32 - 1 }
+    ensures { (block : List ℕ) × (bytes.new ≡ bytes.old ++ block) × specs.IsNumbers block items.now }
+{
+    let plain = frame_size(items);
+    let (firsts, sizes) = runs_of(items);
+    let (listed, places) = list_of(items);
+    let in_runs = if firsts.len() < 65536 { 4 + frame_size(&firsts) + frame_size(&sizes) } else { plain };
+    let in_list = if listed.len() < 65536 {
+        4 + frame_size(&listed) + HEAD + bytes_for(places.len(), width_of((listed.len() as u64).saturating_sub(1)))
+    } else {
+        plain
+    };
+    if in_runs < plain && in_runs <= in_list && firsts.len() < 65536 {
+        pack_pair(RUNS, &firsts, &sizes, bytes);
+    } else if in_list < plain && listed.len() < 65536 {
+        pack_pair(LISTED, &listed, &places, bytes);
+    } else {
+        bytes.push(PLAIN);
+        pack_frame(items, bytes);
+    }
+}
+
+/// Writes the listed numbers in these places, if all are among the first `count`.
+fn fill_listed<T: Number>(listed: &Frame, places: &Frame, count: usize, into: &mut [T]) -> bool
+    ensures {
+        (numbers items : List ℤ) (codes : List ℕ)
+        → specs.Holds listed.now.low listed.now.width listed.now.mask listed.now.bytes.now numbers
+        → specs.Holds places.now.low places.now.width places.now.mask places.now.bytes.now (map pos codes)
+        → length numbers ≡ count → length items ≡ length into.old → specs.Picks (λ one other. one ≡ other) numbers codes items
+        → (result ≡ true) × (map T-Number.whole into.new ≡ map T-Number.cut items)
+    }
+{
+    let mut i = 0;
+    while i < into.len() {
+        let place = places.at(i).cast_unsigned() as usize;
+        if place >= count {
+            return false;
+        }
+        into[i] = T::narrow(listed.at(place));
+        i += 1;
+    }
+    true
+}
+
+/// Unpacks as many numbers as fit, and gives the bytes after them.
+pub fn unpack_numbers<'a, T: Number>(bytes: &'a [u8], into: &mut [T]) -> Option<&'a [u8]>
+    ensures {
+        (block rest : List ℕ) (items : List ℤ) → bytes.now ≡ block ++ rest → specs.IsNumbers block items
+        → length items ≡ length into.old
+        → specs.Gives (λ it. it.now ≡ rest) result × (map T-Number.whole into.new ≡ map T-Number.cut items)
+    }
+{
+    let (kind, rest) = bytes.split_first()?;
+    if *kind == PLAIN {
+        let (frame, rest) = open_frame(rest, into.len())?;
+        frame.fill(into);
+        return Some(rest);
+    }
+    let (pair, rest) = open_pair(rest, *kind == RUNS, into.len())?;
+    let is_right = if *kind == RUNS {
+        fill_runs(&pair.one, &pair.other, pair.count, into)
+    } else {
+        fill_listed(&pair.one, &pair.other, pair.count, into)
+    };
+    if is_right { Some(rest) } else { None }
+}

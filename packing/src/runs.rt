@@ -1,0 +1,56 @@
+//! Numbers as runs of the same one.
+
+use crate::frame::Frame;
+use crate::number::Number;
+use crate::span::fill_span;
+ghost { from RattleIntegers.Integer use pos, ℤ };
+ghost { from std.List use map };
+
+/// The number of each run, and how many times it is there.
+pub fn runs_of(items: &[i64]) -> (Vec<i64>, Vec<i64>)
+    requires { length items.now < 2 ^ 32 }
+    ensures {
+        (sizes : List ℕ) × (result.1 ≡ map pos sizes) × (length sizes ≡ length result.0) × (items.now ≡ specs.spread result.0 sizes)
+    }
+{
+    let (mut firsts, mut sizes): (Vec<i64>, Vec<i64>) = (Vec::new(), Vec::new());
+    let (mut first, mut size): (i64, usize) = (0, 0);
+    for item in items {
+        if size > 0 && *item != first {
+            firsts.push(first);
+            sizes.push(size as i64);
+            size = 0;
+        }
+        first = *item;
+        size += 1;
+    }
+    if size > 0 {
+        firsts.push(first);
+        sizes.push(size as i64);
+    }
+    (firsts, sizes)
+}
+
+/// Writes so many runs, if together they are as long as `into`.
+pub fn fill_runs<T: Number>(firsts: &Frame, sizes: &Frame, count: usize, into: &mut [T]) -> bool
+    ensures {
+        (numbers : List ℤ) (counts : List ℕ)
+        → specs.Holds firsts.now.low firsts.now.width firsts.now.mask firsts.now.bytes.now numbers
+        → specs.Holds sizes.now.low sizes.now.width sizes.now.mask sizes.now.bytes.now (map pos counts)
+        → length numbers ≡ count → length counts ≡ count
+        → length (specs.spread numbers counts) ≡ length into.old
+        → (result ≡ true) × (map T-Number.whole into.new ≡ map T-Number.cut (specs.spread numbers counts))
+    }
+{
+    let (mut i, mut at) = (0, 0);
+    while i < count {
+        let size = sizes.at(i).cast_unsigned() as usize;
+        if size > into.len() - at {
+            return false;
+        }
+        fill_span(into, at, at + size, T::narrow(firsts.at(i)));
+        at += size;
+        i += 1;
+    }
+    at == into.len()
+}

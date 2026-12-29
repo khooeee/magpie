@@ -1,0 +1,42 @@
+//! The whole numbers that a column may hold.
+
+ghost { from Rattle.core.specs.Numbers.Int use wrapped };
+
+pub trait Number: Copy {
+    ghost whole: { Self → ℤ };
+    /// What is left of a number that may not fit.
+    ghost cut: { ℤ → ℤ };
+
+    fn narrow(n: i64) -> Self
+        ensures { whole result ≡ cut n };
+}
+
+impl Number for i16 {
+    ghost whole = { λ n. n };
+    ghost cut = { wrapped 16 };
+
+    #[inline]
+    fn narrow(n: i64) -> i16 {
+        ((n.cast_unsigned() % 0x1_0000) as u16).cast_signed()
+    }
+}
+
+impl Number for i32 {
+    ghost whole = { λ n. n };
+    ghost cut = { wrapped 32 };
+
+    #[inline]
+    fn narrow(n: i64) -> i32 {
+        ((n.cast_unsigned() % 0x1_0000_0000) as u32).cast_signed()
+    }
+}
+
+impl Number for i64 {
+    ghost whole = { λ n. n };
+    ghost cut = { λ n. n };
+
+    #[inline]
+    fn narrow(n: i64) -> i64 {
+        n
+    }
+}

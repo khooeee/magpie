@@ -1,12 +1,13 @@
 //! Tables on disk.
 //!
-//! A database is a folder with one folder per table. A table holds `schema.sql`, `rows` with the row count, and one
-//! or two files per column, named by position.
+//! A database is a folder with one folder per table. A table holds `schema.sql`, `rows` with the row count, `format`
+//! with how it is stored, and two files per column, named by position. `.data` has the column's packed blocks, and
+//! `.blocks` says where each ends.
 
 #![dialect(Rust)]
 
+mod blocks;
 mod builder;
-mod bytes;
 mod cells;
 mod csv;
 mod files;

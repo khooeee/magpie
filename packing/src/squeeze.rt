@@ -1,0 +1,65 @@
+//! A text as packed steps, and back.
+
+use crate::copies::{put, repeat};
+use crate::frame::{Frame, open_frame, pack_frame};
+use crate::pair::{open_count, put_count};
+use crate::steps::steps_of;
+ghost { from RattleIntegers.Integer use ℤ };
+
+pub fn squeeze(text: &[u8], bytes: &mut Vec<u8>)
+    requires { length text.now < 2 ^ 32 }
+    ensures { (block : List ℕ) × (bytes.new ≡ bytes.old ++ block) × specs.IsSqueezed block text.now }
+{
+    let steps = steps_of(text);
+    put_count(steps.fresh.len(), bytes);
+    pack_frame(&steps.fresh, bytes);
+    pack_frame(&steps.copied, bytes);
+    pack_frame(&steps.back, bytes);
+    bytes.extend_from_slice(&steps.kept);
+}
+
+/// Follows so many steps, if they give a text of this size.
+fn regrow(count: usize, fresh: &Frame, copied: &Frame, back: &Frame, kept: &[u8], text: &mut [u8]) -> Option<()>
+    ensures {
+        (steps : List specs.Step) (one two three : List ℤ) (whole : List ℕ)
+        → specs.Holds fresh.now.low fresh.now.width fresh.now.mask fresh.now.bytes.now one
+        → specs.Holds copied.now.low copied.now.width copied.now.mask copied.now.bytes.now two
+        → specs.Holds back.now.low back.now.width back.now.mask back.now.bytes.now three
+        → specs.AreSteps steps one two three → length steps ≡ count → specs.Regrows steps kept.now [] whole
+        → length whole ≡ length text.old → specs.Gives (λ _. text.new ≡ whole) result
+    }
+{
+    let (mut i, mut at, mut from) = (0, 0, 0);
+    while i < count {
+        let new = fresh.at(i).cast_unsigned() as usize;
+        if new > kept.len() - from || new > text.len() - at {
+            return None;
+        }
+        put(text, at, kept, from, new);
+        at += new;
+        from += new;
+        let again = copied.at(i).cast_unsigned() as usize;
+        let distance = back.at(i).cast_unsigned() as usize;
+        if again > distance || distance > at || again > text.len() - at {
+            return None;
+        }
+        repeat(text, at, distance, again);
+        at += again;
+        i += 1;
+    }
+    if at == text.len() { Some(()) } else { None }
+}
+
+/// Unpacks a text of this size.
+pub fn unsqueeze(bytes: &[u8], size: usize, room: &mut Vec<u8>) -> Option<()>
+    ensures {
+        (text : List ℕ) → specs.IsSqueezed bytes.now text → length text ≡ size → specs.Gives (λ _. room.new ≡ text) result
+    }
+{
+    let (count, rest) = open_count(bytes)?;
+    let (fresh, rest) = open_frame(rest, count)?;
+    let (copied, rest) = open_frame(rest, count)?;
+    let (back, kept) = open_frame(rest, count)?;
+    room.resize(size, 0);
+    regrow(count, &fresh, &copied, &back, kept, room)
+}

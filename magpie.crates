@@ -1,6 +1,7 @@
 # The crates of the `magpie` command, dependencies first: NAME ROOT DEPENDENCIES...
 engine  engine/src/lib.rt  std
 sql     sql/src/lib.rt     std engine
-storage storage/src/lib.rt std engine sql
+packing packing/src/lib.rt std
+storage storage/src/lib.rt std engine sql packing
 magpie  magpie/src/lib.rt  std engine sql storage
 cli     cli/src/main.rt    std engine sql storage magpie

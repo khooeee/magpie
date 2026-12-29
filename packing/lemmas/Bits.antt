@@ -1,0 +1,207 @@
+-- Reading a number of a few bits gives back the one that was written.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Numbers.Bits use little_endian, of_little_endian
+from Rattle.packing.specs.Bits use AreBelow, HasPut, IsWidth, bits_at, bytes_for, joined, packed, word_at
+from native.Bits use digit_laws, eq_of_test_bit-eq, two-pow-pos
+from native.List use drop, get_elem?, length, take
+from native.Nat use
+    add-mul-div_left, add-mul-mod_self_left, div-add-mod, div-div-eq-div-mul, div-eq_of_lt, mod-eq_of_lt, mod-lt, mod-one,
+    mul-le-mul_right, mul_assoc, mul_comm, pow-add, pow-suc, zero-add
+from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use some
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+
+-- ---- Bytes
+
+pub bytes-pos : (count : ℕ) → 0 < 256 ^ count
+bytes-pos zero = omega
+bytes-pos (suc count) = let more = bytes-pos count in let is = pow-suc 256 count in omega
+
+next_byte : (count n : ℕ) → n / 256 / 256 ^ count ≡ n / 256 ^ suc count
+next_byte count n = div-div-eq-div-mul n 256 (256 ^ count) ∙ ap (n /◌) (mul_comm 256 (256 ^ count) ∙ sym (pow-suc 256 count))
+
+pub one_more_byte : (count n : ℕ) → little_endian (suc count) n ≡ little_endian count n ++ [ n / 256 ^ count % 256 ]
+one_more_byte zero n = grind
+one_more_byte (suc count) n = grind (one_more_byte count (n / 256), next_byte count n)
+
+-- What is added higher up doesn't change the low bytes.
+pub same_bytes : (count n more : ℕ) → little_endian count (n + 256 ^ count * more) ≡ little_endian count n
+same_bytes zero _ _ = refl
+same_bytes (suc count) n more =
+    let unit : 256 ^ suc count * more ≡ 256 * (256 ^ count * more) =
+      ap (λ it. it * more) (pow-suc 256 count ∙ mul_comm (256 ^ count) 256) ∙ mul_assoc 256 (256 ^ count) more in
+    let low : (n + 256 ^ suc count * more) % 256 ≡ n % 256 = ap (λ it. (n + it) % 256) unit ∙ add-mul-mod_self_left n 256 _ in
+    let high : (n + 256 ^ suc count * more) / 256 ≡ n / 256 + 256 ^ count * more =
+      ap (λ it. (n + it) / 256) unit ∙ add-mul-div_left n _ omega in
+    grind (low, high, same_bytes count (n / 256) more)
+
+drop_bytes : (skipped count n : ℕ) → skipped ≤ count
+    → drop skipped (little_endian count n) ≡ little_endian (count - skipped) (n / 256 ^ skipped)
+drop_bytes zero count n _ = grind
+drop_bytes (suc skipped) zero n within = absurd omega
+drop_bytes (suc skipped) (suc count) n within =
+    drop_bytes skipped count (n / 256) omega ∙ ap₂ little_endian (let goal : count - skipped ≡ suc count - suc skipped = omega in goal) (next_byte skipped n)
+
+take_bytes : (taken count n : ℕ) → taken ≤ count → take taken (little_endian count n) ≡ little_endian taken n
+take_bytes zero count n _ = grind
+take_bytes (suc taken) zero n within = absurd omega
+take_bytes (suc taken) (suc count) n within = ap (n % 256 ∷◌) (take_bytes taken count (n / 256) omega)
+
+pub of_bytes : (count n : ℕ) → of_little_endian (little_endian count n) ≡ n % 256 ^ count
+of_bytes zero n = grind
+of_bytes (suc count) n =
+    let unit = 256 ^ count in
+    let rest = n / 256 in
+    let is : 256 ^ suc count ≡ 256 * unit = pow-suc 256 count ∙ mul_comm unit 256 in
+    let low = rest % unit in
+    let below : low < unit = mod-lt rest (bytes-pos count) in
+    let split : n ≡ (n % 256 + 256 * low) + 256 * unit * (rest / unit) =
+      let first = div-add-mod n 256 in
+      let second = div-add-mod rest unit in
+      let apart : 256 * unit * (rest / unit) ≡ 256 * (unit * (rest / unit)) = mul_assoc 256 unit (rest / unit) in
+      omega in
+    ap (λ it. n % 256 + 256 * it) (of_bytes count rest)
+    ∙ sym (ap (n %◌) is ∙ ap (λ it. it % (256 * unit)) split ∙ add-mul-mod_self_left _ (256 * unit) (rest / unit)
+        ∙ mod-eq_of_lt (let small = mod-lt n {m = 256} omega in omega))
+
+-- ---- Numbers one after the other
+
+pub joined_one : (width : ℕ) (items : List ℕ) (n : ℕ)
+    → joined width (items ++ [ n ]) ≡ joined width items + 2 ^ (width * length items) * n
+joined_one width [] n = grind
+joined_one width (first ∷ rest) n =
+    let more = joined_one width rest n in
+    let unit : 2 ^ (width * suc (length rest)) ≡ 2 ^ width * 2 ^ (width * length rest) =
+      ap (2 ^◌) (let goal : width * suc (length rest) ≡ width + width * length rest = grind in goal) ∙ pow-add 2 width _ in
+    grind (more, unit)
+
+joined_at : (width : ℕ) (items : List ℕ) (i n : ℕ)
+    → AreBelow (2 ^ width) items
+    → get_elem? items i ≡ some n
+    → joined width items / 2 ^ (width * i) % 2 ^ width ≡ n
+joined_at _ [] _ _ _ at = absurd (grind at)
+joined_at width (first ∷ rest) zero n below at =
+    let one : 2 ^ (width * 0) ≡ 1 = grind in
+    grind (one, add-mul-mod_self_left first (2 ^ width) (joined width rest), mod-eq_of_lt below.0, at)
+joined_at width (first ∷ rest) (suc i) n below at =
+    let whole = joined width (first ∷ rest) in
+    let skip : whole / 2 ^ width ≡ joined width rest =
+      add-mul-div_left first (joined width rest) (two-pow-pos width)
+      ∙ ap (λ it. it + joined width rest) (div-eq_of_lt below.0) ∙ zero-add (joined width rest) in
+    let unit : 2 ^ (width * suc i) ≡ 2 ^ width * 2 ^ (width * i) =
+      ap (2 ^◌) (let goal : width * suc i ≡ width + width * i = grind in goal) ∙ pow-add 2 width _ in
+    ap (λ it. whole / it % 2 ^ width) unit
+    ∙ ap (λ it. it % 2 ^ width) (sym (div-div-eq-div-mul whole (2 ^ width) (2 ^ (width * i))) ∙ ap (λ it. it / 2 ^ (width * i)) skip)
+    ∙ joined_at width rest i n below.1 at
+
+-- Eight bytes have all of a number that ends within them.
+within_word : (n skipped width : ℕ) → skipped + width ≤ 64 → n % 2 ^ 64 / 2 ^ skipped % 2 ^ width ≡ n / 2 ^ skipped % 2 ^ width
+within_word n skipped width fits = eq_of_test_bit-eq _ _ λ i. simp digit_laws grind
+
+power_of_bytes : (count : ℕ) → 256 ^ count ≡ 2 ^ (8 * count)
+power_of_bytes zero = refl
+power_of_bytes (suc count) =
+    let more = power_of_bytes count in
+    let unit : 2 ^ (8 * suc count) ≡ 2 ^ 8 * 2 ^ (8 * count) =
+      ap (2 ^◌) (let goal : 8 * suc count ≡ 8 + 8 * count = omega in goal) ∙ pow-add 2 8 _ in
+    let is = pow-suc 256 count in
+    omega
+
+pub is_there : {A : Type 0} (items : List A) (i : ℕ) (n : A) → get_elem? items i ≡ some n → i < length items
+is_there [] _ _ at = absurd (grind at)
+is_there (_ ∷ _) zero _ _ = grind
+is_there (_ ∷ rest) (suc i) n at = let more = is_there rest i n at in grind
+
+word_of_bytes : (count at n : ℕ) → at + 8 ≤ count → word_at (little_endian count n) at ≡ n / 256 ^ at % 2 ^ 64
+word_of_bytes count at n within =
+    ap (λ it. of_little_endian (take 8 it)) (drop_bytes at count n omega)
+    ∙ ap of_little_endian (take_bytes 8 (count - at) (n / 256 ^ at) omega)
+    ∙ of_bytes 8 (n / 256 ^ at)
+
+pub bits_back : (width : ℕ) (items : List ℕ) (i n : ℕ)
+    → IsWidth width
+    → AreBelow (2 ^ width) items
+    → get_elem? items i ≡ some n
+    → bits_at width (packed width items) (i * width) ≡ n
+bits_back zero items i n _ below at =
+    let whole = joined_at 0 items i n below at in
+    grind (whole, mod-one)
+bits_back (suc less) items i n is_width below at =
+    let width = suc less in
+    let bit = i * width in
+    let whole = joined width items in
+    let inside : suc i * width ≤ length items * width = mul-le-mul_right width (is_there items i n at) in
+    let next : suc i * width ≡ bit + width = grind in
+    let room : bit / 8 + 8 ≤ bytes_for (length items) width = omega only (inside, next) in
+    let fits : bit % 8 + width ≤ 64 = elim is_width [
+      | inl few ↦ omega
+      | inr all ↦ let same : bit ≡ i * 64 = ap (i *◌) all in omega
+    ] in
+    let place : 256 ^ (bit / 8) * 2 ^ (bit % 8) ≡ 2 ^ (width * i) =
+      ap (λ it. it * 2 ^ (bit % 8)) (power_of_bytes (bit / 8)) ∙ sym (pow-add 2 (8 * (bit / 8)) (bit % 8))
+      ∙ ap (2 ^◌) (div-add-mod bit 8 ∙ mul_comm i width) in
+    ap (λ it. it / 2 ^ (bit % 8) % 2 ^ width) (word_of_bytes (bytes_for (length items) width) (bit / 8) whole room)
+    ∙ within_word (whole / 256 ^ (bit / 8)) (bit % 8) width fits
+    ∙ ap (λ it. it % 2 ^ width) (div-div-eq-div-mul whole (256 ^ (bit / 8)) (2 ^ (bit % 8)) ∙ ap (whole /◌) place)
+    ∙ joined_at width items i n below at
+
+-- ---- Writing
+
+add_bytes : (written count length_so_far width : ℕ) → 8 * written + count ≡ width * length_so_far
+    → 2 ^ (width * length_so_far) ≡ 256 ^ written * 2 ^ count
+add_bytes written count length_so_far width at =
+    ap (2 ^◌) (sym at) ∙ pow-add 2 (8 * written) count ∙ ap (λ it. it * 2 ^ count) (sym (power_of_bytes written))
+
+-- A number is held above the bits that wait to be written.
+pub put_item : (before bytes : List ℕ) (width written count held n : ℕ) (done : List ℕ)
+    → 8 * written + count ≡ width * length done
+    → HasPut before (joined width done) written held bytes
+    → HasPut before (joined width (done ++ [ n ])) written (held + n * 2 ^ count) bytes
+put_item before bytes width written count held n done at (is , holds) =
+    let so_far = joined width done in
+    let more = 2 ^ count * n in
+    let whole : joined width (done ++ [ n ]) ≡ so_far + 256 ^ written * more =
+      joined_one width done n ∙ ap (λ it. so_far + it * n) (add_bytes written count (length done) width at)
+      ∙ ap (so_far +◌) (mul_assoc (256 ^ written) (2 ^ count) n) in
+    (is ∙ ap (before ++◌) (sym (ap (little_endian written) whole ∙ same_bytes written so_far more)) ,
+      ap₂ ◌+◌ holds (mul_comm n (2 ^ count)) ∙ sym (ap (λ it. it / 256 ^ written) whole ∙ add-mul-div_left so_far more (bytes-pos written)))
+
+pub put_byte : (before bytes : List ℕ) (whole written held : ℕ)
+    → HasPut before whole written held bytes
+    → HasPut before whole (suc written) (held / 256) (bytes ++ [ held % 256 ])
+put_byte before bytes whole written held (is , holds) =
+    (ap₂ (λ one other. one ++ [ other % 256 ]) is holds
+      ∙ append_assoc before (little_endian written whole) [ whole / 256 ^ written % 256 ]
+      ∙ ap (before ++◌) (sym (one_more_byte written whole)) ,
+      ap (λ it. it / 256) holds ∙ div-div-eq-div-mul whole (256 ^ written) 256 ∙ ap (whole /◌) (sym (pow-suc 256 written)))
+
+pub is_below : (limit : ℕ) (done rest : List ℕ) (n : ℕ) → AreBelow limit (done ++ n ∷ rest) → n < limit
+is_below _ [] _ _ below = below.0
+is_below limit (_ ∷ done) rest n below = is_below limit done rest n below.1
+
+pub held_below : (count width held n : ℕ) → held < 2 ^ count → n < 2 ^ width → held + n * 2 ^ count < 2 ^ (count + width)
+held_below count width held n held_less n_less =
+    let more : suc n * 2 ^ count ≤ 2 ^ width * 2 ^ count = mul-le-mul_right (2 ^ count) n_less in
+    let next : suc n * 2 ^ count ≡ n * 2 ^ count + 2 ^ count = grind in
+    let is : 2 ^ (count + width) ≡ 2 ^ width * 2 ^ count = pow-add 2 count width ∙ mul_comm (2 ^ count) (2 ^ width) in
+    omega only (held_less, more, next, is)
+
+pub byte_below : (count held : ℕ) → 8 ≤ count → held < 2 ^ count → held / 256 < 2 ^ (count - 8)
+byte_below count held enough less =
+    let is : 2 ^ count ≡ 2 ^ (count - 8) * 256 =
+      ap (2 ^◌) (let goal : count ≡ count - 8 + 8 = omega in goal) ∙ pow-add 2 (count - 8) 8 in
+    omega only (less, is)
+
+pub whole_bytes : (written count width items : ℕ) → 8 * written + count ≡ width * items → written ≤ bytes_for items width
+whole_bytes written count zero items at = omega
+whole_bytes written count (suc less) items at = let is = mul_comm (suc less) items in omega
+
+pub one_longer : (width : ℕ) (items : List ℕ) (n : ℕ) → width * length (items ++ [ n ]) ≡ width * length items + width
+one_longer width [] n = grind
+one_longer width (first ∷ rest) n =
+    let more = one_longer width rest n in
+    let one : width * suc (length (rest ++ [ n ])) ≡ width + width * length (rest ++ [ n ]) = grind in
+    let other : width * suc (length rest) ≡ width + width * length rest = grind in
+    omega only (more, one, other)

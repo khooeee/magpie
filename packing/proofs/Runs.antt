@@ -1,0 +1,156 @@
+-- Numbers are split into runs, and written from them again.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Runs ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Numbers.Int use unsigned
+from Rattle.packing.crate.needs use
+    runs-fill_runs-fill_span-requires-goal, runs-fill_runs-loop-i-init-goal, runs-fill_runs-loop-i-preserved-goal,
+    runs-fill_runs-overflow_sub-len-goal, runs-fill_runs-returns-goal, runs-fill_runs-returns-then-size-len-goal,
+    runs-runs_of-cast-size-goal, runs-runs_of-cast-size-then-size-gt0-goal, runs-runs_of-loop-item-init-goal,
+    runs-runs_of-loop-item-preserved-goal, runs-runs_of-overflow_add-size-goal, runs-runs_of-returns-goal
+from Rattle.packing.specs.Lemmas.Lists use map_append, map_at, map_length, same_all, same_map_at, split
+from Rattle.packing.specs.Lemmas.Numbers use
+    end_run, first_of_run, next_run, no_run, run_at, same_run, size_back
+from Rattle.packing.specs.Numbers use spread
+from RattleIntegers.Integer use pos
+from native.List use drop, drop_of_length-le, get_elem?, length, length-append, length-drop, replicate
+from std.List use [], append-nil, append_assoc, map, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use some
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+
+pub runs-runs_of-cast-size {𝓁} : runs-runs_of-cast-size-goal {𝓁}
+runs-runs_of-cast-size facts =
+    let (_ , done , all , _ , _ , few , _) = facts.loop-item.invariant in
+    let small : facts.loop-item.size < 2 ^ 32 = omega (facts.requires, few, ap length all, length-append done facts.loop-item.item-iterator) in
+    grind (small)
+
+pub runs-runs_of-overflow_add-size {𝓁} : runs-runs_of-overflow_add-size-goal {𝓁}
+runs-runs_of-overflow_add-size facts =
+    let (_ , done , all , _ , _ , few , _) = facts.loop-item.invariant in
+    let small : facts.loop-item.size < 2 ^ 32 = omega (facts.requires, few, ap length all, length-append done facts.loop-item.item-iterator) in
+    grind (small, facts.after-if-size-gt0)
+
+pub runs-runs_of-cast-size-then-size-gt0 {𝓁} : runs-runs_of-cast-size-then-size-gt0-goal {𝓁}
+runs-runs_of-cast-size-then-size-gt0 facts =
+    let (_ , done , all , _ , _ , few , _) = facts.loop-item.invariant in
+    let small : facts.loop-item.size < 2 ^ 32 = omega (facts.requires, few, ap length all, length-append done facts.loop-item.item-iterator) in
+    grind (small)
+
+pub runs-runs_of-loop-item-init {𝓁} : runs-runs_of-loop-item-init-goal {𝓁}
+unfolding replicate
+runs-runs_of-loop-item-init facts = ([] , [] , grind , grind , grind , grind , ap (λ firsts. spread firsts [] ++ replicate 0 (pos 0)) (sym facts.new.ensures.value))
+
+pub runs-runs_of-loop-item-preserved {𝓁} : runs-runs_of-loop-item-preserved-goal {𝓁}
+runs-runs_of-loop-item-preserved facts =
+    let now = facts.loop-item in
+    let (sizes , done , all , are , long , few , is) = now.invariant in
+    let item = facts.in-Some.field-0.now in
+    let split : now.item-iterator ≡ item ∷ facts.borrow-next.new = grind (facts.next.ensures.value, facts.in-Some.is) in
+    let after = facts.after-if-size-gt0 in
+    let more : done ++ [ item ] ++ facts.borrow-next.new ≡ facts.args.items.now =
+      append_assoc done [ item ] facts.borrow-next.new ∙ ap (done ++◌) (sym split) ∙ all in
+    let count = length-append done [ item ] in
+    elim after.branch [
+      | inl way ↦
+          let firsts : after.firsts ≡ now.firsts ++ [ now.first ] = way.firsts-is ∙ way.push.ensures.value in
+          (sizes ++ [ now.size ] , done ++ [ item ] , more ,
+            way.sizes-is ∙ way.push-then-item-first.ensures.value ∙ ap (◌++ [ pos now.size ]) are ∙ sym (map_append pos sizes [ now.size ]) ,
+            length-append sizes [ now.size ] ∙ ap (λ n. n + 1) long ∙ sym (length-append now.firsts [ now.first ]) ∙ ap length (sym firsts) ,
+            omega (facts.size.is, way.size-is, count) ,
+            first_of_run (spread after.firsts (sizes ++ [ now.size ])) done facts.size.result item (omega (facts.size.is, way.size-is))
+              (end_run now.firsts sizes now.first now.size done long is ∙ ap (λ firsts. spread firsts (sizes ++ [ now.size ])) (sym firsts)))
+      | inr way ↦
+          let same : (now.size ≤ 0) ⊎ (item ≡ now.first) =
+            elim way.not-then-size-gt0.branch [ | inl it ↦ inl it.if-size-gt0.is | inr it ↦ inr it.if-item-first.is ] in
+          (sizes , done ++ [ item ] , more , way.sizes-is ∙ are , long ∙ ap length (sym way.firsts-is) ,
+            omega (facts.size.is, way.size-is, count, few) ,
+            next_run (spread now.firsts sizes) done now.size item (same_run (spread now.firsts sizes) done now.size now.first item same is)
+            ∙ ap₂ (λ firsts size. spread firsts sizes ++ replicate size item) (sym way.firsts-is) (omega (facts.size.is, way.size-is)))
+    ]
+
+pub runs-runs_of-returns {𝓁} : runs-runs_of-returns-goal {𝓁}
+runs-runs_of-returns facts =
+    let now = facts.loop-item in
+    let (sizes , done , all , are , long , few , is) = now.invariant in
+    let ended : now.item-iterator ≡ [] = grind (facts.next.ensures.value, facts.in-None.is) in
+    let whole : done ≡ facts.args.items.now = sym (append-nil done) ∙ ap (done ++◌) (sym ended) ∙ all in
+    elim facts.if-size-gt0-2.branch [
+      | inl way ↦
+          let firsts : facts.if-size-gt0-2.firsts ≡ now.firsts ++ [ now.first ] = way.firsts-is ∙ way.push-then-size-gt0.ensures.value in
+          (sizes ++ [ now.size ] ,
+            way.sizes-is ∙ way.push-then-size-gt0-2.ensures.value ∙ ap (◌++ [ pos now.size ]) are ∙ sym (map_append pos sizes [ now.size ]) ,
+            length-append sizes [ now.size ] ∙ ap (λ n. n + 1) long ∙ sym (length-append now.firsts [ now.first ]) ∙ ap length (sym firsts) ,
+            sym whole ∙ end_run now.firsts sizes now.first now.size done long is
+            ∙ ap (λ firsts. spread firsts (sizes ++ [ now.size ])) (sym firsts))
+      | inr way ↦
+          (sizes , way.sizes-is ∙ are , long ∙ ap length (sym way.firsts-is) ,
+            sym whole ∙ no_run (spread now.firsts sizes) done now.size now.first way.if-size-gt0-2.is is
+            ∙ ap (λ firsts. spread firsts sizes) (sym way.firsts-is))
+    ]
+
+pub runs-fill_runs-overflow_sub-len {𝓁} : runs-fill_runs-overflow_sub-len-goal {𝓁}
+runs-fill_runs-overflow_sub-len g facts = omega (facts.loop-i.invariant.0, facts.len.ensures.value)
+
+pub runs-fill_runs-fill_span-requires {𝓁} : runs-fill_runs-fill_span-requires-goal {𝓁}
+runs-fill_runs-fill_span-requires g facts = omega (facts.loop-i.invariant.0, facts.len.ensures.value, facts.if-size-len.is)
+
+pub runs-fill_runs-loop-i-init {𝓁} : runs-fill_runs-loop-i-init-goal {𝓁}
+runs-fill_runs-loop-i-init g facts = (omega , λ numbers counts one other many as_many whole. (refl , λ i below. absurd omega))
+
+pub runs-fill_runs-returns-then-size-len {𝓁} : runs-fill_runs-returns-then-size-len-goal {𝓁}
+runs-fill_runs-returns-then-size-len g facts numbers counts one other many as_many whole =
+    let now = facts.loop-i in
+    let (within , same) = now.invariant in
+    let (left , _) = same numbers counts one other many as_many whole in
+    let (n , c , _ , c_at , fits , _ , _) = run_at numbers counts now.i now.at facts.args.count (length facts.args.into.old)
+      facts.loop-i-test.is many as_many whole (omega (within, now.into-keeps_length)) left in
+    let read : facts.at.result ≡ pos c = facts.at.ensures.value (map pos counts) (pos c) other (map_at pos counts now.i c c_at) in
+    let size : facts.size.result ≡ c =
+      facts.size.is ∙ facts.cast_unsigned.ensures.value ∙ ap (unsigned 64) read ∙ size_back c (grind (facts.at.range, read)) in
+    absurd (omega (size, fits, facts.if-size-len.is, facts.len.ensures.value, now.into-keeps_length))
+
+pub runs-fill_runs-loop-i-preserved {𝓁} : runs-fill_runs-loop-i-preserved-goal {𝓁}
+runs-fill_runs-loop-i-preserved g facts =
+    let now = facts.loop-i in
+    let whole' = g.T-Number.whole in
+    let cut = g.T-Number.cut in
+    let (within , same) = now.invariant in
+    let size_kept = facts.borrow-fill_span.length in
+    (omega (facts.at-3.is, facts.if-size-len.is, facts.len.ensures.value, size_kept, within) , λ numbers counts one other many as_many whole.
+      let (left , before) = same numbers counts one other many as_many whole in
+      let (n , c , n_at , c_at , fits , after , are) = run_at numbers counts now.i now.at facts.args.count (length facts.args.into.old)
+        facts.loop-i-test.is many as_many whole (omega (within, now.into-keeps_length)) left in
+      let read : facts.at.result ≡ pos c = facts.at.ensures.value (map pos counts) (pos c) other (map_at pos counts now.i c c_at) in
+      let size : facts.size.result ≡ c =
+        facts.size.is ∙ facts.cast_unsigned.ensures.value ∙ ap (unsigned 64) read ∙ size_back c (grind (facts.at.range, read)) in
+      let end : facts.at-3.result ≡ now.at + c = omega (facts.at-3.is, size) in
+      let next : facts.i.result ≡ suc now.i = omega (facts.i.is) in
+      let value : whole' facts.narrow.result ≡ cut n = facts.narrow.ensures.value ∙ ap cut (facts.at-2.ensures.value numbers n one n_at) in
+      (ap (λ at. drop at (spread numbers counts)) end ∙ after ∙ ap (λ i. spread (drop i numbers) (drop i counts)) (sym next) ,
+        λ k below. elim (split k now.at) [
+          | inl early ↦ same_map_at whole' facts.borrow-fill_span.new now.into k (facts.fill_span.ensures.before k early) ∙ before k early
+          | inr (j , late) ↦
+              map_at whole' facts.borrow-fill_span.new k facts.narrow.result
+                (facts.fill_span.ensures.inside k omega (omega (below, facts.at-3.is)))
+              ∙ ap some value ∙ sym (map_at cut (spread numbers counts) k n (ap (get_elem? (spread numbers counts)) late ∙ are j (omega (below, end, late))))
+        ]))
+
+pub runs-fill_runs-returns {𝓁} : runs-fill_runs-returns-goal {𝓁}
+runs-fill_runs-returns g facts numbers counts one other many as_many whole =
+    let now = facts.loop-i in
+    let (within , same) = now.invariant in
+    let (left , before) = same numbers counts one other many as_many whole in
+    let all = spread numbers counts in
+    let none : drop now.i numbers ≡ [] = drop_of_length-le numbers (omega (many, facts.loop-i-test.is)) in
+    let done : drop now.at all ≡ [] = left ∙ ap (λ numbers. spread numbers (drop now.i counts)) none in
+    let past : length all ≤ now.at = omega (ap length done, length-drop now.at all) in
+    let at_end : now.at ≡ length now.into = omega (within, past, whole, now.into-keeps_length) in
+    let sizes : length now.into ≡ length all = now.into-keeps_length ∙ sym whole in
+    (grind (at_end, facts.len-2.ensures.value) ,
+      ap (map g.T-Number.whole) facts.end-into
+      ∙ same_all (map g.T-Number.whole now.into) (map g.T-Number.cut all)
+        (map_length g.T-Number.whole now.into ∙ sizes ∙ sym (map_length g.T-Number.cut all))
+        λ i below. before i (omega (below, map_length g.T-Number.whole now.into, at_end)))

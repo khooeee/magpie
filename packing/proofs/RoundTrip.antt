@@ -1,0 +1,43 @@
+-- Packed numbers come back.
+
+from RattleGenerated.Prelude use ThisTarget
+mod RoundTrip ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌-◌
+from Rattle.core.specs.Lemmas.Traits.Clone use length-clones
+from Rattle.packing.crate.needs use
+    round_trip-numbers-returns-goal, round_trip-numbers-returns-in_err-unpack_numbers-goal
+from Rattle.packing.specs.Lemmas.Lists use given_none
+from native.List use length, length-append, length-replicate, length-take, replicate, take
+from std.List use [], append-nil, map, ◌++◌
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+pub round_trip-numbers-returns-in_err-unpack_numbers {𝓁} : round_trip-numbers-returns-in_err-unpack_numbers-goal {𝓁}
+round_trip-numbers-returns-in_err-unpack_numbers g facts =
+    let (block , is , packed) = facts.pack_numbers.ensures.value in
+    let (clones , are , filled) = facts.resize.ensures.value in
+    let old = facts.new-back.result in
+    let len = facts.len.result in
+    let none : length old ≡ 0 = ap length facts.new-back.ensures.value in
+    let room : length facts.deref_mut.result.old ≡ length facts.args.items.now =
+      omega (ap length facts.deref_mut.ensures.before, ap length filled, length-append (take len old) clones, length-take len old,
+        length-clones _ _ clones are, length-replicate (len - length old) facts.narrow.result, none, facts.len.ensures.value) in
+    let bytes : facts.deref.result.now ≡ block ++ [] =
+      facts.deref.ensures.value ∙ is ∙ ap (◌++ block) facts.new-bytes.ensures.value ∙ sym (append-nil block) in
+    let back = facts.unpack_numbers.ensures.value block [] facts.args.items.now bytes packed (sym room) in
+    absurd (given_none back.0 facts.in_err-unpack_numbers.is)
+
+pub round_trip-numbers-returns {𝓁} : round_trip-numbers-returns-goal {𝓁}
+round_trip-numbers-returns g facts =
+    let (block , is , packed) = facts.pack_numbers.ensures.value in
+    let (clones , are , filled) = facts.resize.ensures.value in
+    let old = facts.new-back.result in
+    let len = facts.len.result in
+    let none : length old ≡ 0 = ap length facts.new-back.ensures.value in
+    let room : length facts.deref_mut.result.old ≡ length facts.args.items.now =
+      omega (ap length facts.deref_mut.ensures.before, ap length filled, length-append (take len old) clones, length-take len old,
+        length-clones _ _ clones are, length-replicate (len - length old) facts.narrow.result, none, facts.len.ensures.value) in
+    let bytes : facts.deref.result.now ≡ block ++ [] =
+      facts.deref.ensures.value ∙ is ∙ ap (◌++ block) facts.new-bytes.ensures.value ∙ sym (append-nil block) in
+    let back = facts.unpack_numbers.ensures.value block [] facts.args.items.now bytes packed (sym room) in
+    ap (map g.T-Number.whole) (sym facts.deref_mut.ensures.after) ∙ back.1

@@ -1,5 +1,6 @@
 engine  engine/src/lib.rt  std
 sql     sql/src/lib.rt     std engine
-storage storage/src/lib.rt std engine sql
+packing packing/src/lib.rt std
+storage storage/src/lib.rt std engine sql packing
 magpie  magpie/src/lib.rt  std engine sql storage
 tests   tests/src/main.rt  std engine sql magpie

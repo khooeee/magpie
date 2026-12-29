@@ -1,0 +1,115 @@
+//! A block of texts: which of the different ones each is, their lengths, and their bytes joined up and squeezed.
+
+use crate::listing::list_of;
+use crate::numbers::{pack_numbers, unpack_numbers};
+use crate::pair::{open_count, put_count};
+use crate::squeeze::{squeeze, unsqueeze};
+ghost { from RattleIntegers.Integer use pos };
+ghost { from native.List use get_elem? };
+ghost { from std.List use map };
+ghost { from std.Option use some };
+
+/// The most texts that a block can have, and the most bytes that the different ones can.
+const MOST: usize = 0x7FFF_FFFF;
+
+/// The texts joined up, and the length of each.
+fn join(texts: &[&[u8]]) -> (Vec<u8>, Vec<i64>)
+    ensures few { length result.0 < 2 ^ 31 }
+    ensures joined { result.0 ≡ specs.join (map (λ text. text.now) texts.now) }
+    ensures lengths { result.1 ≡ map (λ text. pos (length text)) (map (λ text. text.now) texts.now) }
+{
+    let mut joined = Vec::new();
+    let mut lengths = Vec::with_capacity(texts.len());
+    for text in texts {
+        if text.len() > MOST - joined.len() {
+            panic!("a block has more than 2 GB of text");
+        }
+        lengths.push(text.len() as i64);
+        joined.extend_from_slice(text);
+    }
+    (joined, lengths)
+}
+
+pub fn pack_texts(texts: &[&[u8]], bytes: &mut Vec<u8>)
+    ensures {
+        (block : List ℕ) × (bytes.new ≡ bytes.old ++ block) × specs.IsTexts block (map (λ text. text.now) texts.now)
+    }
+{
+    if texts.len() > MOST {
+        panic!("a block has too many texts");
+    }
+    let (listed, places) = list_of(texts);
+    let (joined, lengths) = join(&listed);
+    put_count(listed.len(), bytes);
+    pack_numbers(&places, bytes);
+    pack_numbers(&lengths, bytes);
+    squeeze(&joined, bytes);
+}
+
+/// Where each text starts, and where the last one ends.
+fn add_up(lengths: &[i32], starts: &mut Vec<usize>) -> usize
+    ensures {
+        (texts : List (List ℕ)) → length (specs.join texts) < 2 ^ 31 → lengths.now ≡ map (λ text. pos (length text)) texts
+        → (result ≡ length (specs.join texts)) × (starts.new ≡ specs.starts 0 texts)
+    }
+{
+    starts.clear();
+    let mut at: usize = 0;
+    for length in lengths {
+        starts.push(at);
+        at = at.wrapping_add(length.cast_unsigned() as usize);
+    }
+    starts.push(at);
+    at
+}
+
+/// An unpacked block of texts.
+#[derive(Drop)]
+pub struct Texts {
+    /// Which of the different texts each is.
+    pub codes: Vec<i32>,
+    pub lengths: Vec<i32>,
+    pub starts: Vec<usize>,
+    pub joined: Vec<u8>,
+}
+
+impl Texts {
+    pub fn new() -> Texts {
+        Texts { codes: Vec::new(), lengths: Vec::new(), starts: Vec::new(), joined: Vec::new() }
+    }
+
+    /// Unpacks a block with so many texts, in the same room as the last one.
+    pub fn open(&mut self, bytes: &[u8], count: usize) -> Option<()>
+        ensures {
+            (texts : List (List ℕ)) → specs.IsTexts bytes.now texts → length texts ≡ count
+            → specs.Gives (λ _. specs.HasTexts self.new.codes self.new.starts self.new.joined texts) result
+        }
+    {
+        let (different, rest) = open_count(bytes)?;
+        if different > count {
+            return None;
+        }
+        self.codes.resize(count, 0);
+        let rest = unpack_numbers(rest, &mut self.codes)?;
+        self.lengths.resize(different, 0);
+        let rest = unpack_numbers(rest, &mut self.lengths)?;
+        let size = add_up(&self.lengths, &mut self.starts);
+        if size > MOST {
+            return None;
+        }
+        unsqueeze(rest, size, &mut self.joined)
+    }
+
+    #[inline]
+    pub fn at(&self, i: usize) -> Option<&[u8]>
+        ensures {
+            (texts : List (List ℕ)) (text : List ℕ) → specs.HasTexts self.now.codes self.now.starts self.now.joined texts
+            → get_elem? texts i ≡ some text → specs.Gives (λ it. it.now ≡ text) result
+        }
+    {
+        let code = self.codes.get(i)?.cast_unsigned() as usize;
+        let start = *self.starts.get(code)?;
+        let end = *self.starts.get(code + 1)?;
+        self.joined.get(start..end)
+    }
+}
