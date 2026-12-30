@@ -12,8 +12,7 @@ from Rattle.engine.specs.Expressions use eval
 from Rattle.engine.specs.First use Reads, have_same
 from Rattle.engine.specs.Lemmas.Adding use numbers_at, same_numbers, sum_of, total_marks, total_of_firsts
 from Rattle.engine.specs.Lemmas.Agreeing use all_below, keep_within, same_laws
-from Rattle.engine.specs.Lemmas.Lists use keep_keep, keep_same
-from Rattle.engine.specs.Lemmas.Narrowing use keep_swap
+from Rattle.engine.specs.Lemmas.Lists use keep_keep, keep_same, keep_swap
 from Rattle.engine.specs.Lemmas.Pairing use as_many_pairs, same_firsts
 from Rattle.engine.specs.Lemmas.Present use all_there, each_weaker, firsts_kept, is_in, is_in_kept, present
 from Rattle.engine.specs.Lemmas.Rising use all_pass, each_distinct, each_kept, numbers_rise, rising_kept

@@ -1,5 +1,6 @@
 //! A table in memory, one column at a time.
 
+use crate::listed::Listed;
 use crate::value::Value;
 
 #[derive(Drop)]
@@ -9,8 +10,7 @@ pub enum Column {
     Int64(Vec<i64>),
     Date(Vec<i32>),
     Timestamp(Vec<i64>),
-    /// All the text joined up, and where each row's text ends.
-    Text(Vec<u8>, Vec<u64>),
+    Text(Listed),
     /// A column that wasn't loaded, since the query shouldn't read it. Reading it stops the program.
     Unread,
 }
@@ -19,15 +19,6 @@ pub enum Column {
 pub struct Table {
     pub columns: Vec<Column>,
     pub rows: usize,
-}
-
-/// The text of one row, or nothing if the ends are damaged.
-pub fn text_at<'a>(bytes: &'a [u8], ends: &[u64], row: usize) -> Option<&'a [u8]>
-    ensures { specs.text_or_null result ≡ specs.text_at bytes.now ends.now row }
-{
-    let stop = *ends.get(row)? as usize;
-    let start = if row == 0 { 0 } else { *ends.get(row - 1)? as usize };
-    if start <= stop && stop <= bytes.len() { Some(&bytes[start..stop]) } else { None }
 }
 
 impl Column {
@@ -56,7 +47,7 @@ impl Column {
                 Some(n) => Value::Timestamp(*n),
                 None => Value::Null,
             },
-            Column::Text(bytes, ends) => match text_at(bytes, ends, row) {
+            Column::Text(texts) => match texts.at(row) {
                 Some(text) => Value::Text(text),
                 None => Value::Null,
             },

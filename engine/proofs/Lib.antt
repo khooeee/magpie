@@ -2,6 +2,7 @@ pub mod Absorb
 pub mod Aggregate
 pub mod Best
 pub mod Choose
+pub mod Conditions
 pub mod Counts
 pub mod Distinct
 pub mod Feed
@@ -11,10 +12,11 @@ pub mod Group
 pub mod Groups
 pub mod Hashes
 pub mod Keys
+pub mod Left
 pub mod Like
 pub mod Marks
-pub mod Narrow
 pub mod Offer
+pub mod Once
 pub mod Place
 pub mod Recount
 pub mod Regex

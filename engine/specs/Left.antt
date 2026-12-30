@@ -1,0 +1,68 @@
+-- Answers from only the rows that a filter leaves, and only the columns that are still needed then.
+
+from Prim.Native.Nat use ℕ
+from Rattle.core.specs.Sequences.Sorting use Each
+from Rattle.engine.specs.Best use by_row, chosen, in_order, page_of, stored_candidate
+from Rattle.engine.specs.Expressions use holds
+from Rattle.engine.specs.First use AgreeWhere, AreEnough, Reads, ReadsIfAny
+from Rattle.engine.specs.Marks use ArgumentsRead
+from Rattle.engine.specs.Scanning use scanned
+from Rattle.engine.types use
+    column-Table as Table, expr-Expr as Expr, plan-Grouping as Grouping, plan-OrderKey as OrderKey, plan-Query as Query,
+    row-Row as Row
+from RattleOwnership.References use RefValue
+from native.List use get_elem?, length
+from std.Bool use Bool, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- ---- The conditions of a filter
+
+abbrev pub all_hold : List (RefValue Expr) → Row → Bool
+all_hold [] _ = true
+all_hold (condition ∷ rest) row = holds condition.now row && all_hold rest row
+
+-- ---- The rows that are left
+
+-- The table has these rows of the whole one, in the columns that were read.
+abbrev pub HasRows : (read : List Bool) → (table whole : RefValue Table) → (rows : List ℕ) → Type 0
+HasRows read table whole rows =
+    (table.now.rows ≡ length rows)
+    × ((place row : ℕ) → get_elem? rows place ≡ some row → AgreeWhere read (Row.Stored table place) (Row.Stored whole row))
+
+-- These are the rows that the filter leaves or, without a filter, enough rows for the answer.
+abbrev pub AreLeft : Query → RefValue Table → List ℕ → Type 0
+AreLeft query whole rows =
+    (rows ≡ scanned query.filter whole 0 whole.now.rows) ⊎ ((query.filter ≡ none) × AreEnough query whole rows)
+
+-- The number that the whole table gives to a row that is left.
+abbrev pub number_in : (rows : List ℕ) → (place : ℕ) → ℕ
+number_in rows place = elim (get_elem? rows place) [ none ↦ 0 | some row ↦ row ]
+
+-- ---- What the query needs after its filter
+
+abbrev pub NeedsWith : (read : List Bool) → Query → Option Grouping → Type 0
+NeedsWith read query none = ReadsIfAny read query.having × Each (λ (key : OrderKey). Reads read key.expr) query.order
+NeedsWith read _ (some grouping) = Each (Reads read) grouping.keys × ArgumentsRead read grouping.aggs
+
+abbrev pub NeedsOnly : (read : List Bool) → Query → Type 0
+NeedsOnly read query = NeedsWith read query query.grouping
+
+abbrev pub unfiltered : Query → Query
+unfiltered query = record {
+  filter = none;
+  grouping = query.grouping;
+  having = query.having;
+  order = query.order;
+  offset = query.offset;
+  limit = query.limit;
+  project = query.project;
+}
+
+-- The rows that a query without groups answers with, in order.
+abbrev pub first_chosen : Query → RefValue Table → List ℕ
+first_chosen query table =
+    page_of query.limit query.offset
+      (in_order (by_row query.order (stored_candidate query.order table)) (chosen query table 0 table.now.rows))

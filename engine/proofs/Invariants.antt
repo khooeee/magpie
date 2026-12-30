@@ -9,7 +9,7 @@ from Rattle.engine.specs use
     Absorbs, AgreeOn, AnswersToo, AreBestIn, AreFound, AreGathered, AreLinked, AreListed, AreOf, ArePartsOf, AreSharesOf,
     AreTallies, ArgumentsRead, Feeds, FeedsRows, HasColumnsOf, HasTotal, HaveListed, HaveSameGroups, HaveWritten, IsBestOf,
     IsCount, IsIndexed, IsKeyIfAny, IsKnown, IsLeft, IsOther, IsSetOf, IsStateOf, IsSum, IsTallyOf, PlacesGroups, PlacesRows,
-    Reads, Spreads, Stops, TakeGroups, TellGroups, Writes, alike_by, all_in, among, at, bare, before, built, by_value,
+    Reads, Spreads, Stops, TakeGroups, TellGroups, TellTests, Writes, alike_by, all_in, among, at, bare, before, built, by_value,
     by_values, eval, eval_all, extract, find, firsts_in, firsts_of, from_anywhere, going_back, has_run, hash_of_key, hashed,
     have_same, holds_at, in_bucket, in_buckets, in_ranges, is_among, is_like, keep, key_at, known, known_in, known_rows,
     last_of, likeness, links_of, mark_of, marked, matches, meets, mix_all, mixed, most, no_hash, numbered, numbers,
@@ -17,7 +17,7 @@ from Rattle.engine.specs use
     stored_candidate, text_at, text_passes_at, values_in, values_of, word_at, word_of, word_on
 from Rattle.engine.types use
     aggregate-Accumulator as Accumulator, best-Candidate as Candidate, expr-Expr as Expr, group-Part as Part, groups-Group as Group,
-    like-Tok as Tok, plan-Agg as Agg, row-Row as Row, tally-Tally as Tally,
+    like-Tok as Tok, plan-Agg as Agg, plan-OrderKey as OrderKey, row-Row as Row, tally-Tally as Tally,
     value-Value as Value
 from Rattle.engine.specs.Lemmas.Deciding use IsDecided
 from RattleIntegers.Integer use ℤ
@@ -229,7 +229,7 @@ hashes-mix_part = record {
 abbrev pub hashes-mix_text : given.hashes-mix_text-given
 hashes-mix_text = record {
   loop-hash = λ now.
-      let mix_one = mixed λ row. word_of (text_at now.args.bytes.now now.args.ends.now row) in
+      let mix_one = mixed λ row. word_of (text_at now.args.texts.now row) in
       map mix_one now.args.hashed ≡ now.mixed ++ map mix_one now.hash-iterator;
 }
 
@@ -495,6 +495,33 @@ split-best_in = record {
           now.args.from now.bucket now.best);
 }
 
+abbrev pub left-order_reads : given.left-order_reads-given
+left-order_reads = record {
+  loop-key = λ now.
+      let ReadsKey = λ (key : OrderKey). Reads now.args.read.now key.expr in
+      Each ReadsKey now.key-iterator → Each ReadsKey now.args.order.now;
+}
+
+abbrev pub once-pick_once : given.once-pick_once-given
+once-pick_once = record {
+  loop-row = λ now.
+      let test = holds_at now.args.condition.now now.args.table in
+      (keep test now.args.rows ≡ now.kept ++ keep test now.row-iterator)
+      × TellTests now.args.texts.now.places test now.known;
+}
+
+abbrev pub reads-all_read : given.reads-all_read-given
+reads-all_read = record {
+  loop-expr = λ now.
+      Each (Reads now.args.read.now) now.expr-iterator → Each (Reads now.args.read.now) now.args.exprs.now;
+}
+
+abbrev pub reads-arguments_read : given.reads-arguments_read-given
+reads-arguments_read = record {
+  loop-agg = λ now.
+      ArgumentsRead now.args.read.now now.agg-iterator → ArgumentsRead now.args.read.now now.args.aggs.now;
+}
+
 abbrev pub select-pick : (g : _) → given.select-pick-given g
 select-pick g = record {
   loop-row = λ now.
@@ -505,7 +532,7 @@ select-pick g = record {
 abbrev pub select-pick_texts : given.select-pick_texts-given
 select-pick_texts = record {
   loop-row = λ now.
-      let test = text_passes_at now.args.op now.args.bytes.now now.args.ends.now now.args.other.now in
+      let test = text_passes_at now.args.op now.args.texts.now now.args.other.now in
       keep test now.args.rows ≡ now.kept ++ keep test now.row-iterator;
 }
 
@@ -654,18 +681,6 @@ marks-mark_rows = record {
       (new : List ℤ)
       → Writes (all_in now.found-iterator) now.marks new
       → HaveWritten now.args.table.now.rows now.args.other (all_in now.found-iterator-initial) new;
-}
-
-abbrev pub recount-all_quick : given.recount-all_quick-given
-recount-all_quick = record {
-  loop-key = λ now.
-      Each (Reads now.args.read.now) now.key-iterator → Each (Reads now.args.read.now) now.args.keys.now;
-}
-
-abbrev pub recount-args_quick : given.recount-args_quick-given
-recount-args_quick = record {
-  loop-agg = λ now.
-      ArgumentsRead now.args.read.now now.agg-iterator → ArgumentsRead now.args.read.now now.args.aggs.now;
 }
 
 abbrev pub recount-recount : given.recount-recount-given

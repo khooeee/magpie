@@ -2,17 +2,24 @@
 //!
 //! A database is a folder with one folder per table. A table holds `schema.sql`, `rows` with the row count, `format`
 //! with how it is stored, and two files per column, named by position. `.data` has the column's packed blocks, and
-//! `.blocks` says where each ends.
+//! `.blocks` says where each ends, and for texts how many different ones there are so far and how many bytes they have.
 
 #![dialect(Rust)]
 
 mod blocks;
 mod builder;
-mod cells;
 mod csv;
 mod files;
 mod load;
+mod numbers;
+mod piece;
 mod read;
+mod share;
+mod texts;
+mod window;
 
 pub use load::load_csv;
+pub use piece::{Piece, all_pieces, numbers_of};
 pub use read::{StoredTable, open_table};
+pub use share::share_out;
+pub use window::Window;

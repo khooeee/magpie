@@ -13,7 +13,7 @@ from native.Nat use add-zero, sub-zero
 from std.Bool use Bool, ◌&&◌
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Option use Option
-from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
 
 one_later : (first second : ℕ) → first + suc second ≡ suc (first + second)
 one_later _ _ = omega
@@ -25,6 +25,12 @@ numbers_join start first (suc second) =
     ∙ ap (◌++ [ start + (first + second) ]) (numbers_join start first second)
     ∙ append_assoc (numbers start first) (numbers (start + first) second) [ start + (first + second) ]
     ∙ ap (λ last. numbers start first ++ (numbers (start + first) second ++ [ last ])) omega
+
+pub first_number : (start count : ℕ) → numbers start (suc count) ≡ start ∷ numbers (suc start) count
+first_number start count =
+    ap (numbers start) {x = suc count} {y = 1 + count} omega
+    ∙ numbers_join start 1 count
+    ∙ ap₂ (λ first second. [ first ] ++ numbers second count) {x = start + 0} {y = start} {u = start + 1} {v = suc start} omega omega
 
 pub kept_join : (test : ℕ → Bool) (from middle to : ℕ)
     → from ≤ middle
@@ -44,7 +50,7 @@ pub scanned_join : (filter : Option Expr) (table : RefValue Table) (from middle 
     → scanned filter table from middle ++ scanned filter table middle to ≡ scanned filter table from to
 scanned_join filter table = kept_join λ row. meets filter (Row.Stored table row)
 
-rows_stored : (table : RefValue Table) (count : ℕ) → rows_up_to table count ≡ stored table (numbers 0 count)
+pub rows_stored : (table : RefValue Table) (count : ℕ) → rows_up_to table count ≡ stored table (numbers 0 count)
 rows_stored _ zero = refl
 rows_stored table (suc count) =
     ap (◌++ [ Row.Stored table count ]) (rows_stored table count)
@@ -58,7 +64,7 @@ all_scanned filter table count =
     ap (λ count. stored table (keep (λ row. meets filter (Row.Stored table row)) (numbers 0 count))) (sub-zero count)
     ∙ sym (ap (keep (meets filter)) (rows_stored table count) ∙ keep_map (meets filter) (Row.Stored table) (numbers 0 count))
 
-holds_both : (a b : Expr) (row : Row) → holds (Expr.And a b) row ≡ (holds a row && holds b row)
+pub holds_both : (a b : Expr) (row : Row) → holds (Expr.And a b) row ≡ (holds a row && holds b row)
 holds_both a b row = both_true (eval a row) (eval b row)
   where
     both_true : (x y : Value)

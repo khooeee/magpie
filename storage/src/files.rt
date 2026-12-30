@@ -5,7 +5,7 @@ use std::fs::OpenOptions;
 use std::io::Write;
 
 /// Changes whenever tables are stored in another way. The first tables had no format file.
-pub const FORMAT: &str = "2\n";
+pub const FORMAT: &str = "3\n";
 
 pub fn table_dir(db: &str, table: &str) -> String {
     format!("{}/{}", db, table.to_ascii_lowercase())

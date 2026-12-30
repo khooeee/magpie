@@ -6,8 +6,12 @@ mod Keys ⦃this_target : ThisTarget⦄ where
 from Rattle.core.specs.Lemmas.Traits.Cmp use list_ties
 from Rattle.core.specs.Traits.Cmp use is_eq, nat_cmp
 from Rattle.engine.crate.needs use
-    keys-deciding-loop-key-preserved-goal, keys-deciding-returns-goal, keys-is_same-returns-in-Some-goal
+    keys-deciding-loop-key-preserved-goal, keys-deciding-returns-goal, keys-is_same-returns-in-Some-goal,
+    keys-is_same-returns-then-have_same_place-goal
+from Rattle.engine.specs.Expressions use eval
 from Rattle.engine.specs.Lemmas.Deciding use all_decided, key_decided, key_first, key_found
+from Rattle.engine.specs.Lemmas.Keys use key_laws
+from Rattle.engine.types use row-Row as Row
 from std.List use [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Logic use inl, inr
 from std.Path use refl
@@ -42,3 +46,8 @@ keys-deciding-returns facts table one other =
 -- Texts are equal if their bytes are.
 pub keys-is_same-returns-in-Some {𝓁} : keys-is_same-returns-in-Some-goal {𝓁}
 keys-is_same-returns-in-Some facts = grind (list_ties (λ x y. is_eq (nat_cmp x y)) nat_cmp (λ _ _. refl))
+
+-- Rows that share a stored text have the same one.
+pub keys-is_same-returns-then-have_same_place {𝓁} : keys-is_same-returns-then-have_same_place-goal {𝓁}
+keys-is_same-returns-then-have_same_place facts =
+    grind (key_laws.refl [ eval facts.args.key.now (Row.Stored facts.args.table facts.args.one) ])

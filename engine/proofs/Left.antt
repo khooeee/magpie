@@ -1,0 +1,39 @@
+-- The rows that the filter leaves are enough.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Left ⦃this_target : ThisTarget⦄ where
+
+from Rattle.engine.crate.needs use left-choose_left-returns-goal, left-run_left-returns-goal
+from Rattle.engine.specs.Best use AreChosen
+from Rattle.engine.specs.Lemmas.Leaving use left_answers
+from Rattle.engine.specs.Lemmas.Picking use first_are_chosen, same_picked
+from Rattle.engine.specs.Left use first_chosen, number_in, unfiltered
+from Rattle.engine.specs.Answer use IsAnswer
+from Rattle.std.specs.Lemmas.Hashed use by_option
+from Rattle.engine.types use column-Table as Table
+from RattleOwnership.References use RefValue
+from std.List use map
+from std.Logic use inl, inr
+from std.Path use ap, subst, sym, ◌∙◌
+
+pub left-choose_left-returns {𝓁} : left-choose_left-returns-goal {𝓁}
+left-choose_left-returns facts whole rows has are is_none =
+    let query = facts.args.query.old in
+    let (taken, needs) = facts.take_filter.ensures.value in
+    subst (AreChosen query whole)
+      (sym
+        (ap (map (number_in rows)) (facts.choose.ensures.value ∙ ap (λ query. first_chosen query facts.args.left) taken)
+          ∙ same_picked facts.args.read.now query facts.args.left whole rows is_none needs has are))
+      (first_are_chosen query whole is_none)
+
+pub left-run_left-returns {𝓁} : left-run_left-returns-goal {𝓁}
+left-run_left-returns facts whole rows has are_left =
+    let query = facts.args.query.old in
+    let table : RefValue Table = record { now = facts.args.left.old } in
+    let (taken, needs) = facts.take_filter.ensures.value in
+    elim (by_option query.grouping) [
+      | inl is_none ↦ absurd (grind is_none)
+      | inr (grouping, is_grouping) ↦
+          left_answers facts.args.read.now query grouping table whole rows facts.run.result is_grouping needs has are_left
+            (subst (λ query. IsAnswer query table facts.run.result) taken facts.run.ensures.value)
+    ]

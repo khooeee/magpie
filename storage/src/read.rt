@@ -1,12 +1,12 @@
 //! Reads a table's columns.
 
 use crate::blocks::Blocks;
-use crate::cells::{numbers_at, texts_at};
 use crate::files::{FORMAT, blocks_file, check_name, data_file, exists, format_file, read_text, table_dir};
+use crate::numbers::read_numbers;
+use crate::piece::{Piece, all_pieces, pieces_of};
+use crate::texts::read_texts;
 use engine::{Column, Table};
-use packing::Number;
 use sql::{ColType, Schema, parse_create_table};
-use std::lang::rust::native::thread::join;
 
 /// A table whose columns aren't read yet.
 pub struct StoredTable {
@@ -32,78 +32,47 @@ pub fn open_table(db: &str, name: &str) -> Result<StoredTable, String> {
 }
 
 impl StoredTable {
-    fn open(&self, i: usize, are_texts: bool) -> std::io::Result<Blocks> {
-        let index = std::fs::read(&blocks_file(&self.dir, i))?;
-        Blocks::open(&data_file(&self.dir, i), &index, self.rows, are_texts)
-    }
-
-    /// All of a column's items, or just those in some rows.
-    fn read_numbers<T: Number + Send + 'static>(&self, i: usize, rows: Option<&[usize]>) -> std::io::Result<Vec<T>> {
-        let blocks = self.open(i, false)?;
-        match rows {
-            Some(rows) => numbers_at(&blocks, rows),
-            None => blocks.numbers(),
+    pub(crate) fn wrong(&self, i: usize, error: std::io::Error) -> String {
+        let name = &self.schema.columns[i].name;
+        match error.kind() {
+            std::io::ErrorKind::InvalidData => format!("column '{}' in {} is damaged", name, self.dir),
+            _ => format!("cannot read column '{}' in {}: {}", name, self.dir, error),
         }
     }
 
-    fn read_texts(&self, i: usize, rows: Option<&[usize]>) -> std::io::Result<(Vec<u8>, Vec<u64>)> {
-        let blocks = self.open(i, true)?;
-        match rows {
-            Some(rows) => texts_at(&blocks, rows),
-            None => blocks.texts(),
-        }
+    pub(crate) fn open(&self, i: usize) -> Result<Blocks, String> {
+        let index = std::fs::read(&blocks_file(&self.dir, i)).map_err(|error| self.wrong(i, error))?;
+        let are_texts = self.schema.columns[i].kind == ColType::Text;
+        Blocks::open(&data_file(&self.dir, i), &index, self.rows, are_texts).map_err(|error| self.wrong(i, error))
     }
 
-    fn read_column(&self, i: usize, rows: Option<&[usize]>) -> Result<Column, String> {
-        let column = &self.schema.columns[i];
-        let wrong = |error: std::io::Error| match error.kind() {
-            std::io::ErrorKind::InvalidData => format!("column '{}' in {} is damaged", column.name, self.dir),
-            _ => format!("cannot read column '{}' in {}: {}", column.name, self.dir, error),
+    fn read_column(&self, i: usize, pieces: &[Piece]) -> Result<Column, String> {
+        let blocks = self.open(i)?;
+        let read = match self.schema.columns[i].kind {
+            ColType::Int16 => read_numbers(&blocks, pieces).map(Column::Int16),
+            ColType::Int32 => read_numbers(&blocks, pieces).map(Column::Int32),
+            ColType::Int64 => read_numbers(&blocks, pieces).map(Column::Int64),
+            ColType::Date => read_numbers(&blocks, pieces).map(Column::Date),
+            ColType::Timestamp => read_numbers(&blocks, pieces).map(Column::Timestamp),
+            ColType::Text => read_texts(&blocks, pieces).map(Column::Text),
         };
-        Ok(match column.kind {
-            ColType::Int16 => Column::Int16(self.read_numbers(i, rows).map_err(wrong)?),
-            ColType::Int32 => Column::Int32(self.read_numbers(i, rows).map_err(wrong)?),
-            ColType::Int64 => Column::Int64(self.read_numbers(i, rows).map_err(wrong)?),
-            ColType::Date => Column::Date(self.read_numbers(i, rows).map_err(wrong)?),
-            ColType::Timestamp => Column::Timestamp(self.read_numbers(i, rows).map_err(wrong)?),
-            ColType::Text => {
-                let (data, ends) = self.read_texts(i, rows).map_err(wrong)?;
-                Column::Text(data, ends)
-            }
-        })
+        read.map_err(|error| self.wrong(i, error))
     }
 
-    /// The columns with these numbers, read at the same time.
-    fn read_columns(&self, wanted: &[usize], rows: Option<&[usize]>) -> Result<Vec<Column>, String> {
-        if wanted.len() < 2 {
-            return wanted.iter().map(|i| self.read_column(*i, rows)).collect();
+    /// Reads just the wanted rows of the columns in these slots. The table has only these rows, in this order.
+    pub fn read_pieces(&self, slots: &[usize], pieces: &[Piece]) -> Result<Table, String> {
+        let mut columns = Vec::with_capacity(self.schema.columns.len());
+        for i in 0..self.schema.columns.len() {
+            columns.push(if slots.contains(&i) { self.read_column(i, pieces)? } else { Column::Unread });
         }
-        let (first, second) = wanted.split_at(wanted.len() / 2);
-        let (first, second) = join(|| self.read_columns(first, rows), || self.read_columns(second, rows));
-        let mut columns = first?;
-        columns.extend(second?);
-        Ok(columns)
+        Ok(Table { columns, rows: pieces.iter().map(|piece| piece.count()).sum() })
     }
 
-    fn read_slots(&self, slots: &[usize], rows: Option<&[usize]>) -> Result<Vec<Column>, String> {
-        let count = self.schema.columns.len();
-        let wanted: Vec<usize> = (0..count).filter(|i| slots.contains(i)).collect();
-        let mut found = self.read_columns(&wanted, rows)?.into_iter();
-        let mut columns = Vec::with_capacity(count);
-        for i in 0..count {
-            let column = if slots.contains(&i) { found.next() } else { None };
-            columns.push(column.unwrap_or(Column::Unread));
-        }
-        Ok(columns)
-    }
-
-    /// Reads just the columns in these slots.
     pub fn read_table(&self, slots: &[usize]) -> Result<Table, String> {
-        Ok(Table { columns: self.read_slots(slots, None)?, rows: self.rows })
+        self.read_pieces(slots, &all_pieces(self.rows))
     }
 
-    /// Reads just these rows of those columns. The table has only these, in this order.
     pub fn read_rows(&self, slots: &[usize], rows: &[usize]) -> Result<Table, String> {
-        Ok(Table { columns: self.read_slots(slots, Some(rows))?, rows: rows.len() })
+        self.read_pieces(slots, &pieces_of(self.rows, rows))
     }
 }

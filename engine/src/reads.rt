@@ -1,0 +1,60 @@
+//! Which columns an expression reads.
+
+use crate::expr::Expr;
+use crate::plan::Agg;
+
+ghost { from Rattle.core.specs.Sequences.Sorting use Each };
+
+/// Does the expression read only these columns?
+pub fn reads_only(expr: &Expr, read: &[bool]) -> bool
+    ensures { result ≡ true → specs.Reads read.now expr.now }
+{
+    match expr {
+        Expr::Slot(slot) => match read.get(*slot) {
+            Some(is) => *is,
+            None => false,
+        },
+        Expr::Constant(_) => true,
+        Expr::Compare(_, a, b) => reads_only(a, read) && reads_only(b, read),
+        Expr::And(a, b) => reads_only(a, read) && reads_only(b, read),
+        Expr::Or(a, b) => reads_only(a, read) && reads_only(b, read),
+        Expr::Arith(_, a, b) => reads_only(a, read) && reads_only(b, read),
+        Expr::Not(a) => reads_only(a, read),
+        Expr::Like(a, _) => reads_only(a, read),
+        Expr::KeepPart(a, _) => reads_only(a, read),
+        Expr::IsIn(a, _) => reads_only(a, read),
+        Expr::Call(_, a) => reads_only(a, read),
+        Expr::Choose(condition, yes, no) => reads_only(condition, read) && reads_only(yes, read) && reads_only(no, read),
+    }
+}
+
+pub fn reads_if_any(expr: &Option<Expr>, read: &[bool]) -> bool
+    ensures { result ≡ true → specs.ReadsIfAny read.now expr.now }
+{
+    match expr {
+        Some(expr) => reads_only(expr, read),
+        None => true,
+    }
+}
+
+pub fn all_read(exprs: &[Expr], read: &[bool]) -> bool
+    ensures { result ≡ true → Each (specs.Reads read.now) exprs.now }
+{
+    for expr in exprs {
+        if !reads_only(expr, read) {
+            return false;
+        }
+    }
+    true
+}
+
+pub fn arguments_read(aggs: &[Agg], read: &[bool]) -> bool
+    ensures { result ≡ true → specs.ArgumentsRead read.now aggs.now }
+{
+    for agg in aggs {
+        if !reads_only(&agg.argument, read) {
+            return false;
+        }
+    }
+    true
+}

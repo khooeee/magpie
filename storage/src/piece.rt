@@ -1,0 +1,112 @@
+//! Blocks that are read together, and which of their rows are wanted.
+
+use crate::builder::BLOCK;
+
+/// A thread reads so many blocks at once.
+const TOGETHER: usize = 16;
+
+/// Some blocks that follow one another.
+pub struct Piece {
+    pub from: usize,
+    pub to: usize,
+    /// How many rows the table has.
+    all: usize,
+    /// The rows that are wanted, or `None` for all.
+    pub rows: Option<Vec<usize>>,
+}
+
+impl Piece {
+    fn first_row(&self) -> usize {
+        self.from * BLOCK
+    }
+
+    fn end_row(&self) -> usize {
+        self.all.min(self.to * BLOCK)
+    }
+
+    /// The same blocks with just these rows, which have to rise.
+    pub fn with_rows(&self, rows: Vec<usize>) -> Piece {
+        let are_all = rows.len() == self.end_row() - self.first_row();
+        Piece { from: self.from, to: self.to, all: self.all, rows: if are_all { None } else { Some(rows) } }
+    }
+
+    /// How many rows are wanted.
+    pub fn count(&self) -> usize {
+        match &self.rows {
+            Some(rows) => rows.len(),
+            None => self.end_row() - self.first_row(),
+        }
+    }
+
+    /// The number that the table gives to one of the wanted rows.
+    pub fn number(&self, i: usize) -> usize {
+        match &self.rows {
+            Some(rows) => rows[i],
+            None => self.first_row() + i,
+        }
+    }
+
+    /// Each block that has wanted rows, and how many.
+    pub fn blocks(&self) -> Vec<(usize, usize)> {
+        let rows = match &self.rows {
+            Some(rows) => rows,
+            None => return (self.from..self.to).map(|block| (block, BLOCK.min(self.all - block * BLOCK))).collect(),
+        };
+        let (mut found, mut done) = (Vec::new(), 0);
+        while done < rows.len() {
+            let block = rows[done] / BLOCK;
+            let count = rows[done..].iter().take_while(|row| **row / BLOCK == block).count();
+            found.push((block, count));
+            done += count;
+        }
+        found
+    }
+}
+
+/// All the rows of a table.
+pub fn all_pieces(rows: usize) -> Vec<Piece> {
+    let blocks = rows.div_ceil(BLOCK);
+    let starts = (0..blocks).step_by(TOGETHER);
+    starts.map(|from| Piece { from, to: blocks.min(from + TOGETHER), all: rows, rows: None }).collect()
+}
+
+/// Do these have all the blocks of a table, one after the other?
+pub fn are_all(pieces: &[Piece], rows: usize) -> bool {
+    let (first, last) = match (pieces.first(), pieces.last()) {
+        (Some(first), Some(last)) => (first, last),
+        _ => return false,
+    };
+    first.from == 0 && last.to == rows.div_ceil(BLOCK) && pieces.windows(2).all(|pair| pair[0].to == pair[1].from)
+}
+
+/// Just these rows of a table, in any order.
+pub fn pieces_of(all: usize, rows: &[usize]) -> Vec<Piece> {
+    rows.chunks(BLOCK).map(|rows| Piece { from: 0, to: 0, all, rows: Some(rows.to_vec()) }).collect()
+}
+
+/// The numbers that the table gives to some of the wanted rows, which go by their place among all of those.
+pub fn numbers_of(pieces: &[Piece], rows: &[usize]) -> Vec<usize> {
+    let mut ends = Vec::with_capacity(pieces.len());
+    let mut end = 0;
+    for piece in pieces {
+        end += piece.count();
+        ends.push(end);
+    }
+    let mut numbers = Vec::with_capacity(rows.len());
+    for row in rows {
+        let place = ends.partition_point(|end| *end <= *row);
+        numbers.push(pieces[place].number(*row + pieces[place].count() - ends[place]));
+    }
+    numbers
+}
+
+/// Splits what belongs to the wanted rows of these pieces.
+pub fn split_by<'a, T>(pieces: &[Piece], mut items: &'a mut [T]) -> Vec<&'a mut [T]> {
+    let mut parts = Vec::with_capacity(pieces.len());
+    for piece in pieces {
+        let (part, rest) = items.split_at_mut(piece.count());
+        parts.push(part);
+        items = rest;
+    }
+    parts
+}

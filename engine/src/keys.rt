@@ -1,6 +1,6 @@
 //! When two rows have the same key, for `GROUP BY`.
 
-use crate::column::{Column, Table, text_at};
+use crate::column::{Column, Table};
 use crate::eval::value_of;
 use crate::expr::Expr;
 use crate::row::Row;
@@ -97,7 +97,8 @@ pub fn is_same(key: &Expr, table: &Table, one: usize, other: usize) -> bool
         Some(Column::Int16(items)) => return is_same_whole(items, one, other),
         Some(Column::Int32(items)) => return is_same_whole(items, one, other),
         Some(Column::Int64(items)) => return is_same_whole(items, one, other),
-        Some(Column::Text(bytes, ends)) => match (text_at(bytes, ends, one), text_at(bytes, ends, other)) {
+        Some(Column::Text(texts)) if texts.have_same_place(one, other) => return true,
+        Some(Column::Text(texts)) => match (texts.at(one), texts.at(other)) {
             (Some(x), Some(y)) => return x == y,
             _ => {}
         },

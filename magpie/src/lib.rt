@@ -2,6 +2,7 @@
 
 #![dialect(Rust)]
 
+mod filter;
 mod format;
 mod prepare;
 mod render;

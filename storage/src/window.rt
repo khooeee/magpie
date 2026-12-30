@@ -1,0 +1,104 @@
+//! A table in memory that holds one block at a time, and of that only the columns that were asked for.
+
+use crate::blocks::{Blocks, damaged};
+use crate::builder::BLOCK;
+use crate::read::StoredTable;
+use engine::{Column, Listed, Table};
+use packing::{Number, Texts, unpack_numbers};
+use sql::ColType;
+
+pub struct Window<'a> {
+    stored: &'a StoredTable,
+    columns: Vec<Option<Blocks>>,
+    /// Which block each column has.
+    holds: Vec<usize>,
+    pub table: Table,
+    block: usize,
+    bytes: Vec<u8>,
+    texts: Texts,
+}
+
+const NOTHING: usize = usize::MAX;
+
+fn unpack<T: Number>(bytes: &[u8], count: usize, items: &mut Vec<T>) -> Option<()> {
+    items.resize(count, T::narrow(0));
+    unpack_numbers(bytes, items)?;
+    Some(())
+}
+
+/// Moves a block of texts into a column, and the room that this had back.
+fn show_texts(texts: &mut Texts, listed: &mut Listed) {
+    std::mem::swap(&mut texts.joined, &mut listed.bytes);
+    listed.places.clear();
+    listed.places.extend(texts.codes.iter().map(|code| *code as u32));
+    listed.ends.clear();
+    listed.ends.extend(texts.starts[1..].iter().map(|end| *end as u64));
+}
+
+impl<'a> Window<'a> {
+    pub fn new(stored: &'a StoredTable) -> Window<'a> {
+        let count = stored.schema.columns.len();
+        let mut table = Table { columns: Vec::with_capacity(count), rows: 0 };
+        let mut columns = Vec::with_capacity(count);
+        for column in &stored.schema.columns {
+            table.columns.push(match column.kind {
+                ColType::Int16 => Column::Int16(Vec::new()),
+                ColType::Int32 => Column::Int32(Vec::new()),
+                ColType::Int64 => Column::Int64(Vec::new()),
+                ColType::Date => Column::Date(Vec::new()),
+                ColType::Timestamp => Column::Timestamp(Vec::new()),
+                ColType::Text => Column::Text(Listed { places: Vec::new(), bytes: Vec::new(), ends: Vec::new() }),
+            });
+            columns.push(None);
+        }
+        let holds = vec![NOTHING; count];
+        Window { stored, columns, holds, table, block: NOTHING, bytes: Vec::new(), texts: Texts::new() }
+    }
+
+    /// The number that the stored table gives to the first row of the block.
+    pub fn first_row(&self) -> usize {
+        self.block * BLOCK
+    }
+
+    pub fn move_to(&mut self, block: usize) {
+        self.block = block;
+        self.table.rows = BLOCK.min(self.stored.rows - block * BLOCK);
+    }
+
+    fn read_block(&mut self, i: usize) -> std::io::Result<()> {
+        let blocks = match &self.columns[i] {
+            Some(blocks) => blocks,
+            None => return Err(damaged()),
+        };
+        blocks.read(self.block, &mut self.bytes)?;
+        let (bytes, count) = (&self.bytes, self.table.rows);
+        let done = match &mut self.table.columns[i] {
+            Column::Int16(items) => unpack(bytes, count, items),
+            Column::Int32(items) => unpack(bytes, count, items),
+            Column::Int64(items) => unpack(bytes, count, items),
+            Column::Date(items) => unpack(bytes, count, items),
+            Column::Timestamp(items) => unpack(bytes, count, items),
+            Column::Text(listed) => {
+                self.texts.open(bytes, count).ok_or_else(damaged)?;
+                show_texts(&mut self.texts, listed);
+                Some(())
+            }
+            Column::Unread => None,
+        };
+        done.ok_or_else(damaged)
+    }
+
+    /// Reads the columns in these slots, unless that was done for this block.
+    pub fn read(&mut self, slots: &[usize]) -> Result<(), String> {
+        for i in slots {
+            if self.columns[*i].is_none() {
+                self.columns[*i] = Some(self.stored.open(*i)?);
+            }
+            if self.holds[*i] != self.block {
+                self.read_block(*i).map_err(|error| self.stored.wrong(*i, error))?;
+                self.holds[*i] = self.block;
+            }
+        }
+        Ok(())
+    }
+}

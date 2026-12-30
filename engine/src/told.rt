@@ -55,7 +55,7 @@ fn is_told(key: &Expr, table: &Table, one: usize, other: usize) -> bool
 pub fn savings(key: &Expr, table: &Table) -> usize {
     match key {
         Expr::Slot(slot) => match table.columns.get(*slot) {
-            Some(Column::Text(_, _)) => 0,
+            Some(Column::Text(_)) => 0,
             Some(Column::Unread) => 0,
             Some(_) => 1,
             None => 0,

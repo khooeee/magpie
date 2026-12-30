@@ -11,7 +11,6 @@ use crate::split::best_groups;
 use crate::value::Value;
 
 ghost { from std.List use map };
-ghost { from std.Option use none };
 
 /// How many rows from the first are enough to answer.
 pub fn count_of(query: &Query) -> Option<usize>
@@ -34,9 +33,9 @@ fn page<'r, 'a>(query: &Query, rows: &'r [Candidate<'a>]) -> &'r [Candidate<'a>]
     }
 }
 
-/// The numbers of the rows that answer a query without `GROUP BY`, in order.
+/// The rows that answer a query without `GROUP BY`, in order.
 pub fn choose(query: &Query, table: &Table, threads: usize) -> Vec<usize>
-    ensures { query.now.grouping ≡ none → specs.AreChosen query.now table result }
+    ensures { result ≡ specs.first_chosen query.now table }
 {
     let count = count_of(query);
     let mut best = best_rows(query, table, 0, table.rows, count, threads);

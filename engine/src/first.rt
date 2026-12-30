@@ -6,11 +6,11 @@ use crate::expr::Expr;
 use crate::groups::{Groups, find, no_groups};
 use crate::hashes::hash_rows;
 use crate::keys::deciding;
-use crate::narrow::{are_few, is_quick};
 use crate::place::place_rows;
 use crate::plan::{Grouping, Query};
+use crate::reads::reads_only;
 use crate::run::count_of;
-use crate::scan::{FEWEST, scan};
+use crate::scan::{FEWEST, are_few, scan};
 use crate::slots::slots_in;
 use std::thread::join;
 
@@ -29,7 +29,7 @@ pub fn telling_slots(query: &Query, quick: &[bool]) -> Vec<usize> {
     match (&query.grouping, query.limit) {
         (Some(grouping), Some(_)) => if takes_first(query) {
             for key in &grouping.keys {
-                if is_quick(key, quick) {
+                if reads_only(key, quick) {
                     slots.append(&mut slots_in(key));
                 }
             }
@@ -78,7 +78,7 @@ fn keys_read<'a>(grouping: &'a Grouping, read: &[bool]) -> Vec<&'a Expr>
 {
     let mut found = Vec::new();
     for key in &grouping.keys {
-        if is_quick(key, read) {
+        if reads_only(key, read) {
             found.push(key);
         }
     }

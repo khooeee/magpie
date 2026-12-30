@@ -9,8 +9,8 @@ from Rattle.engine.specs.Expressions use eval, holds
 from Rattle.engine.specs.Progress use known
 from Rattle.engine.specs.Tables use text_at
 from Rattle.engine.types use
-    column-Table as Table, expr-CmpOp as CmpOp, expr-Expr as Expr, row-Row as Row, sum-Known as Known,
-    value-Value as Value
+    column-Table as Table, expr-CmpOp as CmpOp, expr-Expr as Expr, listed-Listed as Listed, row-Row as Row,
+    sum-Known as Known, value-Value as Value
 from RattleGenerated.Prelude use ⊤
 from RattleIntegers.Integer use ℤ
 from RattleOwnership.References use RefValue
@@ -41,9 +41,20 @@ passes_at op whole items other row =
     elim (get_elem? items row) [ none ↦ false | some item ↦ passes op (int_cmp (whole item) other) ]
 
 -- How a column's text compares with another.
-abbrev pub text_passes_at : CmpOp → (bytes ends other : List ℕ) → ℕ → Bool
-text_passes_at op bytes ends other row =
-    is_true (test op (text_at bytes ends row) (Value.Text (record { now = other })))
+abbrev pub text_passes_at : CmpOp → Listed → (other : List ℕ) → ℕ → Bool
+text_passes_at op texts other row = is_true (test op (text_at texts row) (Value.Text (record { now = other })))
+
+-- Rows whose texts are in the same place pass or fail together.
+abbrev pub SameWherePlaced : (places : List ℕ) → (test : ℕ → Bool) → Type 0
+SameWherePlaced places test = (one other : ℕ) → get_elem? places one ≡ get_elem? places other → test one ≡ test other
+
+-- What is known of a place is true of all the rows that have it.
+abbrev pub TellTests : (places : List ℕ) → (test : ℕ → Bool) → (known : List (Option Bool)) → Type 0
+TellTests places test known =
+    (row place : ℕ) (passes : Bool)
+    → get_elem? places row ≡ some place
+    → get_elem? known place ≡ some (some passes)
+    → test row ≡ passes
 
 -- Every value is a whole number or null.
 abbrev pub is_whole : Value → Bool

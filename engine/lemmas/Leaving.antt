@@ -1,0 +1,159 @@
+-- With `GROUP BY`, the rows that a filter leaves have the answer of the whole table.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
+from Rattle.core.specs.Sequences.Sorting use Each
+from Rattle.engine.specs.Aggregates use aggregate, distinct, keep
+from Rattle.engine.specs.Answer use
+    IsAnswer, IsOrdered, aggregates, group_row, grouped, groups, groups_with, has_key, meets, rows_up_to, same_key, to_order
+from Rattle.engine.specs.Expressions use eval, eval_all
+from Rattle.engine.specs.First use AgreeWhere, Reads
+from Rattle.engine.specs.Left use AreLeft, HasRows, NeedsOnly, NeedsWith, unfiltered
+from Rattle.engine.specs.Lemmas.Lists use keep_all
+from Rattle.engine.specs.Lemmas.Scanning use all_scanned, first_number, rows_stored
+from Rattle.engine.specs.Marks use ArgumentsRead
+from Rattle.engine.specs.Scanning use numbers, stored
+from Rattle.engine.types use
+    column-Table as Table, expr-Expr as Expr, plan-Agg as Agg, plan-Grouping as Grouping, plan-Query as Query,
+    row-Row as Row, value-Value as Value
+from RattleGenerated.Prelude use ⊤
+from RattleOwnership.References use RefValue
+from native.List use get_elem?, length
+from std.Bool use Bool, true
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use none, some
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- Two lists of rows have the same, one by one, in the columns that were read.
+abbrev Agree : (read : List Bool) → (some_rows others : List Row) → Type 0
+Agree _ [] [] = ⊤
+Agree read (one ∷ rest) (other ∷ more) = AgreeWhere read one other × Agree read rest more
+Agree _ _ _ = ⊥
+
+mod _ (read : List Bool) where
+  -- ---- What agreeing rows have in common
+
+  same_all : (exprs : List Expr) (one other : Row) → Each (Reads read) exprs → AgreeWhere read one other
+      → eval_all exprs one ≡ eval_all exprs other
+  same_all [] _ _ _ _ = refl
+  same_all (expr ∷ rest) one other reads agree = ap₂ (◌∷◌) (reads.0 one other agree) (same_all rest one other reads.1 agree)
+
+  same_keys : (keys : List Expr) → Each (Reads read) keys → (some_rows others : List Row) → Agree read some_rows others
+      → map (eval_all keys) some_rows ≡ map (eval_all keys) others
+  same_keys _ _ [] [] _ = refl
+  same_keys _ _ [] (_ ∷ _) never = absurd never
+  same_keys _ _ (_ ∷ _) [] never = absurd never
+  same_keys keys reads (one ∷ rest) (other ∷ more) it =
+      ap₂ (◌∷◌) (same_all keys one other reads it.0) (same_keys keys reads rest more it.1)
+
+  same_values : (expr : Expr) → Reads read expr → (some_rows others : List Row) → Agree read some_rows others
+      → map (eval expr) some_rows ≡ map (eval expr) others
+  same_values _ _ [] [] _ = refl
+  same_values _ _ [] (_ ∷ _) never = absurd never
+  same_values _ _ (_ ∷ _) [] never = absurd never
+  same_values expr reads (one ∷ rest) (other ∷ more) it =
+      ap₂ (◌∷◌) (reads one other it.0) (same_values expr reads rest more it.1)
+
+  same_aggregates : (aggs : List Agg) → ArgumentsRead read aggs → (some_rows others : List Row) → Agree read some_rows others
+      → aggregates aggs some_rows ≡ aggregates aggs others
+  same_aggregates [] _ _ _ _ = refl
+  same_aggregates (agg ∷ rest) reads some_rows others it =
+      ap₂ (λ values more. aggregate agg.function values ∷ more) (same_values agg.argument reads.0 some_rows others it)
+        (same_aggregates rest reads.1 some_rows others it)
+
+  kept_agree : (test : Row → Bool) → ((one other : Row) → AgreeWhere read one other → test one ≡ test other)
+      → (some_rows others : List Row)
+      → Agree read some_rows others
+      → Agree read (keep test some_rows) (keep test others)
+  kept_agree _ _ [] [] _ = tt
+  kept_agree _ _ [] (_ ∷ _) never = absurd never
+  kept_agree _ _ (_ ∷ _) [] never = absurd never
+  kept_agree test same (one ∷ rest) (other ∷ more) it =
+      let later = kept_agree test same rest more it.1 in
+      by_bool (test one)
+        (λ e. subst (λ kept. Agree read kept (keep test (other ∷ more))) {x = one ∷ keep test rest} (grind e)
+          (subst (Agree read (one ∷ keep test rest)) {x = other ∷ keep test more} (grind (e, same one other it.0)) (it.0, later)))
+        λ e. subst (λ kept. Agree read kept (keep test (other ∷ more))) {x = keep test rest} (grind e)
+          (subst (Agree read (keep test rest)) {x = keep test more} (grind (e, same one other it.0)) later)
+
+  -- ---- So they make the same groups
+
+  mod _ (grouping : Grouping) (keys_read : Each (Reads read) grouping.keys) (aggs_read : ArgumentsRead read grouping.aggs)
+      (some_rows others : List Row) (agree : Agree read some_rows others) where
+    same_group : (key : List Value)
+        → group_row grouping key (keep (has_key grouping key) some_rows) ≡ group_row grouping key (keep (has_key grouping key) others)
+    same_group key =
+        ap (key ++◌)
+          (same_aggregates grouping.aggs aggs_read _ _
+            (kept_agree (has_key grouping key) (λ one other it. ap (same_key key) (same_all grouping.keys one other keys_read it))
+              some_rows others agree))
+
+    same_groups_with : (keys : List Expr) → groups_with keys grouping some_rows ≡ groups_with keys grouping others
+    same_groups_with [] = ap (λ values. [ values ]) (same_aggregates grouping.aggs aggs_read some_rows others agree)
+    same_groups_with (_ ∷ _) =
+        (λ i. map (λ key. same_group key i) (distinct same_key (map (eval_all grouping.keys) some_rows)))
+        ∙ ap (λ keys. map (λ key. group_row grouping key (keep (has_key grouping key) others)) (distinct same_key keys))
+          (same_keys grouping.keys keys_read some_rows others agree)
+
+    pub same_groups : groups grouping some_rows ≡ groups grouping others
+    same_groups = same_groups_with grouping.keys
+
+  -- ---- The rows of a table that has only these
+
+  agree_from : (table whole : RefValue Table) (start : ℕ) (rows : List ℕ)
+      → ((place row : ℕ) → get_elem? rows place ≡ some row → AgreeWhere read (Row.Stored table (start + place)) (Row.Stored whole row))
+      → Agree read (stored table (numbers start (length rows))) (stored whole rows)
+  agree_from _ _ _ [] _ = tt
+  agree_from table whole start (row ∷ rest) at =
+      subst (λ places. Agree read (stored table places) (stored whole (row ∷ rest))) (sym (first_number start (length rest)))
+        (subst (λ place. AgreeWhere read (Row.Stored table place) (Row.Stored whole row)) {x = start + 0} omega (at 0 row refl),
+          agree_from table whole (suc start) rest λ place other is.
+            subst (λ place. AgreeWhere read (Row.Stored table place) (Row.Stored whole other)) {x = start + suc place} omega
+              (at (suc place) other is))
+
+  rows_agree : (table whole : RefValue Table) (rows : List ℕ)
+      → HasRows read table whole rows
+      → Agree read (rows_up_to table table.now.rows) (stored whole rows)
+  rows_agree table whole rows (count, at) =
+      subst (λ list. Agree read list (stored whole rows))
+        (sym (rows_stored table table.now.rows ∙ ap (λ count. stored table (numbers 0 count)) count))
+        (agree_from table whole 0 rows λ place row is.
+          subst (λ place. AgreeWhere read (Row.Stored table place) (Row.Stored whole row)) {x = place} omega (at place row is))
+
+  pub left_answers : (query : Query) (grouping : Grouping) (table whole : RefValue Table) (rows : List ℕ) (answer : List (List Value))
+      → query.grouping ≡ some grouping
+      → NeedsOnly read query
+      → HasRows read table whole rows
+      → AreLeft query whole rows
+      → IsAnswer (unfiltered query) table answer
+      → IsAnswer query whole answer
+  left_answers query grouping table whole rows answer is_grouping needs has are_left (ordered, is_ordered, shown) =
+      elim are_left [
+        | inl are ↦
+            (ordered,
+              subst (λ groups. IsOrdered query.order (keep (meets query.having) groups) ordered)
+                (same ∙ ap (grouped query.grouping) (ap (stored whole) are ∙ all_scanned query.filter whole whole.now.rows)) is_ordered,
+              shown)
+        | inr (no_filter, enough) ↦
+            enough answer
+              (ordered,
+                subst (λ groups. IsOrdered query.order (keep (meets query.having) groups) ordered)
+                  (same
+                    ∙ ap (grouped query.grouping)
+                      (sym (ap (λ filter. keep (meets filter) (stored whole rows)) no_filter ∙ keep_all (stored whole rows)))) is_ordered,
+                shown)
+      ]
+    where
+      needed : Each (Reads read) grouping.keys × ArgumentsRead read grouping.aggs
+      needed = subst (NeedsWith read query) is_grouping needs
+
+      all : List Row
+      all = rows_up_to table table.now.rows
+
+      same : grouped query.grouping (keep (meets none) all) ≡ grouped query.grouping (stored whole rows)
+      same =
+          ap (grouped query.grouping) (keep_all all)
+          ∙ ap (λ grouping. grouped grouping all) is_grouping
+          ∙ ap (map _) (same_groups grouping needed.0 needed.1 all (stored whole rows) (rows_agree table whole rows has))
+          ∙ ap (λ grouping. grouped grouping (stored whole rows)) (sym is_grouping)
