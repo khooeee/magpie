@@ -3,14 +3,19 @@
 from RattleGenerated.Prelude use ThisTarget
 mod RoundTrip ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use ◌-◌
+from Prim.Native.Nat use ℕ, ◌-◌
 from Rattle.core.specs.Lemmas.Traits.Clone use length-clones
 from Rattle.packing.crate.needs use
-    round_trip-numbers-returns-goal, round_trip-numbers-returns-in_err-unpack_numbers-goal
-from Rattle.packing.specs.Lemmas.Lists use given_none
+    round_trip-length_at-returns-goal, round_trip-length_at-returns-in_err-open_lengths-goal, round_trip-numbers-returns-goal,
+    round_trip-numbers-returns-in_err-unpack_numbers-goal
+from Rattle.packing.specs.Lemmas.Lists use given, given_none, map_length
+from Rattle.packing.specs.Lemmas.Texts use starts_so
+from Rattle.packing.specs.Steps use IsSqueezed
+from Rattle.packing.specs.Texts use IsTexts, StartsTexts, join
+from RattleOwnership.References use RefValue
 from native.List use length, length-append, length-replicate, length-take, replicate, take
-from std.List use [], append-nil, map, ◌++◌
-from std.Path use ap, sym, ◌∙◌, ◌≡◌
+from std.List use List, [], append-nil, map, ◌++◌
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
 
 pub round_trip-numbers-returns-in_err-unpack_numbers {𝓁} : round_trip-numbers-returns-in_err-unpack_numbers-goal {𝓁}
 round_trip-numbers-returns-in_err-unpack_numbers g facts =
@@ -41,3 +46,32 @@ round_trip-numbers-returns g facts =
       facts.deref.ensures.value ∙ is ∙ ap (◌++ block) facts.new-bytes.ensures.value ∙ sym (append-nil block) in
     let back = facts.unpack_numbers.ensures.value block [] facts.args.items.now bytes packed (sym room) in
     ap (map g.T-Number.whole) (sym facts.deref_mut.ensures.after) ∙ back.1
+
+mod _ (texts : List (RefValue (List ℕ))) (bytes : List ℕ) where
+  abbrev their : List (List ℕ)
+  their = map (λ text. text.now) texts
+
+  -- The start of the packed bytes, which are all that there is.
+  packed_start : (old new block : List ℕ) → old ≡ [] → new ≡ old ++ block → bytes ≡ new → IsTexts block their
+      → (listed : List (List ℕ)) × (third : List ℕ) × StartsTexts bytes third listed their × IsSqueezed third (join listed)
+  packed_start old new block none is same are =
+      starts_so bytes their (subst (λ bytes. IsTexts bytes their) (sym (same ∙ is ∙ ap (◌++ block) none)) are)
+
+pub round_trip-length_at-returns-in_err-open_lengths {𝓁} : round_trip-length_at-returns-in_err-open_lengths-goal {𝓁}
+round_trip-length_at-returns-in_err-open_lengths facts text at =
+    let texts = facts.args.texts.now in
+    let (block , is , are) = facts.pack_texts.ensures.value in
+    let (listed , third , start , _) =
+      packed_start texts facts.deref.result.now _ _ block facts.new-bytes.ensures.value is facts.deref.ensures.value are in
+    absurd (given_none (facts.open_lengths.ensures.value listed (their texts []) third start
+      (map_length (λ text. text.now) texts ∙ sym facts.len.ensures.value)) facts.in_err-open_lengths.is)
+
+pub round_trip-length_at-returns {𝓁} : round_trip-length_at-returns-goal {𝓁}
+round_trip-length_at-returns facts text at =
+    let texts = facts.args.texts.now in
+    let (block , is , are) = facts.pack_texts.ensures.value in
+    let (listed , third , start , _) =
+      packed_start texts facts.deref.result.now _ _ block facts.new-bytes.ensures.value is facts.deref.ensures.value are in
+    let (_ , has) = given (facts.open_lengths.ensures.value listed (their texts []) third start
+      (map_length (λ text. text.now) texts ∙ sym facts.len.ensures.value)) facts.in_ok-open_lengths.is in
+    facts.length_at.ensures.value listed (their texts []) text has at

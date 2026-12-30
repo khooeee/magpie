@@ -2,11 +2,12 @@
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌<◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_set_other, at_set_same, same_or_not
-from Rattle.engine.specs.Conditions use is_true
+from Rattle.engine.specs.Expressions use eval
 from Rattle.engine.specs.First use AgreeWhere, Reads
-from Rattle.engine.specs.Scanning use SameWherePlaced, TellTests, holds_at
+from Rattle.engine.specs.Scanning use SameWherePlaced, TellTests
 from Rattle.engine.types use
-    column-Column as Column, column-Table as Table, expr-Expr as Expr, listed-Listed as Listed, row-Row as Row
+    column-Column as Column, column-Table as Table, expr-Expr as Expr, listed-Listed as Listed, row-Row as Row,
+    value-Value as Value
 from RattleOwnership.References use RefValue
 from native.List use get_elem?, length, replicate, set
 from std.Bool use Bool, false, true
@@ -34,14 +35,20 @@ only_one (suc count) (suc slot) (suc i) at = ap suc (only_one count slot i at)
 pub same_where_placed : (condition : Expr) (table : RefValue Table) (slot count : ℕ) (texts : Listed)
     → get_elem? table.now.columns slot ≡ some (Column.Text texts)
     → Reads (set (replicate count false) slot true) condition
-    → SameWherePlaced texts.places (holds_at condition table)
+    → SameWherePlaced texts.places λ row. eval condition (Row.Stored table row)
 same_where_placed condition table slot count texts is reads one other same =
-    ap is_true (reads (Row.Stored table one) (Row.Stored table other) agree)
+    reads (Row.Stored table one) (Row.Stored table other) agree
   where
     agree : AgreeWhere (set (replicate count false) slot true) (Row.Stored table one) (Row.Stored table other)
     agree i at = grind (only_one count slot i at, is, same)
 
 -- ---- What is known of the places
+
+-- So does what is made of its value.
+pub same_made : {A : Type 0} (places : List ℕ) (value : ℕ → Value) (make : Value → A)
+    → SameWherePlaced places value
+    → SameWherePlaced places λ row. make (value row)
+same_made _ _ make same one other e = ap make (same one other e)
 
 pub none_known : (places : List ℕ) (test : ℕ → Bool) (count : ℕ) (known : List (Option Bool))
     → known ≡ replicate count none

@@ -1,0 +1,44 @@
+//! Reads the lengths of a column of texts, without the texts themselves.
+
+use crate::blocks::{Blocks, damaged};
+use crate::builder::BLOCK;
+use crate::piece::{Piece, split_by};
+use crate::share::share_out;
+use packing::Texts;
+
+/// The lengths come first in a block, and nearly always within so many bytes.
+const START: usize = 32768;
+
+/// Unpacks the lengths of a block.
+pub fn open_lengths(blocks: &Blocks, block: usize, bytes: &mut Vec<u8>, texts: &mut Texts) -> std::io::Result<()> {
+    let count = blocks.rows_in(block);
+    blocks.read_start(block, START, bytes)?;
+    if texts.open_lengths(bytes, count).is_none() {
+        blocks.read(block, bytes)?;
+        texts.open_lengths(bytes, count).ok_or_else(damaged)?;
+    }
+    Ok(())
+}
+
+/// Fills `into` with the lengths of the wanted rows of a piece.
+fn fill(blocks: &Blocks, piece: &Piece, room: &mut (Vec<u8>, Texts), mut into: &mut [i32]) -> std::io::Result<()> {
+    let mut done = 0;
+    for (block, count) in piece.blocks() {
+        let (part, rest) = into.split_at_mut(count);
+        into = rest;
+        open_lengths(blocks, block, &mut room.0, &mut room.1)?;
+        for (i, length) in part.iter_mut().enumerate() {
+            *length = room.1.length_at(piece.number(done + i) % BLOCK).ok_or_else(damaged)?;
+        }
+        done += count;
+    }
+    Ok(())
+}
+
+pub fn read_lengths(blocks: &Blocks, pieces: &[Piece]) -> std::io::Result<Vec<i32>> {
+    let mut lengths = vec![0; pieces.iter().map(|piece| piece.count()).sum()];
+    let tasks = pieces.iter().zip(split_by(pieces, &mut lengths)).collect();
+    let done = share_out(tasks, || (Vec::new(), Texts::new()), |room, (piece, part)| fill(blocks, piece, room, part));
+    done.into_iter().collect::<std::io::Result<()>>()?;
+    Ok(lengths)
+}

@@ -1,0 +1,75 @@
+-- Lengths of texts as columns of their own.
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌
+from Rattle.engine.specs.Expressions use eval, eval_all
+from Rattle.engine.specs.Left use first_chosen
+from Rattle.engine.specs.Marks use AnswersToo
+from Rattle.engine.specs.Scanning use stored
+from Rattle.engine.specs.Tables use slot
+from Rattle.engine.types use
+    column-Table as Table, expr-Expr as Expr, plan-Agg as Agg, plan-Grouping as Grouping, plan-OrderKey as OrderKey,
+    plan-Query as Query, row-Row as Row, value-Value as Value
+from RattleGenerated.Prelude use ⊤
+from RattleIntegers.Integer use pos
+from RattleOwnership.References use RefValue
+from native.List use get_elem?, length
+from std.Bool use Bool, true
+from std.List use List, [], map, ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- The length of a text, or null for null.
+abbrev pub IsLengthOf : (text its_length : Value) → Type 0
+IsLengthOf text its_length =
+    ((text ≡ Value.Null) × (its_length ≡ Value.Null))
+    ⊎ ((bytes : RefValue (List ℕ)) × (text ≡ Value.Text bytes) × (its_length ≡ Value.Int (pos (length bytes.now))))
+
+-- The wider table has the same rows. After the columns come as many again, with the lengths of those marked as texts.
+abbrev pub HasLengths : (texts : List Bool) → (table wider : RefValue Table) → Type 0
+HasLengths texts table wider =
+    (wider.now.rows ≡ table.now.rows)
+    × ((row i : ℕ) → i < length texts → slot (Row.Stored wider row) i ≡ slot (Row.Stored table row) i)
+    × ((row i : ℕ) → get_elem? texts i ≡ some true
+      → IsLengthOf (slot (Row.Stored table row) i) (slot (Row.Stored wider row) (length texts + i)))
+
+-- ---- What an expression comes to there
+
+abbrev pub Measures : (texts : List Bool) → (new old : Expr) → Type 0
+Measures texts new old =
+    (table wider : RefValue Table) (row : ℕ) → HasLengths texts table wider
+    → eval new (Row.Stored wider row) ≡ eval old (Row.Stored table row)
+
+abbrev pub MeasuresIfAny : (texts : List Bool) → (new old : Option Expr) → Type 0
+MeasuresIfAny _ none none = ⊤
+MeasuresIfAny texts (some new) (some old) = Measures texts new old
+MeasuresIfAny _ _ _ = ⊥
+
+abbrev pub MeasuresAll : (texts : List Bool) → (new old : List Expr) → Type 0
+MeasuresAll _ [] [] = ⊤
+MeasuresAll texts (new ∷ later) (old ∷ rest) = Measures texts new old × MeasuresAll texts later rest
+MeasuresAll _ _ _ = ⊥
+
+abbrev pub MeasuresArguments : (texts : List Bool) → (new old : List Agg) → Type 0
+MeasuresArguments _ [] [] = ⊤
+MeasuresArguments texts (new ∷ later) (old ∷ rest) =
+    (new.function ≡ old.function) × Measures texts new.argument old.argument × MeasuresArguments texts later rest
+MeasuresArguments _ _ _ = ⊥
+
+abbrev pub MeasuresOrder : (texts : List Bool) → (new old : List OrderKey) → Type 0
+MeasuresOrder _ [] [] = ⊤
+MeasuresOrder texts (new ∷ later) (old ∷ rest) =
+    (new.descending ≡ old.descending) × Measures texts new.expr old.expr × MeasuresOrder texts later rest
+MeasuresOrder _ _ _ = ⊥
+
+-- ---- What a query answers there
+
+-- With groups, what answers the one query answers the other too. Without, both choose the same rows and show the same of them.
+abbrev pub AlikeBy : Option Grouping → (query : Query) (table : RefValue Table) (other : Query) (other_table : RefValue Table) → Type 0
+AlikeBy none query table other other_table =
+    (first_chosen query table ≡ first_chosen other other_table)
+    × ((rows : List ℕ) → map (eval_all query.project) (stored table rows) ≡ map (eval_all other.project) (stored other_table rows))
+AlikeBy (some _) query table other other_table = AnswersToo query table other other_table
+
+abbrev pub AnswersAlike : (query : Query) (table : RefValue Table) (other : Query) (other_table : RefValue Table) → Type 0
+AnswersAlike query table other other_table = AlikeBy other.grouping query table other other_table

@@ -80,11 +80,12 @@ impl Texts {
         Texts { codes: Vec::new(), lengths: Vec::new(), starts: Vec::new(), joined: Vec::new() }
     }
 
-    /// Unpacks a block with so many texts, in the same room as the last one.
-    pub fn open(&mut self, bytes: &[u8], count: usize) -> Option<()>
+    /// Unpacks only which of the different texts each is and how long those are, from the start of a block with so many
+    /// texts. Returns the bytes after that.
+    pub fn open_lengths<'b>(&mut self, bytes: &'b [u8], count: usize) -> Option<&'b [u8]>
         ensures {
-            (texts : List (List ℕ)) → specs.IsTexts bytes.now texts → length texts ≡ count
-            → specs.Gives (λ _. specs.HasTexts self.new.codes self.new.starts self.new.joined texts) result
+            (listed texts : List (List ℕ)) (rest : List ℕ) → specs.StartsTexts bytes.now rest listed texts → length texts ≡ count
+            → specs.Gives (λ it. (it.now ≡ rest) × specs.HasLengths self.new.codes self.new.lengths listed texts) result
         }
     {
         let (different, rest) = open_count(bytes)?;
@@ -94,7 +95,28 @@ impl Texts {
         self.codes.resize(count, 0);
         let rest = unpack_numbers(rest, &mut self.codes)?;
         self.lengths.resize(different, 0);
-        let rest = unpack_numbers(rest, &mut self.lengths)?;
+        unpack_numbers(rest, &mut self.lengths)
+    }
+
+    #[inline]
+    pub fn length_at(&self, i: usize) -> Option<i32>
+        ensures {
+            (listed texts : List (List ℕ)) (text : List ℕ) → specs.HasLengths self.now.codes self.now.lengths listed texts
+            → get_elem? texts i ≡ some text → specs.Gives (λ length_of. length_of ≡ pos (length text)) result
+        }
+    {
+        let code = self.codes.get(i)?.cast_unsigned() as usize;
+        Some(*self.lengths.get(code)?)
+    }
+
+    /// Unpacks a block with so many texts, in the same room as the last one.
+    pub fn open(&mut self, bytes: &[u8], count: usize) -> Option<()>
+        ensures {
+            (texts : List (List ℕ)) → specs.IsTexts bytes.now texts → length texts ≡ count
+            → specs.Gives (λ _. specs.HasTexts self.new.codes self.new.starts self.new.joined texts) result
+        }
+    {
+        let rest = self.open_lengths(bytes, count)?;
         let size = add_up(&self.lengths, &mut self.starts);
         if size > MOST {
             return None;

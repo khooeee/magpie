@@ -1,0 +1,108 @@
+-- The lengths of a block's texts are opened as the specification says.
+
+from RattleGenerated.Prelude use ThisTarget
+mod OpenLengths ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ
+from Rattle.core.specs.Lemmas.Traits.Clone use equal_copies
+from Rattle.core.specs.Numbers.Bits use little_endian
+from Rattle.core.specs.Numbers.Int use unsigned
+from Rattle.packing.crate.needs use
+    texts-impl-Texts-length_at-returns-goal, texts-impl-Texts-length_at-returns-in_err-get-2-goal,
+    texts-impl-Texts-length_at-returns-in_err-get-goal, texts-impl-Texts-open_lengths-returns-goal,
+    texts-impl-Texts-open_lengths-returns-in_err-rest-goal
+from Rattle.packing.specs.Lemmas.Bits use is_there
+from Rattle.packing.specs.Lemmas.Lists use fits_gives, given, given_none, gives_more, got, map_at, map_length
+from Rattle.packing.specs.Lemmas.Parts use resized
+from Rattle.packing.specs.Lemmas.Texts use code_back, lengths_fit, map_same, places_fit
+from Rattle.packing.specs.Texts use HasLengths
+from RattleGenerated.Prelude use ⊤
+from RattleIntegers.Integer use pos
+from native.List use get_elem?, length
+from std.List use List, append_assoc, map, ◌++◌
+from std.Option use some
+from std.Path use ap, ap₂, subst, sym, ◌∙◌, ◌≡◌
+
+apart : (a b c d : List ℕ) → a ++ b ++ c ++ d ≡ a ++ (b ++ (c ++ d))
+apart a b c d = append_assoc (a ++ b) c d ∙ append_assoc a b (c ++ d)
+
+pub texts-impl-Texts-open_lengths-returns-in_err-rest {𝓁} : texts-impl-Texts-open_lengths-returns-in_err-rest-goal {𝓁}
+texts-impl-Texts-open_lengths-returns-in_err-rest facts listed texts rest
+  (places , first , second , few , fewer , total , is , one , two , picks) many =
+    let count = given (facts.open_count-different.ensures.value (length listed) (first ++ (second ++ rest)) (omega (fewer))
+      (is ∙ apart (little_endian 4 (length listed)) first second rest)) facts.in_ok-different.is in
+    let codes = facts.resize.ensures.value in
+    let size : length facts.borrow-resize.new ≡ facts.args.count =
+      resized facts.args.self.old.codes facts.borrow-resize.new codes.0 facts.args.count (pos 0) (equal_copies _ codes.0 codes.1) codes.2 in
+    let read = facts.unpack_numbers-rest.ensures.value first (second ++ rest) (map pos places) count.1 one
+      (map_length pos places ∙ picks.0 ∙ many ∙ sym size ∙ ap length (sym facts.deref_mut.ensures.before)) in
+    absurd (given_none read.0 facts.in_err-rest.is)
+
+pub texts-impl-Texts-open_lengths-returns {𝓁} : texts-impl-Texts-open_lengths-returns-goal {𝓁}
+texts-impl-Texts-open_lengths-returns facts listed texts rest
+  (places , first , second , few , fewer , total , is , one , two , picks) many =
+    let count = given (facts.open_count-different.ensures.value (length listed) (first ++ (second ++ rest)) (omega (fewer))
+      (is ∙ apart (little_endian 4 (length listed)) first second rest)) facts.in_ok-different.is in
+    let codes = facts.resize.ensures.value in
+    let size : length facts.borrow-resize.new ≡ facts.args.count =
+      resized facts.args.self.old.codes facts.borrow-resize.new codes.0 facts.args.count (pos 0) (equal_copies _ codes.0 codes.1) codes.2 in
+    let read = facts.unpack_numbers-rest.ensures.value first (second ++ rest) (map pos places) count.1 one
+      (map_length pos places ∙ picks.0 ∙ many ∙ sym size ∙ ap length (sym facts.deref_mut.ensures.before)) in
+    let lengths = facts.resize-2.ensures.value in
+    let size' : length facts.borrow-resize-2.new ≡ facts.in_ok-different.field-0.0 =
+      resized facts.args.self.old.lengths facts.borrow-resize-2.new lengths.0 facts.in_ok-different.field-0.0 (pos 0)
+        (equal_copies _ lengths.0 lengths.1) lengths.2 in
+    let read' = facts.unpack_numbers.ensures.value second rest (map (λ text. pos (length text)) listed)
+      (given read.0 facts.in_ok-rest.is) two
+      (map_length (λ text. pos (length text)) listed ∙ sym count.0 ∙ sym size' ∙ ap length (sym facts.deref_mut-2.ensures.before)) in
+    let codes_are : facts.borrow-deref_mut.new ≡ map pos places =
+      sym facts.deref_mut.ensures.after ∙ sym (map_same facts.deref_mut.result.new) ∙ read.1 ∙ places_fit listed texts places fewer picks in
+    let lengths_are : facts.borrow-deref_mut-2.new ≡ map (λ text. pos (length text)) listed =
+      sym facts.deref_mut-2.ensures.after ∙ sym (map_same facts.deref_mut-2.result.new) ∙ read'.1 ∙ lengths_fit listed total in
+    gives_more (λ it. it.now ≡ rest)
+      (λ it. (it.now ≡ rest) × HasLengths facts.args.self.new.codes facts.args.self.new.lengths listed texts) facts.unpack_numbers.result
+      (λ _ same. (same , subst (λ self. HasLengths self.codes self.lengths listed texts) (sym facts.end-self)
+        (places , codes_are , lengths_are , total , picks)))
+      read'.0
+
+pub texts-impl-Texts-length_at-returns-in_err-get {𝓁} : texts-impl-Texts-length_at-returns-in_err-get-goal {𝓁}
+texts-impl-Texts-length_at-returns-in_err-get facts listed texts text (places , codes , _ , _ , (_ , picks)) at =
+    let i = facts.args.i in
+    let (place , it , place_at , it_at , same) = picks i text at in
+    let codes_at : get_elem? facts.deref.result.now i ≡ some (pos place) =
+      ap (λ list. get_elem? list i) (facts.deref.ensures.value ∙ codes) ∙ map_at pos places i place place_at in
+    absurd (given_none (fits_gives _ _ (λ _. ⊤) facts.get.result facts.get.ensures.value (is_there facts.deref.result.now i (pos place) codes_at)
+      λ _ _. tt) facts.in_err-get.is)
+
+pub texts-impl-Texts-length_at-returns-in_err-get-2 {𝓁} : texts-impl-Texts-length_at-returns-in_err-get-2-goal {𝓁}
+texts-impl-Texts-length_at-returns-in_err-get-2 facts listed texts text (places , codes , lengths , _ , (_ , picks)) at =
+    let i = facts.args.i in
+    let (place , it , place_at , it_at , same) = picks i text at in
+    let codes_at : get_elem? facts.deref.result.now i ≡ some (pos place) =
+      ap (λ list. get_elem? list i) (facts.deref.ensures.value ∙ codes) ∙ map_at pos places i place place_at in
+    let read : some facts.in_ok-get.field-0.now ≡ some (pos place) = sym (got facts.get.ensures.value facts.in_ok-get.is) ∙ codes_at in
+    let read' : facts.in_ok-get.field-0.now ≡ pos place = grind only (read) in
+    let code : facts.code.result ≡ place =
+      facts.code.is ∙ facts.cast_unsigned.ensures.value ∙ ap (unsigned 32) read'
+      ∙ code_back place (grind (facts.get.range-variants.Some facts.in_ok-get.field-0 facts.in_ok-get.is, read')) in
+    let length_here : get_elem? facts.deref-2.result.now facts.code.result ≡ some (pos (length it)) =
+      ap₂ (λ list i. get_elem? list i) (facts.deref-2.ensures.value ∙ lengths) code ∙ map_at (λ text. pos (length text)) listed place it it_at in
+    absurd (given_none (fits_gives _ _ (λ _. ⊤) facts.get-2.result facts.get-2.ensures.value
+      (is_there facts.deref-2.result.now facts.code.result (pos (length it)) length_here) λ _ _. tt) facts.in_err-get-2.is)
+
+pub texts-impl-Texts-length_at-returns {𝓁} : texts-impl-Texts-length_at-returns-goal {𝓁}
+texts-impl-Texts-length_at-returns facts listed texts text (places , codes , lengths , _ , (_ , picks)) at =
+    let i = facts.args.i in
+    let (place , it , place_at , it_at , same) = picks i text at in
+    let codes_at : get_elem? facts.deref.result.now i ≡ some (pos place) =
+      ap (λ list. get_elem? list i) (facts.deref.ensures.value ∙ codes) ∙ map_at pos places i place place_at in
+    let read : some facts.in_ok-get.field-0.now ≡ some (pos place) = sym (got facts.get.ensures.value facts.in_ok-get.is) ∙ codes_at in
+    let read' : facts.in_ok-get.field-0.now ≡ pos place = grind only (read) in
+    let code : facts.code.result ≡ place =
+      facts.code.is ∙ facts.cast_unsigned.ensures.value ∙ ap (unsigned 32) read'
+      ∙ code_back place (grind (facts.get.range-variants.Some facts.in_ok-get.field-0 facts.in_ok-get.is, read')) in
+    let length_here : get_elem? facts.deref-2.result.now facts.code.result ≡ some (pos (length it)) =
+      ap₂ (λ list i. get_elem? list i) (facts.deref-2.ensures.value ∙ lengths) code ∙ map_at (λ text. pos (length text)) listed place it it_at in
+    let read'' : some facts.in_ok-get-2.field-0.now ≡ some (pos (length it)) =
+      sym (got facts.get-2.ensures.value facts.in_ok-get-2.is) ∙ length_here in
+    grind (read'', same)

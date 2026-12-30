@@ -31,6 +31,27 @@ IsTexts block texts =
     × IsSqueezed third (join listed)
     × Picks (λ one other. one ≡ other) listed places texts
 
+-- These bytes start as a block with these texts does, up to their bytes. `rest` is what comes after that.
+abbrev pub StartsTexts : (bytes rest : List ℕ) (listed texts : List (List ℕ)) → Type 0
+StartsTexts bytes rest listed texts =
+    (places : List ℕ) × (first second : List ℕ)
+    × length listed ≤ length texts
+    × length listed < 2 ^ 31
+    × length (join listed) < 2 ^ 31
+    × (bytes ≡ little_endian 4 (length listed) ++ first ++ second ++ rest)
+    × IsNumbers first (map pos places)
+    × IsNumbers second (map (λ text. pos (length text)) listed)
+    × Picks (λ one other. one ≡ other) listed places texts
+
+-- The parts that tell how long the texts are.
+abbrev pub HasLengths : (codes lengths : List ℤ) (listed texts : List (List ℕ)) → Type 0
+HasLengths codes lengths listed texts =
+    (picks : List ℕ)
+    × (codes ≡ map pos picks)
+    × (lengths ≡ map (λ text. pos (length text)) listed)
+    × length (join listed) < 2 ^ 31
+    × Picks (λ one other. one ≡ other) listed picks texts
+
 -- The parts of an unpacked block with these texts.
 abbrev pub HasTexts : (codes : List ℤ) (places : List ℕ) (joined : List ℕ) (texts : List (List ℕ)) → Type 0
 HasTexts codes places joined texts =

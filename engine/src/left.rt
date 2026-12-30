@@ -60,7 +60,14 @@ pub fn run_left<'a>(query: &'a mut Query, left: &'a mut Table, read: &[bool], th
 
 /// Which of the rows answer a query without `GROUP BY`, in order.
 pub fn choose_left(query: &mut Query, left: &Table, read: &[bool], threads: usize) -> Vec<usize>
-    ensures {
+    ensures same {
+        (whole : _) (rows : _)
+        → specs.HasRows read.now left whole rows
+        → rows ≡ specs.scanned query.old.filter whole 0 whole.now.rows
+        → query.old.grouping ≡ none
+        → map (specs.number_in rows) result ≡ specs.first_chosen query.old whole
+    }
+    ensures right {
         (whole : _) (rows : _)
         → specs.HasRows read.now left whole rows
         → rows ≡ specs.scanned query.old.filter whole 0 whole.now.rows

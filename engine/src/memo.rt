@@ -1,0 +1,81 @@
+//! What a key of `GROUP BY` comes to for the texts of the last rows, so that rows with the same stored text don't have to
+//! work it out again.
+
+use crate::column::Table;
+use crate::eval::value_of;
+use crate::expr::Expr;
+use crate::listed::Listed;
+use crate::once::only_texts;
+use crate::row::Row;
+use crate::value::Value;
+
+ghost { from std.Option use none, some };
+
+/// So many texts are remembered. Rows with the same text are often close to each other.
+const MOST: usize = 1024;
+
+#[derive(Drop)]
+pub struct Memo<'a> {
+    key: &'a Expr,
+    /// The column of texts that the key reads, if it reads no other.
+    texts: Option<&'a Listed>,
+    /// Some of the stored texts, each with what the key comes to.
+    known: Vec<Option<(usize, Value<'a>)>>,
+}
+
+/// Nothing is known yet.
+pub fn new_memos<'a>(keys: &[&'a Expr], table: &'a Table) -> Vec<Memo<'a>>
+    ensures { specs.AreMemos table keys.now result }
+{
+    let mut memos = Vec::with_capacity(keys.len());
+    for key in keys {
+        let texts = only_texts(*key, table);
+        memos.push(Memo { key: *key, texts, known: vec![None; if texts.is_some() { MOST } else { 0 }] });
+    }
+    memos
+}
+
+/// What the key comes to on a row.
+#[inline]
+fn recall<'a>(memo: &mut Memo<'a>, table: &'a Table, row: usize) -> Value<'a>
+    ensures value { specs.IsMemo table memo.old → result ≡ specs.eval memo.old.key.now (types.row-Row.Stored table row) }
+    ensures known { specs.IsMemo table memo.old → specs.IsMemo table memo.new }
+    ensures key { memo.new.key ≡ memo.old.key }
+{
+    let place = match memo.texts {
+        Some(texts) => match texts.places.get(row) {
+            Some(place) => *place as usize,
+            None => return value_of(memo.key, Row::Stored(table, row)),
+        },
+        None => return value_of(memo.key, Row::Stored(table, row)),
+    };
+    let known = match memo.known.get_mut(place % MOST) {
+        Some(known) => known,
+        None => return value_of(memo.key, Row::Stored(table, row)),
+    };
+    if let Some((its_place, value)) = *known {
+        if its_place == place {
+            return value;
+        }
+    }
+    let value = value_of(memo.key, Row::Stored(table, row));
+    *known = Some((place, value));
+    value
+}
+
+/// Adds what the keys come to on a row.
+pub fn recall_all<'a>(key: &mut Vec<Value<'a>>, memos: &mut [Memo<'a>], table: &'a Table, row: usize)
+    ensures {
+        (keys : _)
+        → specs.AreMemos table keys memos.old
+        → (key.new ≡ key.old ++ (specs.likeness keys table).key row) × specs.AreMemos table keys memos.new
+    }
+{
+    match memos.split_first_mut() {
+        Some((memo, rest)) => {
+            key.push(recall(memo, table, row));
+            recall_all(key, rest, table, row);
+        }
+        None => {}
+    }
+}

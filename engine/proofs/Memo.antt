@@ -1,0 +1,45 @@
+-- What a key came to for a stored text is what it comes to on every row with that text.
+
+from RattleGenerated.Prelude use ThisTarget, ◌%◌
+mod Memo ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Traits.Clone use exact_copies
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from Rattle.engine.crate.needs use
+    memo-new_memos-loop-key-preserved-goal, memo-recall-returns-clause-known-goal,
+    memo-recall-returns-then-its_place-place-clause-known-goal
+from Rattle.engine.specs.Lemmas.Remembering use new_memo, one_more_memo, still_memo, told_so
+from Rattle.engine.specs.Remembering use IsMemo
+from Rattle.engine.types use memo-Memo as Memo
+from std.List use [], append_assoc, ◌++◌, ◌∷◌
+from std.Option use some
+
+pub memo-recall-returns-then-its_place-place-clause-known {𝓁} : memo-recall-returns-then-its_place-place-clause-known-goal {𝓁}
+memo-recall-returns-then-its_place-place-clause-known facts is =
+    let args = facts.args in
+    let texts = facts.in-Some.field-0 in
+    let (place, its) = facts.in-Some-known.field-0 in
+    still_memo args.table args.memo.old texts grind (place % 1024) args.row place grind is args.memo.new its grind
+      (at_bound args.memo.old.known (place % 1024) {x = some (place, its)} grind)
+      (told_so args.table args.memo.old texts grind (place % 1024) args.row place grind is its grind)
+
+pub memo-recall-returns-clause-known {𝓁} : memo-recall-returns-clause-known-goal {𝓁}
+memo-recall-returns-clause-known facts is =
+    let args = facts.args in
+    let place = facts.place.result in
+    still_memo args.table args.memo.old facts.in-Some.field-0 grind (place % 1024) args.row place grind is args.memo.new
+      facts.value_of-value.result grind
+      (at_bound args.memo.old.known (place % 1024) {x = facts.in-Some-get_mut.field-0.old} grind) grind
+
+pub memo-new_memos-loop-key-preserved {𝓁} : memo-new_memos-loop-key-preserved-goal {𝓁}
+memo-new_memos-loop-key-preserved facts =
+    let (done, split, are) = facts.loop-key.invariant in
+    let key = facts.in-Some.field-0.now in
+    let texts = facts.only_texts-texts.result in
+    let known = facts.vec!from_elem.result in
+    let memo : Memo = record { key = key; texts = texts; known = known } in
+    let is_memo : IsMemo facts.args.table memo =
+      new_memo facts.args.table key texts facts.vec!if-is_some.value known facts.only_texts-texts.ensures.value
+        (exact_copies _ _ _ facts.vec!from_elem.ensures.elements λ original clone is. grind is) in
+    (done ++ [ key ], grind (split, append_assoc done [ key ] facts.borrow-next.new),
+      grind (one_more_memo facts.args.table done facts.loop-key.memos memo (grind are) is_memo))

@@ -47,4 +47,7 @@ pub mod Adding
 pub mod Widening
 pub mod Reanswering
 pub mod Leaving
+pub mod Measured
+pub mod Measuring
+pub mod Remembering
 pub mod Picking

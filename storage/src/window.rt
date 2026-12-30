@@ -2,6 +2,7 @@
 
 use crate::blocks::{Blocks, damaged};
 use crate::builder::BLOCK;
+use crate::lengths::open_lengths;
 use crate::read::StoredTable;
 use engine::{Column, Listed, Table};
 use packing::{Number, Texts, unpack_numbers};
@@ -35,11 +36,21 @@ fn show_texts(texts: &mut Texts, listed: &mut Listed) {
     listed.ends.extend(texts.starts[1..].iter().map(|end| *end as u64));
 }
 
+/// Puts the lengths of a block's texts in a column.
+fn show_lengths(texts: &Texts, count: usize, column: &mut Column) -> Option<()> {
+    if let Column::Int32(items) = column {
+        items.clear();
+        for row in 0..count {
+            items.push(texts.length_at(row)?);
+        }
+    }
+    Some(())
+}
+
 impl<'a> Window<'a> {
     pub fn new(stored: &'a StoredTable) -> Window<'a> {
-        let count = stored.schema.columns.len();
-        let mut table = Table { columns: Vec::with_capacity(count), rows: 0 };
-        let mut columns = Vec::with_capacity(count);
+        let slots = stored.slots();
+        let mut table = Table { columns: Vec::with_capacity(slots), rows: 0 };
         for column in &stored.schema.columns {
             table.columns.push(match column.kind {
                 ColType::Int16 => Column::Int16(Vec::new()),
@@ -49,9 +60,11 @@ impl<'a> Window<'a> {
                 ColType::Timestamp => Column::Timestamp(Vec::new()),
                 ColType::Text => Column::Text(Listed { places: Vec::new(), bytes: Vec::new(), ends: Vec::new() }),
             });
-            columns.push(None);
         }
-        let holds = vec![NOTHING; count];
+        table.columns.resize_with(slots, || Column::Int32(Vec::new()));
+        let mut columns = Vec::with_capacity(slots);
+        columns.resize_with(slots, || None);
+        let holds = vec![NOTHING; slots];
         Window { stored, columns, holds, table, block: NOTHING, bytes: Vec::new(), texts: Texts::new() }
     }
 
@@ -70,6 +83,10 @@ impl<'a> Window<'a> {
             Some(blocks) => blocks,
             None => return Err(damaged()),
         };
+        if i >= self.stored.schema.columns.len() {
+            open_lengths(blocks, self.block, &mut self.bytes, &mut self.texts)?;
+            return show_lengths(&self.texts, self.table.rows, &mut self.table.columns[i]).ok_or_else(damaged);
+        }
         blocks.read(self.block, &mut self.bytes)?;
         let (bytes, count) = (&self.bytes, self.table.rows);
         let done = match &mut self.table.columns[i] {
@@ -88,14 +105,15 @@ impl<'a> Window<'a> {
         done.ok_or_else(damaged)
     }
 
-    /// Reads the columns in these slots, unless that was done for this block.
+    /// Reads what belongs in these slots, unless that was done for this block.
     pub fn read(&mut self, slots: &[usize]) -> Result<(), String> {
+        let count = self.stored.schema.columns.len();
         for i in slots {
             if self.columns[*i].is_none() {
-                self.columns[*i] = Some(self.stored.open(*i)?);
+                self.columns[*i] = Some(self.stored.open(*i % count)?);
             }
             if self.holds[*i] != self.block {
-                self.read_block(*i).map_err(|error| self.stored.wrong(*i, error))?;
+                self.read_block(*i).map_err(|error| self.stored.wrong(*i % count, error))?;
                 self.holds[*i] = self.block;
             }
         }

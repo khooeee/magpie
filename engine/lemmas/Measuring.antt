@@ -1,0 +1,56 @@
+-- An expression that goes by the lengths of texts comes to the same.
+
+from Prim.Native.Nat use suc, ℕ, ◌+◌
+from Rattle.core.specs.Traits.Cmp use int_cmp, text_cmp
+from Rattle.engine.specs.Conditions use test
+from Rattle.engine.specs.Expressions use constant, eval
+from Rattle.engine.specs.Measuring use IsLengthOf, Measures
+from Rattle.engine.specs.Tables use slot
+from Rattle.engine.specs.Values use compare
+from Rattle.engine.types use
+    expr-CmpOp as CmpOp, expr-Expr as Expr, expr-Func as Func, expr-Literal as Literal, value-Value as Value
+from RattleIntegers.Integer use pos
+from RattleOwnership.References use RefValue
+from native.List use get_elem?, length
+from std.Bool use Bool, true
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr
+from std.Option use some
+from std.Path use refl, ◌≡◌
+
+-- Only the empty text has no length, and all others sort after it.
+empty_or_after : (text : List ℕ) → int_cmp (pos (length text)) (pos 0) ≡ text_cmp text []
+empty_or_after [] = refl
+empty_or_after (_ ∷ _) = grind
+
+empty_or_before : (text : List ℕ) → int_cmp (pos 0) (pos (length text)) ≡ text_cmp [] text
+empty_or_before [] = refl
+empty_or_before (_ ∷ _) = grind
+
+same_after : (op : CmpOp) (text its_length : Value) → IsLengthOf text its_length
+    → test op its_length (constant (Literal.Int (pos 0))) ≡ test op text (constant (Literal.Text []))
+same_after op text its_length (inl (is, it)) = grind (is, it)
+same_after op text its_length (inr (bytes, is, it)) = grind (is, it, empty_or_after bytes.now)
+
+same_before : (op : CmpOp) (text its_length : Value) → IsLengthOf text its_length
+    → test op (constant (Literal.Int (pos 0))) its_length ≡ test op (constant (Literal.Text [])) text
+same_before op text its_length (inl (is, it)) = grind (is, it)
+same_before op text its_length (inr (bytes, is, it)) = grind (is, it, empty_or_before bytes.now)
+
+mod _ (texts : List Bool) (i : ℕ) (is_text : get_elem? texts i ≡ some true) where
+  abbrev its_length : Expr
+  its_length = Expr.Slot (length texts + i)
+
+  pub measures_length : Measures texts its_length (Expr.Call Func.Length (Expr.Slot i))
+  measures_length table wider row (_, _, lengths) =
+      elim (lengths row i is_text) [ inl (is, it) ↦ grind (is, it) | inr (bytes, is, it) ↦ grind (is, it) ]
+
+  pub measures_after : (op : CmpOp)
+      → Measures texts (Expr.Compare op its_length (Expr.Constant (Literal.Int (pos 0))))
+        (Expr.Compare op (Expr.Slot i) (Expr.Constant (Literal.Text [])))
+  measures_after op table wider row (_, _, lengths) = same_after op _ _ (lengths row i is_text)
+
+  pub measures_before : (op : CmpOp)
+      → Measures texts (Expr.Compare op (Expr.Constant (Literal.Int (pos 0))) its_length)
+        (Expr.Compare op (Expr.Constant (Literal.Text [])) (Expr.Slot i))
+  measures_before op table wider row (_, _, lengths) = same_before op _ _ (lengths row i is_text)
