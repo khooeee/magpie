@@ -3,7 +3,8 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Left ⦃this_target : ThisTarget⦄ where
 
-from Rattle.engine.crate.needs use left-choose_left-returns-goal, left-run_left-returns-goal
+from Rattle.engine.crate.needs use
+    left-choose_left-returns-clause-right-goal, left-choose_left-returns-clause-same-goal, left-run_left-returns-goal
 from Rattle.engine.specs.Best use AreChosen
 from Rattle.engine.specs.Lemmas.Leaving use left_answers
 from Rattle.engine.specs.Lemmas.Picking use first_are_chosen, same_picked
@@ -16,14 +17,16 @@ from std.List use map
 from std.Logic use inl, inr
 from std.Path use ap, subst, sym, ◌∙◌
 
-pub left-choose_left-returns {𝓁} : left-choose_left-returns-goal {𝓁}
-left-choose_left-returns facts whole rows has are is_none =
-    let query = facts.args.query.old in
+pub left-choose_left-returns-clause-same {𝓁} : left-choose_left-returns-clause-same-goal {𝓁}
+left-choose_left-returns-clause-same facts whole rows has are is_none =
     let (taken, needs) = facts.take_filter.ensures.value in
-    subst (AreChosen query whole)
-      (sym
-        (ap (map (number_in rows)) (facts.choose.ensures.value ∙ ap (λ query. first_chosen query facts.args.left) taken)
-          ∙ same_picked facts.args.read.now query facts.args.left whole rows is_none needs has are))
+    ap (map (number_in rows)) (facts.choose.ensures.value ∙ ap (λ query. first_chosen query facts.args.left) taken)
+    ∙ same_picked facts.args.read.now facts.args.query.old facts.args.left whole rows is_none needs has are
+
+pub left-choose_left-returns-clause-right {𝓁} : left-choose_left-returns-clause-right-goal {𝓁}
+left-choose_left-returns-clause-right facts whole rows has are is_none =
+    let query = facts.args.query.old in
+    subst (AreChosen query whole) (sym (left-choose_left-returns-clause-same facts whole rows has are is_none))
       (first_are_chosen query whole is_none)
 
 pub left-run_left-returns {𝓁} : left-run_left-returns-goal {𝓁}

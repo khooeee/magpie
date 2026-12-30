@@ -6,8 +6,8 @@ from Rattle.core.specs.Sequences.Sorting use Each
 from Rattle.core.specs.Traits.Iterator.Counted use firsts
 use Rattle.engine.crate.given {𝓁} as given
 from Rattle.engine.specs use
-    Absorbs, AgreeOn, AnswersToo, AreBestIn, AreFound, AreGathered, AreLinked, AreListed, AreOf, ArePartsOf, AreSharesOf,
-    AreTallies, ArgumentsRead, Feeds, FeedsRows, HasColumnsOf, HasTotal, HaveListed, HaveSameGroups, HaveWritten, IsBestOf,
+    Absorbs, AgreeOn, AnswersToo, AreBestIn, AreFound, AreGathered, AreLinked, AreListed, AreOf, AreMemos, ArePartsOf,
+    AreSharesOf, AreTallies, ArgumentsRead, Feeds, FeedsRows, HasColumnsOf, HasTotal, HaveListed, HaveSameGroups, HaveWritten, IsBestOf,
     IsCount, IsIndexed, IsKeyIfAny, IsKnown, IsLeft, IsOther, IsSetOf, IsStateOf, IsSum, IsTallyOf, PlacesGroups, PlacesRows,
     Reads, Spreads, Stops, TakeGroups, TellGroups, TellTests, Writes, alike_by, all_in, among, at, bare, before, built, by_value,
     by_values, eval, eval_all, extract, find, firsts_in, firsts_of, from_anywhere, going_back, has_run, hash_of_key, hashed,
@@ -268,10 +268,19 @@ place-place_hashed = record {
           × PlacesRows like done now.args.groups.old now.groups.old now.placed);
 }
 
+abbrev pub memo-new_memos : given.memo-new_memos-given
+memo-new_memos = record {
+  loop-key = λ now.
+      (done : List (RefValue Expr))
+      × (now.args.keys.now ≡ done ++ now.key-iterator)
+      × AreMemos now.args.table done now.memos;
+}
+
 abbrev pub place-place_rows : given.place-place_rows-given
 place-place_rows = record {
   loop-row = λ now.
-      (done : List ℕ)
+      AreMemos now.args.table now.args.keys.now now.memos
+      × (done : List ℕ)
       × (now.args.rows.now ≡ done ++ now.row-iterator)
       × PlacesRows (likeness now.args.keys.now now.args.table) done now.args.groups.old now.groups.old now.placed;
 }

@@ -5,7 +5,8 @@ from Rattle.core.specs.Numbers.Int use unsigned, wrapped
 from Rattle.packing.specs.Lemmas.Bits use is_there
 from Rattle.packing.specs.Lemmas.Lists use at_map, is_at, map_at, map_length
 from Rattle.packing.specs.Numbers use Picks
-from Rattle.packing.specs.Texts use join, starts
+from Rattle.packing.specs.Steps use IsSqueezed
+from Rattle.packing.specs.Texts use IsTexts, StartsTexts, join, starts
 from RattleIntegers.Integer use pos, ℤ
 from native.List use drop, drop-drop, drop_left, get_elem?, length, length-append, take, take_left
 from native.Nat use mod-eq_of_lt
@@ -91,3 +92,9 @@ lengths_fit listed few = all_fit (map (λ text. pos (length text)) listed) λ i 
     let (text , text_at , is) = at_map (λ text. pos (length text)) listed i item at in
     let (front , _ , _ , within , _) = starts_at 0 listed i text text_at in
     (length text , sym is , omega (within, few))
+
+-- A block of texts starts as its lengths need.
+pub starts_so : (block : List ℕ) (texts : List (List ℕ)) → IsTexts block texts
+    → (listed : List (List ℕ)) × (third : List ℕ) × StartsTexts block third listed texts × IsSqueezed third (join listed)
+starts_so _ _ (listed , places , first , second , third , few , fewer , total , is , one , two , three , picks) =
+    (listed , third , (places , first , second , few , fewer , total , is , one , two , picks) , three)

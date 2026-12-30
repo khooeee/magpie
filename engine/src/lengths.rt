@@ -1,0 +1,97 @@
+//! Rewrites an expression to go by the lengths of texts where it needs no more of them. The lengths of the texts in column
+//! `i` are then in column `texts.len() + i`, where `texts` says which columns have texts.
+
+use crate::expr::{Expr, Func, Literal};
+
+ghost { from native.List use get_elem? };
+ghost { from std.Option use some };
+
+/// The column with the lengths of this one, if this is a column of texts.
+fn lengths_of(expr: &Expr, texts: &[bool]) -> Option<Expr>
+    ensures {
+        (lengths : _) → result ≡ some lengths
+        → (i : ℕ) × (expr.now ≡ types.expr-Expr.Slot i) × (get_elem? texts.now i ≡ some true)
+          × (lengths ≡ types.expr-Expr.Slot (length texts.now + i))
+    }
+{
+    match expr {
+        Expr::Slot(slot) => match texts.get(*slot) {
+            Some(true) => Some(Expr::Slot(texts.len() + *slot)),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+fn is_empty_text(expr: &Expr) -> bool
+    ensures { result ≡ true → expr.now ≡ types.expr-Expr.Constant (types.expr-Literal.Text []) }
+{
+    match expr {
+        Expr::Constant(Literal::Text(text)) => text.is_empty(),
+        _ => false,
+    }
+}
+
+fn zero() -> Box<Expr>
+    ensures { result ≡ types.expr-Expr.Constant (types.expr-Literal.Int (pos 0)) }
+{
+    Box::new(Expr::Constant(Literal::Int(0)))
+}
+
+/// The same by the lengths alone, if this is the length of a column or compares one with the empty text.
+fn by_lengths(expr: &Expr, texts: &[bool]) -> Option<Expr>
+    ensures { (new : _) → result ≡ some new → specs.Measures texts.now new expr.now }
+{
+    match expr {
+        Expr::Call(Func::Length, a) => lengths_of(a, texts),
+        Expr::Compare(op, a, b) if is_empty_text(b) => {
+            Some(Expr::Compare(*op, Box::new(lengths_of(a, texts)?), zero()))
+        }
+        Expr::Compare(op, a, b) if is_empty_text(a) => {
+            Some(Expr::Compare(*op, zero(), Box::new(lengths_of(b, texts)?)))
+        }
+        _ => None,
+    }
+}
+
+/// Goes by the lengths wherever that is enough.
+pub fn measure_expr(expr: &mut Expr, texts: &[bool])
+    ensures { specs.Measures texts.now expr.new expr.old }
+{
+    if let Some(new) = by_lengths(expr, texts) {
+        *expr = new;
+        return;
+    }
+    match expr {
+        Expr::Slot(slot) => if *slot >= texts.len() {
+            panic!("a query reads a column that its table doesn't have");
+        },
+        Expr::Constant(_) => {}
+        Expr::Compare(_, a, b) => {
+            measure_expr(a, texts);
+            measure_expr(b, texts);
+        }
+        Expr::And(a, b) => {
+            measure_expr(a, texts);
+            measure_expr(b, texts);
+        }
+        Expr::Or(a, b) => {
+            measure_expr(a, texts);
+            measure_expr(b, texts);
+        }
+        Expr::Arith(_, a, b) => {
+            measure_expr(a, texts);
+            measure_expr(b, texts);
+        }
+        Expr::Not(a) => measure_expr(a, texts),
+        Expr::Like(a, _) => measure_expr(a, texts),
+        Expr::KeepPart(a, _) => measure_expr(a, texts),
+        Expr::IsIn(a, _) => measure_expr(a, texts),
+        Expr::Call(_, a) => measure_expr(a, texts),
+        Expr::Choose(condition, yes, no) => {
+            measure_expr(condition, texts);
+            measure_expr(yes, texts);
+            measure_expr(no, texts);
+        }
+    }
+}

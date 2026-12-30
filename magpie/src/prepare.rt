@@ -1,9 +1,9 @@
 //! Gets a query ready to run.
 
 use crate::filter::rows_left;
-use engine::{Query, Table, Value, are_few, choose_left, first_rows, rows_like};
+use engine::{Query, Table, Value, are_few, choose_left, first_rows, measure, rows_like};
 use engine::{run_left, show, shown_slots, slots_of, telling_slots};
-use sql::{ColType, Plan, parse_select, plan};
+use sql::{Plan, parse_select, plan};
 use storage::{Piece, StoredTable, numbers_of, open_table};
 
 /// A planned query, and a table with the rows and columns that it needs.
@@ -19,9 +19,9 @@ pub struct Prepared {
 /// With more rows than this, it is faster to read whole columns.
 const FEW: usize = 1000;
 
-/// Which of the columns are in these slots.
+/// Which of the table's slots are these?
 fn are_in(stored: &StoredTable, slots: &[usize]) -> Vec<bool> {
-    (0..stored.schema.columns.len()).map(|slot| slots.contains(&slot)).collect()
+    (0..stored.slots()).map(|slot| slots.contains(&slot)).collect()
 }
 
 /// Finds which rows a query without `GROUP BY` shows before it reads the columns that are only shown.
@@ -41,9 +41,9 @@ fn prepare_rows(stored: &StoredTable, mut plan: Plan, left: &[Piece]) -> Result<
     Ok(Prepared { plan, table, read, chosen: Some((0..rows.len()).collect()) })
 }
 
-/// Which columns hold numbers. These are quick to read and to test.
+/// Which slots hold numbers. These are quick to read and to test.
 fn are_quick(stored: &StoredTable) -> Vec<bool> {
-    stored.schema.columns.iter().map(|column| column.kind != ColType::Text).collect()
+    (0..stored.slots()).map(|slot| !stored.has_texts(slot)).collect()
 }
 
 /// The first groups are looked for in so many rows.
@@ -68,7 +68,9 @@ fn rows_of_first(stored: &StoredTable, query: &Query, slots: &[usize]) -> Result
 pub fn prepare(db: &str, sql: &str) -> Result<Prepared, String> {
     let select = parse_select(sql)?;
     let stored = open_table(db, &select.table)?;
-    let plan = plan(&stored.schema, stored.rows, &select)?;
+    let mut plan = plan(&stored.schema, stored.rows, &select)?;
+    let texts: Vec<bool> = (0..stored.schema.columns.len()).map(|slot| stored.has_texts(slot)).collect();
+    measure(&mut plan.query, &texts);
     let left = rows_left(&stored, &plan.query.filter)?;
     if plan.query.grouping.is_none() {
         return prepare_rows(&stored, plan, &left);

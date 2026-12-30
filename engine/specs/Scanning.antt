@@ -44,9 +44,9 @@ passes_at op whole items other row =
 abbrev pub text_passes_at : CmpOp → Listed → (other : List ℕ) → ℕ → Bool
 text_passes_at op texts other row = is_true (test op (text_at texts row) (Value.Text (record { now = other })))
 
--- Rows whose texts are in the same place pass or fail together.
-abbrev pub SameWherePlaced : (places : List ℕ) → (test : ℕ → Bool) → Type 0
-SameWherePlaced places test = (one other : ℕ) → get_elem? places one ≡ get_elem? places other → test one ≡ test other
+-- Rows whose texts are in the same place have the same value.
+abbrev pub SameWherePlaced : {A : Type 0} → (places : List ℕ) → (value : ℕ → A) → Type 0
+SameWherePlaced places value = (one other : ℕ) → get_elem? places one ≡ get_elem? places other → value one ≡ value other
 
 -- What is known of a place is true of all the rows that have it.
 abbrev pub TellTests : (places : List ℕ) → (test : ℕ → Bool) → (known : List (Option Bool)) → Type 0

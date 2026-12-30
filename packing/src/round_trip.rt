@@ -3,6 +3,7 @@
 use crate::number::Number;
 use crate::numbers::{pack_numbers, unpack_numbers};
 use crate::texts::{Texts, pack_texts};
+ghost { from RattleIntegers.Integer use pos };
 ghost { from native.List use get_elem? };
 ghost { from std.List use map };
 ghost { from std.Option use some };
@@ -18,6 +19,20 @@ pub fn numbers<T: Number>(items: &[i64]) -> Option<Vec<T>>
     back.resize(items.len(), T::narrow(0));
     unpack_numbers(&bytes, &mut back)?;
     Some(back)
+}
+
+/// Packs texts, unpacks only their lengths and finds the one at a place.
+pub fn length_at(texts: &[&[u8]], i: usize) -> Option<i32>
+    ensures {
+        (text : List ℕ) → get_elem? (map (λ text. text.now) texts.now) i ≡ some text
+        → specs.Gives (λ back. back ≡ pos (length text)) result
+    }
+{
+    let mut bytes = Vec::new();
+    pack_texts(texts, &mut bytes);
+    let mut block = Texts::new();
+    block.open_lengths(&bytes, texts.len())?;
+    block.length_at(i)
 }
 
 /// Packs texts, unpacks them and finds the one at a place.

@@ -19,7 +19,7 @@ pub once-only_texts-returns {𝓁} : once-only_texts-returns-goal {𝓁}
 once-only_texts-returns facts texts is =
     elim facts.if-reads_only.branch [
       | inl way ↦
-          same_where_placed facts.args.condition.now facts.args.table facts.in_ok-slot.field-0.now (length facts.args.table.now.columns) texts.now
+          same_where_placed facts.args.expr.now facts.args.table facts.in_ok-slot.field-0.now (length facts.args.table.now.columns) texts.now
             grind (grind (facts.reads_only.ensures.value way.if-reads_only.is))
       | inr way ↦ absurd (grind (is, way.value-is))
     ]

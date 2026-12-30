@@ -23,6 +23,8 @@ pub mod Parts
 pub mod First
 pub mod Marks
 pub mod Left
+pub mod Measuring
+pub mod Remembering
 pub mod Lemmas
 pub from Values use *
 pub from Conditions use *
@@ -47,3 +49,5 @@ pub from Parts use *
 pub from First use *
 pub from Marks use *
 pub from Left use *
+pub from Measuring use *
+pub from Remembering use *

@@ -1,0 +1,73 @@
+//! Has a query go by the lengths of texts where it needs no more of them, since those are quicker to read.
+
+use crate::expr::Expr;
+use crate::lengths::measure_expr;
+use crate::plan::{Agg, OrderKey, Query};
+
+ghost { from std.Option use none };
+
+fn measure_if_any(expr: &mut Option<Expr>, texts: &[bool])
+    ensures { specs.MeasuresIfAny texts.now expr.new expr.old }
+{
+    match expr {
+        Some(expr) => measure_expr(expr, texts),
+        None => {}
+    }
+}
+
+fn measure_all(exprs: &mut [Expr], texts: &[bool])
+    ensures { specs.MeasuresAll texts.now exprs.new exprs.old }
+{
+    match exprs.split_first_mut() {
+        Some((expr, rest)) => {
+            measure_expr(expr, texts);
+            measure_all(rest, texts);
+        }
+        None => {}
+    }
+}
+
+fn measure_arguments(aggs: &mut [Agg], texts: &[bool])
+    ensures { specs.MeasuresArguments texts.now aggs.new aggs.old }
+{
+    match aggs.split_first_mut() {
+        Some((agg, rest)) => {
+            measure_expr(&mut agg.argument, texts);
+            measure_arguments(rest, texts);
+        }
+        None => {}
+    }
+}
+
+fn measure_order(order: &mut [OrderKey], texts: &[bool])
+    ensures { specs.MeasuresOrder texts.now order.new order.old }
+{
+    match order.split_first_mut() {
+        Some((key, rest)) => {
+            measure_expr(&mut key.expr, texts);
+            measure_order(rest, texts);
+        }
+        None => {}
+    }
+}
+
+/// The query then runs on a table that has more columns, with the lengths of its texts. `texts` says which columns have
+/// texts, and the lengths of those in column `i` are in column `texts.len() + i`.
+pub fn measure(query: &mut Query, texts: &[bool])
+    ensures {
+        (table wider : _) → specs.HasLengths texts.now table wider → specs.AnswersAlike query.new wider query.old table
+    }
+{
+    measure_if_any(&mut query.filter, texts);
+    match &mut query.grouping {
+        Some(grouping) => {
+            measure_all(&mut grouping.keys, texts);
+            measure_arguments(&mut grouping.aggs, texts);
+        }
+        None => {
+            measure_if_any(&mut query.having, texts);
+            measure_order(&mut query.order, texts);
+            measure_all(&mut query.project, texts);
+        }
+    }
+}

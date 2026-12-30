@@ -45,16 +45,17 @@ place-place_rows-returns-then-not-are_slow facts = facts.place_hashed.ensures.va
 
 pub place-place_rows-loop-row-preserved {𝓁} : place-place_rows-loop-row-preserved-goal {𝓁}
 place-place_rows-loop-row-preserved facts =
-    let (done, split, places) = facts.loop-row.invariant in
+    let (are, done, split, places) = facts.loop-row.invariant in
+    let (is_key, still) = facts.recall_all.ensures.value facts.args.keys.now (grind are) in
     let is_like = is_likeness facts.args.keys.now facts.args.table in
     let row = facts.in-Some.field-0.now in
-    (done ++ [ row ], grind (split, append_assoc done [ row ] facts.borrow-next.new),
+    (grind still, done ++ [ row ], grind (split, append_assoc done [ row ] facts.borrow-next.new),
       grind
         (one_placed (λ item row. item ≡ row) is_like done row (row, facts.place_row.result) facts.loop-row.placed
           facts.args.groups.old facts.loop-row.groups facts.borrow-place_row.new places refl
-          λ rows found. facts.place_row.ensures.value grind (λ _. grind facts.set_key.ensures.value) rows found))
+          λ rows found. facts.place_row.ensures.value (grind is_key) (λ _. grind is_key) rows found))
 
 pub place-place_rows-returns {𝓁} : place-place_rows-returns-goal {𝓁}
 place-place_rows-returns facts =
-    let (done, split, places) = facts.loop-row.invariant in
+    let (_, done, split, places) = facts.loop-row.invariant in
     grind (places, split, append-nil done)

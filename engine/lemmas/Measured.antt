@@ -1,0 +1,178 @@
+-- A query that goes by the lengths of texts has the same answers.
+
+from Prim.Native.Nat use ℕ, ◌-◌
+from Rattle.core.specs.Traits.Cmp use Ordering, and_then
+from Rattle.engine.specs.Aggregates use aggregate, distinct, keep
+from Rattle.engine.specs.Answer use
+    IsAnswer, IsOrdered, aggregates, built, directed, group_row, grouped, groups, groups_with, has_key, meets, projected, rows_up_to, same_key,
+    to_order
+from Rattle.engine.specs.Best use by_row, chosen, in_order, page_of, stored_candidate
+from Rattle.engine.specs.Expressions use eval, eval_all
+from Rattle.engine.specs.Lemmas.Lists use keep_map, keep_same
+from Rattle.engine.specs.Lemmas.Scanning use all_scanned
+from Rattle.engine.specs.Measuring use
+    AlikeBy, AnswersAlike, HasLengths, Measures, MeasuresAll, MeasuresArguments, MeasuresIfAny, MeasuresOrder
+from Rattle.engine.specs.Scanning use numbers, scanned, stored
+from Rattle.engine.specs.Sorting use after_first, by_values, first_or_null, values_of
+from Rattle.engine.specs.Values use compare
+from Rattle.engine.types use
+    column-Table as Table, expr-Expr as Expr, plan-Agg as Agg, plan-Grouping as Grouping, plan-OrderKey as OrderKey,
+    plan-Query as Query, row-Row as Row, value-Value as Value
+from RattleOwnership.References use RefValue
+from std.Bool use Bool
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+mod _ (texts : List Bool) (table wider : RefValue Table) (has : HasLengths texts table wider) where
+  -- ---- What a row has
+
+  same_all : (new old : List Expr) → MeasuresAll texts new old → (row : ℕ)
+      → eval_all new (Row.Stored wider row) ≡ eval_all old (Row.Stored table row)
+  same_all [] [] _ _ = refl
+  same_all [] (_ ∷ _) never _ = absurd never
+  same_all (_ ∷ _) [] never _ = absurd never
+  same_all (new ∷ later) (old ∷ rest) it row = ap₂ (◌∷◌) (it.0 table wider row has) (same_all later rest it.1 row)
+
+  same_meets : (new old : Option Expr) → MeasuresIfAny texts new old → (row : ℕ)
+      → meets new (Row.Stored wider row) ≡ meets old (Row.Stored table row)
+  same_meets none none _ _ = refl
+  same_meets none (some _) never _ = absurd never
+  same_meets (some _) none never _ = absurd never
+  same_meets (some new) (some old) it row = grind (it table wider row has)
+
+  same_scanned : (new old : Option Expr) → MeasuresIfAny texts new old
+      → scanned new wider 0 wider.now.rows ≡ scanned old table 0 table.now.rows
+  same_scanned new old it =
+      keep_same (λ row. meets new (Row.Stored wider row)) (λ row. meets old (Row.Stored table row)) (same_meets new old it)
+        (numbers 0 (wider.now.rows - 0))
+      ∙ ap (λ count. keep (λ row. meets old (Row.Stored table row)) (numbers 0 (count - 0))) has.0
+
+  -- ---- What some rows have
+
+  same_values : (new old : Expr) → Measures texts new old → (rows : List ℕ)
+      → map (eval new) (stored wider rows) ≡ map (eval old) (stored table rows)
+  same_values _ _ _ [] = refl
+  same_values new old it (row ∷ rest) = ap₂ (◌∷◌) (it table wider row has) (same_values new old it rest)
+
+  pub same_shown : (new old : List Expr) → MeasuresAll texts new old → (rows : List ℕ)
+      → map (eval_all new) (stored wider rows) ≡ map (eval_all old) (stored table rows)
+  same_shown _ _ _ [] = refl
+  same_shown new old it (row ∷ rest) = ap₂ (◌∷◌) (same_all new old it row) (same_shown new old it rest)
+
+  same_aggregates : (new old : List Agg) → MeasuresArguments texts new old → (rows : List ℕ)
+      → aggregates new (stored wider rows) ≡ aggregates old (stored table rows)
+  same_aggregates [] [] _ _ = refl
+  same_aggregates [] (_ ∷ _) never _ = absurd never
+  same_aggregates (_ ∷ _) [] never _ = absurd never
+  same_aggregates (new ∷ later) (old ∷ rest) (function, it, more) rows =
+      ap₂ (◌∷◌) (ap₂ aggregate function (same_values new.argument old.argument it rows)) (same_aggregates later rest more rows)
+
+  -- ---- With groups
+
+  mod _ (new old : Grouping) (keys : MeasuresAll texts new.keys old.keys) (aggs : MeasuresArguments texts new.aggs old.aggs)
+      (rows : List ℕ) where
+    same_group : (key : List Value)
+        → group_row new key (keep (has_key new key) (stored wider rows)) ≡ group_row old key (keep (has_key old key) (stored table rows))
+    same_group key =
+        let mine = λ (row : ℕ). has_key new key (Row.Stored wider row) in
+        let its = λ (row : ℕ). has_key old key (Row.Stored table row) in
+        ap (group_row new key) (keep_map (has_key new key) (Row.Stored wider) rows)
+        ∙ ap (λ rows. group_row new key (stored wider rows))
+          (keep_same mine its (λ row. ap (same_key key) (same_all new.keys old.keys keys row)) rows)
+        ∙ ap (key ++◌) (same_aggregates new.aggs old.aggs aggs (keep its rows))
+        ∙ sym (ap (group_row old key) (keep_map (has_key old key) (Row.Stored table) rows))
+
+    same_groups_with : (mine its : List Expr) → MeasuresAll texts mine its
+        → groups_with mine new (stored wider rows) ≡ groups_with its old (stored table rows)
+    same_groups_with [] [] _ = ap (λ values. [ values ]) (same_aggregates new.aggs old.aggs aggs rows)
+    same_groups_with [] (_ ∷ _) never = absurd never
+    same_groups_with (_ ∷ _) [] never = absurd never
+    same_groups_with (_ ∷ _) (_ ∷ _) _ =
+        (λ i. map (λ key. same_group key i) (distinct same_key (map (eval_all new.keys) (stored wider rows))))
+        ∙ ap (λ keys. map (λ key. group_row old key (keep (has_key old key) (stored table rows))) (distinct same_key keys))
+          (same_shown new.keys old.keys keys rows)
+
+    pub same_groups : groups new (stored wider rows) ≡ groups old (stored table rows)
+    same_groups = same_groups_with new.keys old.keys keys
+
+  -- ---- Without groups
+
+  same_keys : (new old : List OrderKey) → MeasuresOrder texts new old → (row : ℕ)
+      → values_of new (Row.Stored wider row) ≡ values_of old (Row.Stored table row)
+  same_keys [] [] _ _ = refl
+  same_keys [] (_ ∷ _) never _ = absurd never
+  same_keys (_ ∷ _) [] never _ = absurd never
+  same_keys (new ∷ later) (old ∷ rest) (_, it, more) row = ap₂ (◌∷◌) (it table wider row has) (same_keys later rest more row)
+
+same_by_values : (texts : List Bool) (new old : List OrderKey) → MeasuresOrder texts new old → (one other : List Value)
+    → by_values new one other ≡ by_values old one other
+same_by_values _ [] [] _ _ _ = refl
+same_by_values _ [] (_ ∷ _) never _ _ = absurd never
+same_by_values _ (_ ∷ _) [] never _ _ = absurd never
+same_by_values texts (new ∷ later) (old ∷ rest) (descending, _, more) one other =
+    ap₂ and_then (ap (λ descending. directed descending (compare (first_or_null one) (first_or_null other))) descending)
+      (same_by_values texts later rest more (after_first one) (after_first other))
+
+mod _ (texts : List Bool) (new old : Query) (filter : MeasuresIfAny texts new.filter old.filter) (offset : new.offset ≡ old.offset)
+    (limit : new.limit ≡ old.limit) (table wider : RefValue Table) (has : HasLengths texts table wider) where
+  pub grouped_alike : (mine its : Grouping) → new.grouping ≡ some mine → old.grouping ≡ some its
+      → MeasuresAll texts mine.keys its.keys
+      → MeasuresArguments texts mine.aggs its.aggs
+      → new.having ≡ old.having
+      → new.order ≡ old.order
+      → new.project ≡ old.project
+      → AnswersAlike new wider old table
+  grouped_alike mine its is_mine is_its keys aggs having order project =
+      subst (λ grouping. AlikeBy grouping new wider old table) (sym is_its) answers
+    where
+      rows : List ℕ
+      rows = scanned old.filter table 0 table.now.rows
+
+      kept : keep (meets new.filter) (rows_up_to wider wider.now.rows) ≡ stored wider rows
+      kept = sym (all_scanned new.filter wider wider.now.rows) ∙ ap (stored wider) (same_scanned texts table wider has new.filter old.filter filter)
+
+      same_to_order : to_order new wider ≡ to_order old table
+      same_to_order =
+          ap₂ (λ having rows. keep (meets having) (grouped new.grouping rows)) having kept
+          ∙ ap (λ grouping. keep (meets old.having) (grouped grouping (stored wider rows))) is_mine
+          ∙ ap (λ groups. keep (meets old.having) (map built groups)) (same_groups texts table wider has mine its keys aggs rows)
+          ∙ ap (λ grouping. keep (meets old.having) (grouped grouping (stored table rows))) (sym is_its)
+          ∙ ap (λ rows. keep (meets old.having) (grouped old.grouping rows)) (all_scanned old.filter table table.now.rows)
+
+      answers : (answer : List (List Value)) → IsAnswer new wider answer → IsAnswer old table answer
+      answers answer (ordered, is_ordered, shown) =
+          (ordered, subst (λ rows. IsOrdered old.order rows ordered) same_to_order (subst (λ order. IsOrdered order _ ordered) order is_ordered),
+            grind (shown, project, offset, limit))
+
+  pub plain_alike : old.grouping ≡ none
+      → MeasuresIfAny texts new.having old.having
+      → MeasuresOrder texts new.order old.order
+      → MeasuresAll texts new.project old.project
+      → AnswersAlike new wider old table
+  plain_alike is_none having order project =
+      subst (λ grouping. AlikeBy grouping new wider old table) (sym is_none) (same_chosen, same_shown texts table wider has new.project old.project project)
+    where
+      mine : ℕ → ℕ → Ordering
+      mine = by_row new.order (stored_candidate new.order wider)
+
+      its : ℕ → ℕ → Ordering
+      its = by_row old.order (stored_candidate old.order table)
+
+      same_turn : (one other : ℕ) → mine one other ≡ its one other
+      same_turn one other =
+          grind
+            (same_keys texts table wider has new.order old.order order one, same_keys texts table wider has new.order old.order order other,
+              same_by_values texts new.order old.order order (values_of old.order (Row.Stored table one))
+                (values_of old.order (Row.Stored table other)))
+
+      same_rows : chosen new wider 0 wider.now.rows ≡ chosen old table 0 table.now.rows
+      same_rows =
+          keep_same (λ row. meets new.having (Row.Stored wider row)) (λ row. meets old.having (Row.Stored table row))
+            (same_meets texts table wider has new.having old.having having) (scanned new.filter wider 0 wider.now.rows)
+          ∙ ap (keep λ row. meets old.having (Row.Stored table row)) (same_scanned texts table wider has new.filter old.filter filter)
+
+      same_chosen : page_of new.limit new.offset (in_order mine (chosen new wider 0 wider.now.rows))
+          ≡ page_of old.limit old.offset (in_order its (chosen old table 0 table.now.rows))
+      same_chosen =
+          (λ i. page_of (limit i) (offset i) (in_order (λ one other. same_turn one other i) (same_rows i)))

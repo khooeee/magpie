@@ -4,6 +4,7 @@ use crate::column::Table;
 use crate::expr::Expr;
 use crate::groups::{Groups, place_row};
 use crate::hashes::hash_rows;
+use crate::memo::{new_memos, recall_all};
 use crate::slow::{are_slow, hash_key, set_key};
 
 /// The places of rows that each come after their hash.
@@ -27,7 +28,8 @@ fn place_hashed<'a>(
     placed
 }
 
-/// The places of rows. A key that is slow to work out gives its own hash, so that it is worked out only once.
+/// The places of rows. A key that is slow to work out gives its own hash, so that it is worked out only once, and not
+/// again for rows with the same stored text.
 pub fn place_rows<'a>(
     keys: &[&'a Expr], table: &'a Table, groups: &mut Groups<'a>, rows: &[usize],
 ) -> Vec<(usize, usize)>
@@ -37,8 +39,10 @@ pub fn place_rows<'a>(
         return place_hashed(keys, table, groups, &hash_rows(keys, table, rows));
     }
     let (mut key, mut placed) = (Vec::new(), Vec::with_capacity(rows.len()));
+    let mut memos = new_memos(keys, table);
     for row in rows {
-        set_key(&mut key, keys, table, *row);
+        key.clear();
+        recall_all(&mut key, &mut memos, table, *row);
         placed.push((*row, place_row(keys, table, groups, hash_key(&key), *row, &key)));
     }
     placed

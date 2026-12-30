@@ -2,6 +2,7 @@
 
 use crate::blocks::Blocks;
 use crate::files::{FORMAT, blocks_file, check_name, data_file, exists, format_file, read_text, table_dir};
+use crate::lengths::read_lengths;
 use crate::numbers::read_numbers;
 use crate::piece::{Piece, all_pieces, pieces_of};
 use crate::texts::read_texts;
@@ -32,6 +33,16 @@ pub fn open_table(db: &str, name: &str) -> Result<StoredTable, String> {
 }
 
 impl StoredTable {
+    /// How many slots there are. Each column has one, and then comes one for the lengths of its texts.
+    pub fn slots(&self) -> usize {
+        2 * self.schema.columns.len()
+    }
+
+    /// Are there texts in this slot, and not numbers or the lengths of texts?
+    pub fn has_texts(&self, slot: usize) -> bool {
+        slot < self.schema.columns.len() && self.schema.columns[slot].kind == ColType::Text
+    }
+
     pub(crate) fn wrong(&self, i: usize, error: std::io::Error) -> String {
         let name = &self.schema.columns[i].name;
         match error.kind() {
@@ -59,11 +70,20 @@ impl StoredTable {
         read.map_err(|error| self.wrong(i, error))
     }
 
+    fn read_lengths(&self, i: usize, pieces: &[Piece]) -> Result<Column, String> {
+        read_lengths(&self.open(i)?, pieces).map(Column::Int32).map_err(|error| self.wrong(i, error))
+    }
+
     /// Reads just the wanted rows of the columns in these slots. The table has only these rows, in this order.
     pub fn read_pieces(&self, slots: &[usize], pieces: &[Piece]) -> Result<Table, String> {
-        let mut columns = Vec::with_capacity(self.schema.columns.len());
-        for i in 0..self.schema.columns.len() {
-            columns.push(if slots.contains(&i) { self.read_column(i, pieces)? } else { Column::Unread });
+        let count = self.schema.columns.len();
+        let mut columns = Vec::with_capacity(self.slots());
+        for slot in 0..self.slots() {
+            columns.push(match slots.contains(&slot) {
+                false => Column::Unread,
+                true if slot < count => self.read_column(slot, pieces)?,
+                true => self.read_lengths(slot - count, pieces)?,
+            });
         }
         Ok(Table { columns, rows: pieces.iter().map(|piece| piece.count()).sum() })
     }

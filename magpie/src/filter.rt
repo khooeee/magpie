@@ -2,14 +2,14 @@
 //! leave any rows.
 
 use engine::{Expr, conditions_of, select, slots_in};
-use sql::ColType;
 use storage::{Piece, StoredTable, Window, all_pieces, share_out};
 
 struct Condition<'a> {
     expr: &'a Expr,
     slots: Vec<usize>,
-    /// Texts take longer to read than numbers.
-    texts: usize,
+    /// How many slots of texts it reads, and how many of their lengths. Numbers are quicker to read than lengths, and
+    /// those than texts.
+    slow: (usize, usize),
 }
 
 /// Adds the rows of a block on which all the conditions are true.
@@ -36,10 +36,11 @@ pub fn rows_left(stored: &StoredTable, filter: &Option<Expr>) -> Result<Vec<Piec
     let mut conditions = Vec::new();
     for expr in conditions_of(filter) {
         let slots = slots_in(expr);
-        let texts = slots.iter().filter(|slot| stored.schema.columns[**slot].kind == ColType::Text).count();
-        conditions.push(Condition { expr, slots, texts });
+        let texts = slots.iter().filter(|slot| stored.has_texts(**slot)).count();
+        let lengths = slots.iter().filter(|slot| **slot >= stored.schema.columns.len()).count();
+        conditions.push(Condition { expr, slots, slow: (texts, lengths) });
     }
-    conditions.sort_by_key(|condition| condition.texts);
+    conditions.sort_by_key(|condition| condition.slow);
     let left = share_out(pieces, || Window::new(stored), |window, piece| {
         let mut rows = Vec::new();
         for block in piece.from..piece.to {

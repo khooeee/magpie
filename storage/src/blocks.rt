@@ -69,6 +69,13 @@ impl Blocks {
         self.file.read_exact_at(into, start as u64)
     }
 
+    /// The first bytes of a block, up to this many.
+    pub fn read_start(&self, block: usize, most: usize, into: &mut Vec<u8>) -> std::io::Result<()> {
+        let start = before(&self.stops, block);
+        into.resize(most.min(self.stops[block] - start), 0);
+        self.file.read_exact_at(into, start as u64)
+    }
+
     pub fn rows_in(&self, block: usize) -> usize {
         BLOCK.min(self.rows - block * BLOCK)
     }

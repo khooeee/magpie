@@ -1,0 +1,83 @@
+-- What is remembered of some texts stays true as more is remembered.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌<◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_set_other, at_set_same, same_or_not
+from Rattle.engine.specs.Expressions use eval
+from Rattle.engine.specs.Remembering use AreMemos, IsMemo, IsMemoOf, TellValues
+from Rattle.engine.specs.Scanning use SameWherePlaced
+from Rattle.engine.types use
+    column-Table as Table, expr-Expr as Expr, listed-Listed as Listed, memo-Memo as Memo, row-Row as Row, value-Value as Value
+from RattleOwnership.References use RefValue
+from native.List use get_elem?, length, replicate, set
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub nothing_told : (places : List ℕ) (value : ℕ → Value) (count : ℕ) → TellValues places value (replicate count none)
+unfolding replicate
+nothing_told _ _ count i _ it at _ = never count i at
+  where
+    never : (count i : ℕ) → get_elem? (replicate count none) i ≡ some (some it) → {A : Type 0} → A
+    never zero i at = absurd (grind at)
+    never (suc _) zero at = absurd (grind at)
+    never (suc count) (suc i) at = never count i at
+
+-- This may be what was known there before.
+pub one_more_told : (places : List ℕ) (value : ℕ → Value) (known : List (Option (ℕ × Value))) (i row place : ℕ) (its : Value)
+    → SameWherePlaced places value
+    → TellValues places value known
+    → get_elem? places row ≡ some place
+    → i < length known
+    → value row ≡ its
+    → TellValues places value (set known i (some (place, its)))
+one_more_told places value known i row place its same tell at within is other_i other it known_at other_at =
+    elim (same_or_not other_i i) [
+      | inl e ↦
+          let known_so : some (some (place, its)) ≡ some (some it) =
+            sym (at_set_same known i (some (place, its)) within) ∙ ap (get_elem? (set known i (some (place, its)))) (sym e)
+            ∙ known_at in
+          grind (same other row, known_so, at, other_at, is)
+      | inr e ↦ tell other_i other it (sym (at_set_other known i other_i (some (place, its)) e) ∙ known_at) other_at
+    ]
+
+abbrev value_at : RefValue Table → RefValue Expr → ℕ → Value
+value_at table key row = eval key.now (Row.Stored table row)
+
+mod _ (table : RefValue Table) (key : RefValue Expr) where
+  pub new_memo : (texts : Option (RefValue Listed)) (count : ℕ) (known : List (Option (ℕ × Value)))
+      → ((listed : RefValue Listed) → texts ≡ some listed → SameWherePlaced listed.now.places (value_at table key))
+      → known ≡ replicate count none
+      → IsMemo table (record { key = key; texts = texts; known = known })
+  new_memo none _ _ _ _ = _
+  new_memo (some listed) count known same is =
+      (same listed refl, subst (TellValues listed.now.places (value_at table key)) (sym is)
+        (nothing_told listed.now.places (value_at table key) count))
+
+mod _ (table : RefValue Table) (memo : Memo) (texts : RefValue Listed) (is_texts : memo.texts ≡ some texts) (i row place : ℕ)
+    (at : get_elem? texts.now.places row ≡ some place) (is : IsMemo table memo) where
+  is_so : IsMemoOf table memo (some texts)
+  is_so = subst (IsMemoOf table memo) is_texts is
+
+  pub told_so : (its : Value) → get_elem? memo.known i ≡ some (some (place, its)) → value_at table memo.key row ≡ its
+  told_so its known_at = is_so.1 i row (place, its) known_at at
+
+  pub still_memo : (new : Memo) (its : Value)
+      → new ≡ record { key = memo.key; texts = memo.texts; known = set memo.known i (some (place, its)) }
+      → i < length memo.known
+      → value_at table memo.key row ≡ its
+      → IsMemo table new
+  still_memo new its is_new within is_its =
+      let made : Memo = record { key = memo.key; texts = memo.texts; known = set memo.known i (some (place, its)) } in
+      subst (IsMemo table) (sym is_new)
+        (subst (IsMemoOf table made) (sym is_texts)
+          (is_so.0, one_more_told texts.now.places (value_at table memo.key) memo.known i row place its is_so.0 is_so.1 at within is_its))
+
+pub one_more_memo : (table : RefValue Table) (keys : List (RefValue Expr)) (memos : List Memo) (memo : Memo)
+    → AreMemos table keys memos
+    → IsMemo table memo
+    → AreMemos table (keys ++ [ memo.key ]) (memos ++ [ memo ])
+one_more_memo _ [] [] _ _ is = (refl, is, _)
+one_more_memo _ [] (_ ∷ _) _ never _ = absurd never
+one_more_memo _ (_ ∷ _) [] _ never _ = absurd never
+one_more_memo table (_ ∷ keys) (_ ∷ memos) memo (same, its, rest) is = (same, its, one_more_memo table keys memos memo rest is)

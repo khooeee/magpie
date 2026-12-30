@@ -1,0 +1,25 @@
+-- A query that goes by the lengths of texts has the same answers.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Measure ⦃this_target : ThisTarget⦄ where
+
+from Rattle.engine.crate.needs use measure-measure-returns-goal
+from Rattle.engine.specs.Lemmas.Measured use grouped_alike, plain_alike
+from std.Logic use inl, inr
+from std.Path use refl
+
+pub measure-measure-returns {𝓁} : measure-measure-returns-goal {𝓁}
+measure-measure-returns facts table wider has =
+    let texts = facts.args.texts.now in
+    let query = facts.args.query in
+    let filter = facts.measure_if_any.ensures.value in
+    elim facts.match-grouping.branch [
+      | inl way ↦
+          grouped_alike texts query.new query.old (grind filter) grind grind table wider has way.borrow-grouping-in-Some.new
+            way.in-Some.field-0 grind grind (grind way.measure_all.ensures.value) (grind way.measure_arguments.ensures.value) grind
+            grind grind
+      | inr way ↦
+          plain_alike texts query.new query.old (grind filter) grind grind table wider has grind
+            (grind way.measure_if_any-in-None.ensures.value) (grind way.measure_order.ensures.value)
+            (grind way.measure_all-in-None.ensures.value)
+    ]
