@@ -5,16 +5,17 @@ mod Run ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ℕ
 from Rattle.engine.crate.needs use
-    run-choose-returns-goal, run-page-returns-goal, run-run-returns-goal
+    run-choose-returns-goal, run-page-returns-goal, run-run-returns-goal, run-run-returns-in-None-goal
 from Rattle.engine.specs.Answer use IsOrdered, built
 from Rattle.engine.specs.Best use
     IsBestOf, IsSettled, by_row, candidate_of, chosen, in_order, page_of, stored_candidate
 from Rattle.engine.specs.Expressions use eval_all
 from Rattle.engine.specs.Lemmas.Answering use is_limited, map_page, ordered, page_of_best
-from Rattle.engine.specs.Lemmas.Rising use all_chosen, chosen_rise
+from Rattle.engine.specs.Lemmas.Picking use first_are_chosen
 from Rattle.engine.specs.Scanning use stored
 from Rattle.engine.types use
-    best-Candidate as Candidate, expr-Expr as Expr, plan-OrderKey as OrderKey, row-Row as Row, value-Value as Value
+    best-Candidate as Candidate, column-Table as Table, expr-Expr as Expr, plan-OrderKey as OrderKey, row-Row as Row, value-Value as Value
+from RattleOwnership.References use RefValue
 from native.List use drop_of_length-le, take_of_length-le
 from std.List use List, [], append-nil, map, ◌∷◌
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
@@ -37,7 +38,7 @@ same_shown project order values_for (number ∷ rest) =
     ap (eval_all project (built (values_for number)) ∷◌) (same_shown project order values_for rest)
 
 pub run-choose-returns {𝓁} : run-choose-returns-goal {𝓁}
-run-choose-returns facts is_none =
+run-choose-returns facts =
     let query = facts.args.query.now in
     let table = facts.args.table in
     let order = query.order in
@@ -51,14 +52,19 @@ run-choose-returns facts is_none =
         is_order (facts.settle.ensures.value candidate numbers (λ _. refl)) facts.best_rows-best.ensures.value).1 in
     let page = page_of_best query.limit query.offset count facts.count_of-count.ensures.value candidate
       facts.borrow-settle.new.rows in_turn settled in
-    let result : facts.loop-candidate.chosen ≡ page_of query.limit query.offset in_turn =
-      grind (facts.loop-candidate.invariant, append-nil facts.loop-candidate.chosen, facts.page.ensures.value, page,
-          first_back order (Row.Stored table) (λ _. []) (page_of query.limit query.offset in_turn)) in
-    (stored table in_turn,
-      subst (λ rows. IsOrdered order rows (stored table in_turn)) (all_chosen query table is_none)
-        (ordered order (Row.Stored table) (λ _. []) numbers (chosen_rise query table 0 table.now.rows)),
-      ap (stored table) result ∙ map_page query.limit query.offset (Row.Stored table) in_turn
-        ∙ sym (is_limited query.limit _))
+    grind (facts.loop-candidate.invariant, append-nil facts.loop-candidate.chosen, facts.page.ensures.value, page,
+        first_back order (Row.Stored table) (λ _. []) (page_of query.limit query.offset in_turn))
+
+pub run-run-returns-in-None {𝓁} : run-run-returns-in-None-goal {𝓁}
+run-run-returns-in-None facts =
+    let query = facts.borrow-recount-2.new in
+    let table : RefValue Table = record { now = facts.borrow-recount.new } in
+    let (all, is_ordered, page) = first_are_chosen query table facts.in-None.is in
+    facts.recount.ensures.value facts.show.result
+      (all, is_ordered,
+        facts.show.ensures.value
+          ∙ ap (λ rows. map (eval_all query.project) (stored table rows)) (facts.deref.ensures.value ∙ facts.choose.ensures.value)
+          ∙ ap (map (eval_all query.project)) page)
 
 pub run-run-returns {𝓁} : run-run-returns-goal {𝓁}
 run-run-returns facts =

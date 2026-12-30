@@ -12,8 +12,7 @@ from Rattle.engine.specs.Lemmas.Agreeing use same_laws
 from Rattle.engine.specs.Lemmas.Answering use is_limited, same_page
 from Rattle.engine.specs.Lemmas.Distinct use distinct_keep, distinct_map
 from Rattle.engine.specs.Lemmas.Finishing use with_some
-from Rattle.engine.specs.Lemmas.Lists use keep_all, keep_keep, keep_map, keep_same
-from Rattle.engine.specs.Lemmas.Narrowing use keep_swap
+from Rattle.engine.specs.Lemmas.Lists use keep_all, keep_keep, keep_map, keep_same, keep_swap
 from Rattle.engine.specs.Lemmas.Scanning use all_scanned
 from Rattle.engine.specs.Lemmas.Settling use first_of_map
 from Rattle.engine.specs.Lemmas.Unordered use as_they_are, stay_in_order

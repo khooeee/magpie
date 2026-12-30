@@ -1,0 +1,29 @@
+//! The conditions of `WHERE` that all have to be true.
+
+use crate::expr::Expr;
+
+ghost { from std.List use ◌++◌ };
+
+fn add_conditions<'a>(filter: &'a Expr, found: &mut Vec<&'a Expr>)
+    ensures {
+        (more : _)
+        × (found.new ≡ found.old ++ more)
+        × ((row : _) → specs.all_hold more row ≡ specs.holds filter.now row)
+    }
+{
+    match filter {
+        Expr::And(a, b) => {
+            add_conditions(a, found);
+            add_conditions(b, found);
+        }
+        _ => found.push(filter),
+    }
+}
+
+pub fn conditions_of(filter: &Expr) -> Vec<&Expr>
+    ensures { (row : _) → specs.all_hold result row ≡ specs.holds filter.now row }
+{
+    let mut found = Vec::new();
+    add_conditions(filter, &mut found);
+    found
+}

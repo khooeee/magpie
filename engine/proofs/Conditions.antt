@@ -1,0 +1,34 @@
+-- The conditions of a filter all hold where the filter does.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Conditions ⦃this_target : ThisTarget⦄ where
+
+from Rattle.engine.crate.needs use conditions-add_conditions-returns-goal
+from Rattle.engine.specs.Expressions use holds
+from Rattle.engine.specs.Left use all_hold
+from Rattle.engine.specs.Lemmas.Scanning use holds_both
+from Rattle.engine.types use expr-Expr as Expr, row-Row as Row
+from RattleOwnership.References use RefValue
+from std.Bool use ◌&&◌
+from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+all_hold_append : (some_conditions others : List (RefValue Expr)) (row : Row)
+    → all_hold (some_conditions ++ others) row ≡ (all_hold some_conditions row && all_hold others row)
+all_hold_append [] _ _ = grind
+all_hold_append (condition ∷ rest) others row = grind (all_hold_append rest others row)
+
+pub conditions-add_conditions-returns {𝓁} : conditions-add_conditions-returns-goal {𝓁}
+conditions-add_conditions-returns facts =
+    let old = facts.args.found.old in
+    elim facts.match-filter.branch [
+      | inl way ↦
+          let (first, one, first_hold) = way.add_conditions.ensures.value in
+          let (second, two, second_hold) = way.add_conditions-in-And.ensures.value in
+          (first ++ second, two ∙ ap (◌++ second) one ∙ append_assoc old first second,
+            λ row.
+              grind (all_hold_append first second row, first_hold row, second_hold row, way.in-And.is,
+                  holds_both way.in-And.field-0 way.in-And.field-1 row, way.deref-a.ensures.value, way.deref-b.ensures.value))
+      | inr way ↦ ([ facts.args.filter ], way.push.ensures.value, λ row. grind)
+    ]

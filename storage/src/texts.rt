@@ -1,0 +1,171 @@
+//! Reads a column of texts.
+
+use crate::blocks::{Blocks, damaged};
+use crate::builder::BLOCK;
+use crate::piece::{Piece, are_all, split_by};
+use crate::share::share_out;
+use engine::Listed;
+use packing::Texts;
+
+/// What a thread needs to unpack a block.
+struct Room {
+    bytes: Vec<u8>,
+    texts: Texts,
+    /// Where the texts of a block went, or `NOWHERE`.
+    moved: Vec<u32>,
+}
+
+const NOWHERE: u32 = u32::MAX;
+
+fn new_room() -> Room {
+    Room { bytes: Vec::new(), texts: Texts::new(), moved: Vec::new() }
+}
+
+impl Room {
+    fn open(&mut self, blocks: &Blocks, block: usize) -> std::io::Result<()> {
+        blocks.read(block, &mut self.bytes)?;
+        self.texts.open(&self.bytes, blocks.rows_in(block)).ok_or_else(damaged)
+    }
+}
+
+/// Room for the texts of a piece, and for which of them each wanted row has.
+struct Part<'a> {
+    places: &'a mut [u32],
+    bytes: &'a mut [u8],
+    ends: &'a mut [u64],
+}
+
+/// Fills in all the texts of a piece.
+fn fill(blocks: &Blocks, piece: &Piece, room: &mut Room, part: Part<'_>) -> std::io::Result<()> {
+    let (first, start) = blocks.texts_before(piece.from);
+    let mut done = 0;
+    for block in piece.from..piece.to {
+        room.open(blocks, block)?;
+        let (count, size) = blocks.texts_before(block);
+        let (next, end) = blocks.texts_before(block + 1);
+        let texts = &room.texts;
+        if texts.lengths.len() != next - count || texts.joined.len() != end - size {
+            return Err(damaged());
+        }
+        part.bytes[size - start..end - start].copy_from_slice(&texts.joined);
+        for (stop, from) in part.ends[count - first..next - first].iter_mut().zip(texts.starts[1..].iter()) {
+            *stop = (size + *from) as u64;
+        }
+        if texts.codes.iter().any(|code| code.cast_unsigned() as usize >= texts.lengths.len()) {
+            return Err(damaged());
+        }
+        match &piece.rows {
+            None => {
+                for (place, code) in part.places[done..done + texts.codes.len()].iter_mut().zip(texts.codes.iter()) {
+                    *place = count as u32 + *code as u32;
+                }
+                done += texts.codes.len();
+            }
+            Some(rows) => {
+                while done < rows.len() && rows[done] / BLOCK == block {
+                    part.places[done] = count as u32 + texts.codes[rows[done] % BLOCK] as u32;
+                    done += 1;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// A row has 32 bits to say which text it has.
+fn check_count(count: usize) -> std::io::Result<()> {
+    if count > u32::MAX as usize {
+        return Err(std::io::Error::other("it has too many different texts to read at once"));
+    }
+    Ok(())
+}
+
+/// Reads all the stored texts, for the wanted rows of a table.
+fn read_all(blocks: &Blocks, pieces: &[Piece]) -> std::io::Result<Listed> {
+    let (count, size) = match pieces.last() {
+        Some(piece) => blocks.texts_before(piece.to),
+        None => (0, 0),
+    };
+    check_count(count)?;
+    let wanted = pieces.iter().map(|piece| piece.count()).sum();
+    let (mut places, mut bytes, mut ends) = (vec![0u32; wanted], vec![0u8; size], vec![0u64; count]);
+    let mut tasks = Vec::with_capacity(pieces.len());
+    let (mut bytes_left, mut ends_left): (&mut [u8], &mut [u64]) = (&mut bytes, &mut ends);
+    for (piece, places) in pieces.iter().zip(split_by(pieces, &mut places)) {
+        let (from, to) = (blocks.texts_before(piece.from), blocks.texts_before(piece.to));
+        let (ends, others) = ends_left.split_at_mut(to.0 - from.0);
+        let (bytes, rest) = bytes_left.split_at_mut(to.1 - from.1);
+        (ends_left, bytes_left) = (others, rest);
+        tasks.push((piece, Part { places, bytes, ends }));
+    }
+    let done = share_out(tasks, new_room, |room, (piece, part)| fill(blocks, piece, room, part));
+    done.into_iter().collect::<std::io::Result<()>>()?;
+    Ok(Listed { places, bytes, ends })
+}
+
+/// Reads just the texts of the wanted rows.
+fn read_some(blocks: &Blocks, piece: &Piece, room: &mut Room) -> std::io::Result<Listed> {
+    let mut found = Listed { places: Vec::with_capacity(piece.count()), bytes: Vec::new(), ends: Vec::new() };
+    let mut done = 0;
+    for (block, count) in piece.blocks() {
+        room.open(blocks, block)?;
+        room.moved.clear();
+        room.moved.resize(room.texts.lengths.len(), NOWHERE);
+        for i in done..done + count {
+            let row = piece.number(i) % BLOCK;
+            let code = room.texts.codes[row] as usize;
+            let place = room.moved.get_mut(code).ok_or_else(damaged)?;
+            if *place == NOWHERE {
+                *place = found.ends.len() as u32;
+                found.bytes.extend_from_slice(room.texts.at(row).ok_or_else(damaged)?);
+                found.ends.push(found.bytes.len() as u64);
+            }
+            found.places.push(*place);
+        }
+        done += count;
+    }
+    Ok(found)
+}
+
+/// Puts columns one after the other.
+fn put_together(parts: Vec<Listed>) -> Listed {
+    let mut found = Listed {
+        places: vec![0; parts.iter().map(|part| part.places.len()).sum()],
+        bytes: vec![0; parts.iter().map(|part| part.bytes.len()).sum()],
+        ends: vec![0; parts.iter().map(|part| part.ends.len()).sum()],
+    };
+    let mut tasks = Vec::with_capacity(parts.len());
+    let (mut places_left, mut bytes_left): (&mut [u32], &mut [u8]) = (&mut found.places, &mut found.bytes);
+    let mut ends_left: &mut [u64] = &mut found.ends;
+    let (mut count, mut size) = (0, 0);
+    for part in parts {
+        let (places, more) = places_left.split_at_mut(part.places.len());
+        let (bytes, rest) = bytes_left.split_at_mut(part.bytes.len());
+        let (ends, others) = ends_left.split_at_mut(part.ends.len());
+        (places_left, bytes_left, ends_left) = (more, rest, others);
+        let next = (count + part.ends.len(), size + part.bytes.len());
+        tasks.push((part, Part { places, bytes, ends }, count as u32, size as u64));
+        (count, size) = next;
+    }
+    share_out(tasks, || (), |_, (from, into, count, size)| {
+        into.bytes.copy_from_slice(&from.bytes);
+        for (place, other) in into.places.iter_mut().zip(from.places.iter()) {
+            *place = count + *other;
+        }
+        for (end, other) in into.ends.iter_mut().zip(from.ends.iter()) {
+            *end = size + *other;
+        }
+    });
+    found
+}
+
+pub fn read_texts(blocks: &Blocks, pieces: &[Piece]) -> std::io::Result<Listed> {
+    let wanted: usize = pieces.iter().map(|piece| piece.count()).sum();
+    if wanted > blocks.rows / 2 && are_all(pieces, blocks.rows) {
+        return read_all(blocks, pieces);
+    }
+    let parts = share_out(pieces.iter().collect(), new_room, |room, piece| read_some(blocks, piece, room));
+    let parts = parts.into_iter().collect::<std::io::Result<Vec<Listed>>>()?;
+    check_count(parts.iter().map(|part| part.ends.len()).sum())?;
+    Ok(put_together(parts))
+}

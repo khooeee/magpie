@@ -1,6 +1,7 @@
 -- Facts that the proofs use. The definition of the answer needs none of them.
 
 pub mod Order
+pub mod Once
 pub mod Lists
 pub mod Distinct
 pub mod Aggregates
@@ -20,7 +21,6 @@ pub mod Merging
 pub mod Sharing
 pub mod Listing
 pub mod Scanning
-pub mod Narrowing
 pub mod Reaching
 pub mod Columns
 pub mod Inserting
@@ -46,3 +46,5 @@ pub mod Pairing
 pub mod Adding
 pub mod Widening
 pub mod Reanswering
+pub mod Leaving
+pub mod Picking

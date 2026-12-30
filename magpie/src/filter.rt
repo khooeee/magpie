@@ -1,0 +1,52 @@
+//! Finds the rows on which a filter is true, a block at a time. A column is only read where the conditions before it
+//! leave any rows.
+
+use engine::{Expr, conditions_of, select, slots_in};
+use sql::ColType;
+use storage::{Piece, StoredTable, Window, all_pieces, share_out};
+
+struct Condition<'a> {
+    expr: &'a Expr,
+    slots: Vec<usize>,
+    /// Texts take longer to read than numbers.
+    texts: usize,
+}
+
+/// Adds the rows of a block on which all the conditions are true.
+fn add_rows(window: &mut Window<'_>, conditions: &[Condition<'_>], found: &mut Vec<usize>) -> Result<(), String> {
+    let mut rows: Vec<usize> = (0..window.table.rows).collect();
+    for condition in conditions {
+        if rows.is_empty() {
+            return Ok(());
+        }
+        window.read(&condition.slots)?;
+        rows = select(condition.expr, &window.table, rows);
+    }
+    let first = window.first_row();
+    found.extend(rows.iter().map(|row| first + *row));
+    Ok(())
+}
+
+pub fn rows_left(stored: &StoredTable, filter: &Option<Expr>) -> Result<Vec<Piece>, String> {
+    let pieces = all_pieces(stored.rows);
+    let filter = match filter {
+        Some(filter) => filter,
+        None => return Ok(pieces),
+    };
+    let mut conditions = Vec::new();
+    for expr in conditions_of(filter) {
+        let slots = slots_in(expr);
+        let texts = slots.iter().filter(|slot| stored.schema.columns[**slot].kind == ColType::Text).count();
+        conditions.push(Condition { expr, slots, texts });
+    }
+    conditions.sort_by_key(|condition| condition.texts);
+    let left = share_out(pieces, || Window::new(stored), |window, piece| {
+        let mut rows = Vec::new();
+        for block in piece.from..piece.to {
+            window.move_to(block);
+            add_rows(window, &conditions, &mut rows)?;
+        }
+        Ok(piece.with_rows(rows))
+    });
+    left.into_iter().collect()
+}

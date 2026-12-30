@@ -16,8 +16,8 @@ pub struct Builder {
     ends: Vec<usize>,
     /// Bytes already on disk.
     written: usize,
-    /// Bytes that the texts on disk have when unpacked.
-    unpacked: usize,
+    /// How many different texts the blocks on disk have, counting anew in each, and how many bytes.
+    stored: (usize, usize),
 }
 
 /// A whole number that fits so many bytes.
@@ -41,7 +41,7 @@ fn parse_int(text: &[u8], width: usize) -> Option<i64> {
 
 impl Builder {
     pub fn new(kind: ColType) -> Builder {
-        Builder { kind, numbers: Vec::new(), texts: Vec::new(), ends: Vec::new(), written: 0, unpacked: 0 }
+        Builder { kind, numbers: Vec::new(), texts: Vec::new(), ends: Vec::new(), written: 0, stored: (0, 0) }
     }
 
     /// Adds a field, or says that it doesn't fit the column's type.
@@ -72,7 +72,8 @@ impl Builder {
     fn end_block(&mut self, bytes: &[u8], stops: &mut Vec<u8>) {
         stops.extend_from_slice(&((self.written + bytes.len()) as u64).to_le_bytes());
         if self.kind == ColType::Text {
-            stops.extend_from_slice(&(self.unpacked as u64).to_le_bytes());
+            stops.extend_from_slice(&(self.stored.0 as u64).to_le_bytes());
+            stops.extend_from_slice(&(self.stored.1 as u64).to_le_bytes());
         }
     }
 
@@ -87,10 +88,10 @@ impl Builder {
                 let mut texts = Vec::with_capacity(stop - row);
                 for end in &self.ends[row..stop] {
                     texts.push(&self.texts[start..*end]);
-                    self.unpacked += end - start;
                     start = *end;
                 }
-                pack_texts(&texts, &mut bytes);
+                let (count, size) = pack_texts(&texts, &mut bytes);
+                self.stored = (self.stored.0 + count, self.stored.1 + size);
                 self.end_block(&bytes, &mut stops);
                 row = stop;
             }

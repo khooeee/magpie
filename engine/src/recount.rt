@@ -5,13 +5,12 @@ use crate::column::{Column, Table};
 use crate::expr::{CmpOp, Expr, Literal};
 use crate::keys::deciding;
 use crate::marks::mark_rows;
-use crate::narrow::{are_few, is_quick};
 use crate::plan::{Agg, AggFn, Grouping, Query};
-use crate::scan::{FEWEST, scan};
+use crate::reads::{all_read, arguments_read, reads_if_any};
+use crate::scan::{FEWEST, are_few, scan};
 use crate::slow::are_slow;
 use crate::told::savings;
 
-ghost { from Rattle.core.specs.Sequences.Sorting use Each };
 ghost { from native.List use replicate };
 ghost { from std.Option use none, some };
 
@@ -62,38 +61,12 @@ fn with_value<'a>(keys: &'a [Expr], value: &'a Expr, table: &Table) -> Vec<&'a E
     all
 }
 
-fn all_quick(keys: &[Expr], read: &[bool]) -> bool
-    ensures { result ≡ true → Each (specs.Reads read.now) keys.now }
-{
-    for key in keys {
-        if !is_quick(key, read) {
-            return false;
-        }
-    }
-    true
-}
-
-fn args_quick(aggs: &[Agg], read: &[bool]) -> bool
-    ensures { result ≡ true → specs.ArgumentsRead read.now aggs.now }
-{
-    for agg in aggs {
-        if !is_quick(&agg.argument, read) {
-            return false;
-        }
-    }
-    true
-}
-
 /// Does the query read only columns that the table has?
 fn reads_columns(query: &Query, grouping: &Grouping, count: usize) -> bool
     ensures { result ≡ true → specs.ReadsOnly (replicate count true) query.now.filter grouping.now }
 {
     let read = vec![true; count];
-    let filter = match &query.filter {
-        Some(filter) => is_quick(filter, &read),
-        None => true,
-    };
-    filter && all_quick(&grouping.keys, &read) && args_quick(&grouping.aggs, &read)
+    reads_if_any(&query.filter, &read) && all_read(&grouping.keys, &read) && arguments_read(&grouping.aggs, &read)
 }
 
 /// Does it pay to mark rows? The value has to be quick to compare. If there are other aggregates, the condition is tested

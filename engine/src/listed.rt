@@ -1,0 +1,44 @@
+//! A column of texts. Texts that repeat are stored once.
+
+ghost { from native.List use get_elem? };
+
+#[derive(Drop)]
+pub struct Listed {
+    /// Which of the stored texts each row has.
+    pub places: Vec<u32>,
+    /// The stored texts joined up.
+    pub bytes: Vec<u8>,
+    /// Where each of those ends.
+    pub ends: Vec<u64>,
+}
+
+/// One of the stored texts, or nothing if the ends are damaged.
+#[inline]
+fn stored_at<'a>(bytes: &'a [u8], ends: &[u64], place: usize) -> Option<&'a [u8]>
+    ensures { specs.text_or_null result ≡ specs.stored_text bytes.now ends.now place }
+{
+    let stop = *ends.get(place)? as usize;
+    let start = if place == 0 { 0 } else { *ends.get(place - 1)? as usize };
+    if start <= stop && stop <= bytes.len() { Some(&bytes[start..stop]) } else { None }
+}
+
+impl Listed {
+    /// Do two rows have the same stored text?
+    #[inline]
+    pub fn have_same_place(&self, one: usize, other: usize) -> bool
+        ensures { result ≡ true → get_elem? self.now.places one ≡ get_elem? self.now.places other }
+    {
+        match (self.places.get(one), self.places.get(other)) {
+            (Some(x), Some(y)) => *x == *y,
+            _ => false,
+        }
+    }
+
+    /// The text of a row, or nothing past the end.
+    #[inline]
+    pub fn at(&self, row: usize) -> Option<&[u8]>
+        ensures { specs.text_or_null result ≡ specs.text_at self.now row }
+    {
+        stored_at(&self.bytes, &self.ends, *self.places.get(row)? as usize)
+    }
+}

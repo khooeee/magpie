@@ -1,0 +1,187 @@
+-- Without `GROUP BY`, the same rows are picked from those that a filter leaves as from the whole table.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, has_some
+from Rattle.core.specs.Sequences.Sorting use Each
+from Rattle.core.specs.Traits.Cmp use Ordering, and_then, nat_cmp
+from Rattle.engine.specs.Aggregates use keep
+from Rattle.engine.specs.Answer use IsOrdered, meets
+from Rattle.engine.specs.Best use AreChosen, IsRising, by_row, chosen, in_order, page_of, stored_candidate
+from Rattle.engine.specs.Conditions use is_true
+from Rattle.engine.specs.Expressions use eval
+from Rattle.engine.specs.First use AgreeWhere, Reads, ReadsIfAny
+from Rattle.engine.specs.Left use HasRows, NeedsOnly, NeedsWith, first_chosen, number_in, unfiltered
+from Rattle.engine.specs.Lemmas.Answering use is_limited, map_page, ordered
+from Rattle.engine.specs.Lemmas.Best use row_total
+from Rattle.engine.specs.Lemmas.Inserting use each_with
+from Rattle.engine.specs.Lemmas.Lists use keep_all
+from Rattle.engine.specs.Lemmas.Rising use all_chosen, below, chosen_rise, each_kept, each_there, scanned_rise
+from Rattle.engine.specs.Lemmas.Scanning use first_number
+from Rattle.engine.specs.Scanning use numbers, scanned, stored
+from Rattle.engine.specs.Sorting use by_values, insert, is_less, values_of
+from Rattle.engine.types use
+    column-Table as Table, expr-Expr as Expr, plan-OrderKey as OrderKey, plan-Query as Query, row-Row as Row, value-Value as Value
+from RattleOwnership.References use RefValue
+from native.Bool use ltb
+from native.List use get_elem?, length
+from native.Nat use sub-zero
+from std.Bool use Bool, false, true
+from std.List use List, [], map, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- Putting renamed numbers in order
+
+mod _ (one other : ℕ → ℕ → Ordering) (name : ℕ → ℕ) (P : ℕ → Type 0)
+    (same : (x y : ℕ) → P x → P y → one x y ≡ other (name x) (name y))
+    (each_put : (x : ℕ) (list : List ℕ) → P x → Each P list → Each P (insert one x list)) where
+  put_same : (x : ℕ) (list : List ℕ) → P x → Each P list → map name (insert one x list) ≡ insert other (name x) (map name list)
+  put_same _ [] _ _ = refl
+  put_same x (y ∷ rest) p it =
+      by_bool (is_less (one x y)) (λ e. grind (e, same x y p it.0)) λ e. grind (e, same x y p it.0, put_same x rest p it.1)
+
+  each_in_order : (list : List ℕ) → Each P list → Each P (in_order one list)
+  each_in_order [] _ = tt
+  each_in_order (x ∷ rest) it = each_put x (in_order one rest) it.0 (each_in_order rest it.1)
+
+  pub order_same : (list : List ℕ) → Each P list → map name (in_order one list) ≡ in_order other (map name list)
+  order_same [] _ = refl
+  order_same (x ∷ rest) it =
+      put_same x (in_order one rest) it.0 (each_in_order rest it.1) ∙ ap (insert other (name x)) (order_same rest it.1)
+
+-- ---- The numbers of rows that are left
+
+is_there : (rows : List ℕ) (place : ℕ) → place < length rows → get_elem? rows place ≡ some (number_in rows place)
+is_there rows place within = let (row, at) = has_some rows place within in grind at
+
+goes_up : (rows : List ℕ) (one other x y : ℕ)
+    → IsRising rows
+    → one < other
+    → get_elem? rows one ≡ some x
+    → get_elem? rows other ≡ some y
+    → x < y
+goes_up [] _ _ _ _ _ _ at _ = absurd (grind at)
+goes_up (_ ∷ _) _ zero _ _ _ less _ _ = absurd (grind less)
+goes_up (first ∷ rest) zero (suc other) x y it _ at_x at_y =
+    subst (λ x. x < y) (grind at_x) (each_there (λ y. first < y) rest other y it.0 at_y)
+goes_up (_ ∷ rest) (suc one) (suc other) x y it less at_x at_y = goes_up rest one other x y it.1 (grind less) at_x at_y
+
+nat_cmp_same : (x y one other : ℕ) → (x < y → one < other) → (y < x → other < one) → (x ≡ y → one ≡ other)
+    → nat_cmp x y ≡ nat_cmp one other
+nat_cmp_same x y one other up down tie =
+    by_bool (ltb x y) (λ e. grind (e, up (grind e)))
+      λ no. by_bool (ltb y x) (λ e. grind (e, down (grind e))) λ nor. grind (tie (grind (no, nor)), no, nor)
+
+mod _ (rows : List ℕ) (rising : IsRising rows) where
+  same_turn : (x y : ℕ) → x < length rows → y < length rows → nat_cmp x y ≡ nat_cmp (number_in rows x) (number_in rows y)
+  same_turn x y in_x in_y =
+      nat_cmp_same x y (number_in rows x) (number_in rows y)
+        (λ less. goes_up rows x y _ _ rising less (is_there rows x in_x) (is_there rows y in_y))
+        (λ less. goes_up rows y x _ _ rising less (is_there rows y in_y) (is_there rows x in_x)) (ap (number_in rows))
+
+-- The places of a list's items have the items.
+named_from : (rows : List ℕ) (start : ℕ) (name : ℕ → ℕ) → ((place row : ℕ) → get_elem? rows place ≡ some row → name (start + place) ≡ row)
+    → map name (numbers start (length rows)) ≡ rows
+named_from [] _ _ _ = refl
+named_from (row ∷ rest) start name at =
+    ap (map name) (first_number start (length rest))
+    ∙ ap₂ (◌∷◌) (ap name {x = start} {y = start + 0} omega ∙ at 0 row refl)
+      (named_from rest (suc start) name λ place other is. ap name {x = suc start + place} {y = start + suc place} omega ∙ at (suc place) other is)
+
+all_named : (rows : List ℕ) → map (number_in rows) (numbers 0 (length rows)) ≡ rows
+all_named rows = named_from rows 0 (number_in rows) λ place row at. grind at
+
+mod _ (P : ℕ → Type 0) (one other : ℕ → Bool) (name : ℕ → ℕ) (same : (x : ℕ) → P x → one x ≡ other (name x)) where
+  keep_named : (list : List ℕ) → Each P list → map name (keep one list) ≡ keep other (map name list)
+  keep_named [] _ = refl
+  keep_named (x ∷ rest) it = grind (same x it.0, keep_named rest it.1)
+
+-- ---- The rows that are picked
+
+mod _ (read : List Bool) (query : Query) (table whole : RefValue Table) (rows : List ℕ) (is_none : query.grouping ≡ none)
+    (needs : NeedsOnly read query) (has : HasRows read table whole rows)
+    (are : rows ≡ scanned query.filter whole 0 whole.now.rows) where
+  needed : NeedsWith read query none
+  needed = subst (NeedsWith read query) is_none needs
+
+  abbrev IsPlace : ℕ → Type 0
+  IsPlace place = place < length rows
+
+  agree : (place : ℕ) → IsPlace place → AgreeWhere read (Row.Stored table place) (Row.Stored whole (number_in rows place))
+  agree place within = has.1 place (number_in rows place) (is_there rows place within)
+
+  same_keys : (order : List OrderKey) → Each (λ (key : OrderKey). Reads read key.expr) order → (one other : Row)
+      → AgreeWhere read one other
+      → values_of order one ≡ values_of order other
+  same_keys [] _ _ _ _ = refl
+  same_keys (key ∷ rest) reads one other it = ap₂ (◌∷◌) (reads.0 one other it) (same_keys rest reads.1 one other it)
+
+  abbrev by_place : ℕ → ℕ → Ordering
+  by_place = by_row query.order (stored_candidate query.order table)
+
+  abbrev by_number : ℕ → ℕ → Ordering
+  by_number = by_row query.order (stored_candidate query.order whole)
+
+  rising : IsRising rows
+  rising = subst IsRising (sym are) (scanned_rise query whole 0 whole.now.rows)
+
+  same_order : (x y : ℕ) → IsPlace x → IsPlace y → by_place x y ≡ by_number (number_in rows x) (number_in rows y)
+  same_order x y in_x in_y =
+      let keys_of = λ (place : ℕ) (within : IsPlace place).
+        same_keys query.order needed.1 (Row.Stored table place) (Row.Stored whole (number_in rows place)) (agree place within) in
+      ap₂ (λ (keys_x keys_y : List Value). and_then (by_values query.order keys_x keys_y) (nat_cmp x y)) (keys_of x in_x) (keys_of y in_y)
+      ∙ ap (and_then _) (same_turn rows rising x y in_x in_y)
+
+  same_having : (place : ℕ) → IsPlace place
+      → meets query.having (Row.Stored table place) ≡ meets query.having (Row.Stored whole (number_in rows place))
+  same_having place within = by_having query.having needed.0
+    where
+      by_having : (having : Option Expr) → ReadsIfAny read having
+          → meets having (Row.Stored table place) ≡ meets having (Row.Stored whole (number_in rows place))
+      by_having none _ = refl
+      by_having (some condition) reads = ap is_true (reads _ _ (agree place within))
+
+  abbrev places : List ℕ
+  places = chosen (unfiltered query) table 0 table.now.rows
+
+  all_places : Each IsPlace (numbers 0 (length rows))
+  all_places = subst (λ count. Each (λ place. place < count) (numbers 0 (length rows))) {x = 0 + length rows} omega (below 0 (length rows))
+
+  abbrev having_there : ℕ → Bool
+  having_there place = meets query.having (Row.Stored table place)
+
+  places_are : places ≡ keep having_there (numbers 0 (length rows))
+  places_are = ap (keep having_there) (keep_all (numbers 0 (table.now.rows - 0)) ∙ ap (numbers 0) (sub-zero table.now.rows ∙ has.0))
+
+  are_places : Each IsPlace places
+  are_places = subst (Each IsPlace) (sym places_are) (each_kept IsPlace having_there (numbers 0 (length rows)) all_places)
+
+  same_chosen : map (number_in rows) places ≡ chosen query whole 0 whole.now.rows
+  same_chosen =
+      ap (map (number_in rows)) places_are
+      ∙ keep_named IsPlace having_there (λ row. meets query.having (Row.Stored whole row)) (number_in rows) same_having
+        (numbers 0 (length rows)) all_places
+      ∙ ap (keep λ row. meets query.having (Row.Stored whole row)) (all_named rows ∙ are)
+
+  pub same_picked : map (number_in rows) (first_chosen (unfiltered query) table) ≡ first_chosen query whole
+  same_picked =
+      map_page query.limit query.offset (number_in rows) (in_order by_place places)
+      ∙ ap (page_of query.limit query.offset)
+        (order_same by_place by_number (number_in rows) IsPlace same_order
+            (each_with (row_total query.order (stored_candidate query.order table) λ _. refl) IsPlace) places are_places
+          ∙ ap (in_order by_number) same_chosen)
+
+-- ---- Those are the right ones
+
+pub first_are_chosen : (query : Query) (table : RefValue Table)
+    → query.grouping ≡ none
+    → AreChosen query table (first_chosen query table)
+first_are_chosen query table is_none =
+    let order = query.order in
+    let numbers = chosen query table 0 table.now.rows in
+    let in_turn = in_order (by_row order (stored_candidate order table)) numbers in
+    (stored table in_turn,
+      subst (λ rows. IsOrdered order rows (stored table in_turn)) (all_chosen query table is_none)
+        (ordered order (Row.Stored table) (λ _. []) numbers (chosen_rise query table 0 table.now.rows)),
+      map_page query.limit query.offset (Row.Stored table) in_turn ∙ sym (is_limited query.limit _))

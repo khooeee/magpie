@@ -7,6 +7,13 @@ use crate::select::select;
 /// A thread takes longer to start than this many rows take to read.
 pub const FEWEST: usize = 20000;
 
+/// It is faster to go through all the rows unless fewer than one in so many is needed.
+const SOME: usize = 8;
+
+pub fn are_few(rows: usize, all: usize) -> bool {
+    rows < all / SOME
+}
+
 /// The rows from `from` up to `to` on which the condition is true.
 pub fn scan(filter: &Option<Expr>, table: &Table, from: usize, to: usize) -> Vec<usize>
     requires { from ≤ to }

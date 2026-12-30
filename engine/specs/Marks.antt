@@ -5,7 +5,7 @@ from Rattle.core.specs.Sequences.Sorting use Each
 from Rattle.engine.specs.Aggregates use distinct
 from Rattle.engine.specs.Answer use IsAnswer
 from Rattle.engine.specs.Expressions use eval
-from Rattle.engine.specs.First use Reads, have_same
+from Rattle.engine.specs.First use Reads, ReadsIfAny, have_same
 from Rattle.engine.specs.Keys use Likeness, alike_by
 from Rattle.engine.specs.Progress use among
 from Rattle.engine.specs.Scanning use scanned
@@ -14,7 +14,6 @@ from Rattle.engine.specs.Values use is_null, same
 from Rattle.engine.types use
     column-Column as Column, column-Table as Table, expr-CmpOp as CmpOp, expr-Expr as Expr, expr-Literal as Literal,
     plan-Agg as Agg, plan-AggFn as AggFn, plan-Grouping as Grouping, plan-Query as Query, row-Row as Row
-from RattleGenerated.Prelude use ⊤
 from RattleIntegers.Integer use pos, ℤ, ◌-ℤ◌
 from RattleOwnership.References use RefValue
 from native.Bool use eqb
@@ -80,7 +79,7 @@ ArgumentsRead read = Each λ (agg : Agg). Reads read agg.argument
 
 abbrev pub ReadsOnly : (read : List Bool) → Option Expr → Grouping → Type 0
 ReadsOnly read filter grouping =
-    elim filter [ none ↦ ⊤ | some condition ↦ Reads read condition ]
+    ReadsIfAny read filter
     × Each (Reads read) grouping.keys
     × ArgumentsRead read grouping.aggs
 

@@ -1,0 +1,68 @@
+//! Tests a condition on a column of texts once for each stored text, however many rows have it.
+
+use crate::column::{Column, Table};
+use crate::eval::holds;
+use crate::expr::Expr;
+use crate::listed::Listed;
+use crate::reads::reads_only;
+use crate::row::Row;
+use crate::slots::slots_in;
+
+ghost { from std.Option use some };
+
+/// The column of texts that a condition reads, if it reads no other.
+pub fn only_texts<'a>(condition: &Expr, table: &'a Table) -> Option<&'a Listed>
+    ensures {
+        (texts : _) → result ≡ some texts → specs.SameWherePlaced texts.now.places (specs.holds_at condition.now table)
+    }
+{
+    let slot = *slots_in(condition).get(0)?;
+    let texts = match table.columns.get(slot)? {
+        Column::Text(texts) => texts,
+        _ => return None,
+    };
+    let mut read = vec![false; table.columns.len()];
+    *read.get_mut(slot)? = true;
+    if reads_only(condition, &read) { Some(texts) } else { None }
+}
+
+/// Is the condition true on this row? What is found out is kept for the other rows with its text.
+fn holds_once(condition: &Expr, table: &Table, places: &[u32], known: &mut [Option<bool>], row: usize) -> bool
+    ensures {
+        let test = specs.holds_at condition.now table in
+        specs.SameWherePlaced places.now test
+        → specs.TellTests places.now test known.old
+        → (result ≡ test row) × specs.TellTests places.now test known.new
+    }
+{
+    let place = match places.get(row) {
+        Some(place) => *place as usize,
+        None => return holds(condition, Row::Stored(table, row)),
+    };
+    let known = match known.get_mut(place) {
+        Some(known) => known,
+        None => return holds(condition, Row::Stored(table, row)),
+    };
+    match known {
+        Some(before) => *before,
+        None => {
+            let now = holds(condition, Row::Stored(table, row));
+            *known = Some(now);
+            now
+        }
+    }
+}
+
+/// The rows on which the condition is true.
+pub fn pick_once(condition: &Expr, table: &Table, texts: &Listed, rows: Vec<usize>) -> Vec<usize>
+    requires { specs.SameWherePlaced texts.now.places (specs.holds_at condition.now table) }
+    ensures { result ≡ specs.keep (specs.holds_at condition.now table) rows }
+{
+    let (mut kept, mut known) = (Vec::new(), vec![None; texts.ends.len()]);
+    for row in rows {
+        if holds_once(condition, table, &texts.places, &mut known, row) {
+            kept.push(row);
+        }
+    }
+    kept
+}

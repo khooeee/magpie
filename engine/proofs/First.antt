@@ -59,9 +59,9 @@ first-keys_read-loop-key-preserved facts =
       λ table whole one other has are_same.
         let both = one_more_same whole one other done key.now in
         let earlier = before table whole one other has (grind (both, are_same)) in
-        elim facts.if-is_quick.branch [
+        elim facts.if-reads_only.branch [
           | inl way ↦
-              let reads = facts.is_quick.ensures.value grind in
+              let reads = facts.reads_only.ensures.value grind in
               grind (earlier, both, are_same, one_more_alike table one other facts.loop-key.found key,
                 reads (Row.Stored table one) (Row.Stored whole one) (has.1 one),
                 reads (Row.Stored table other) (Row.Stored whole other) (has.1 other))

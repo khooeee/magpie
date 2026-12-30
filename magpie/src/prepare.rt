@@ -1,15 +1,17 @@
 //! Gets a query ready to run.
 
-use engine::{
-    Query, Table, Value, are_few, choose, first_rows, possible_rows, quick_slots, rows_like, run, show, shown_slots, slots_of, telling_slots,
-};
+use crate::filter::rows_left;
+use engine::{Query, Table, Value, are_few, choose_left, first_rows, rows_like};
+use engine::{run_left, show, shown_slots, slots_of, telling_slots};
 use sql::{ColType, Plan, parse_select, plan};
-use storage::{StoredTable, open_table};
+use storage::{Piece, StoredTable, numbers_of, open_table};
 
-/// A planned query with the columns that it reads.
+/// A planned query, and a table with the rows and columns that it needs.
 pub struct Prepared {
     plan: Plan,
     table: Table,
+    /// Which columns that table has.
+    read: Vec<bool>,
     /// Without `GROUP BY`, which rows of that table to show.
     chosen: Option<Vec<usize>>,
 }
@@ -17,19 +19,26 @@ pub struct Prepared {
 /// With more rows than this, it is faster to read whole columns.
 const FEW: usize = 1000;
 
+/// Which of the columns are in these slots.
+fn are_in(stored: &StoredTable, slots: &[usize]) -> Vec<bool> {
+    (0..stored.schema.columns.len()).map(|slot| slots.contains(&slot)).collect()
+}
+
 /// Finds which rows a query without `GROUP BY` shows before it reads the columns that are only shown.
-fn prepare_rows(stored: &StoredTable, plan: Plan) -> Result<Prepared, String> {
-    let (read, shown) = (slots_of(&plan.query), shown_slots(&plan.query));
-    let table = stored.read_table(&read)?;
-    let rows = choose(&plan.query, &table, shares());
-    if shown.iter().all(|slot| read.contains(slot)) {
-        return Ok(Prepared { plan, table, chosen: Some(rows) });
+fn prepare_rows(stored: &StoredTable, mut plan: Plan, left: &[Piece]) -> Result<Prepared, String> {
+    let (slots, shown) = (slots_of(&plan.query), shown_slots(&plan.query));
+    let table = stored.read_pieces(&slots, left)?;
+    let read = are_in(stored, &slots);
+    let rows = choose_left(&mut plan.query, &table, &read, shares());
+    if shown.iter().all(|slot| read[*slot]) {
+        return Ok(Prepared { plan, table, read, chosen: Some(rows) });
     }
+    let read = are_in(stored, &shown);
     if rows.len() > FEW {
-        return Ok(Prepared { plan, table: stored.read_table(&shown)?, chosen: Some(rows) });
+        return Ok(Prepared { plan, table: stored.read_pieces(&shown, left)?, read, chosen: Some(rows) });
     }
-    let table = stored.read_rows(&shown, &rows)?;
-    Ok(Prepared { plan, table, chosen: Some((0..rows.len()).collect()) })
+    let table = stored.read_rows(&shown, &numbers_of(left, &rows))?;
+    Ok(Prepared { plan, table, read, chosen: Some((0..rows.len()).collect()) })
 }
 
 /// Which columns hold numbers. These are quick to read and to test.
@@ -37,30 +46,14 @@ fn are_quick(stored: &StoredTable) -> Vec<bool> {
     stored.schema.columns.iter().map(|column| column.kind != ColType::Text).collect()
 }
 
-/// The rows that `WHERE` may be true on, if columns of numbers alone rule out most of the others.
-fn rows_needed(stored: &StoredTable, query: &Query) -> Result<Option<Vec<usize>>, String> {
-    let filter = match &query.filter {
-        Some(filter) => filter,
-        None => return Ok(None),
-    };
-    let quick = are_quick(stored);
-    let slots = quick_slots(filter, &quick);
-    if slots.is_empty() {
-        return Ok(None);
-    }
-    let table = stored.read_table(&slots)?;
-    let rows = possible_rows(filter, &quick, &table, 0, table.rows, shares());
-    Ok(if are_few(rows.len(), stored.rows) { Some(rows) } else { None })
-}
-
 /// The first groups are looked for in so many rows.
 const START: usize = 4096;
 
-/// The rows of the groups that appear first, if the query asks only for those and columns of numbers tell them from most
-/// others.
+/// The rows of the groups that appear first, if the query asks only for those, has no filter, and columns of numbers
+/// tell them from most others.
 fn rows_of_first(stored: &StoredTable, query: &Query, slots: &[usize]) -> Result<Option<Vec<usize>>, String> {
     let telling = telling_slots(query, &are_quick(stored));
-    if telling.is_empty() {
+    if telling.is_empty() || query.filter.is_some() {
         return Ok(None);
     }
     let start: Vec<usize> = (0..stored.rows.min(START)).collect();
@@ -68,8 +61,7 @@ fn rows_of_first(stored: &StoredTable, query: &Query, slots: &[usize]) -> Result
         Some(firsts) => firsts,
         None => return Ok(None),
     };
-    let read: Vec<bool> = (0..stored.schema.columns.len()).map(|slot| telling.contains(&slot)).collect();
-    let rows = rows_like(query, &firsts, &stored.read_table(&telling)?, &read, shares());
+    let rows = rows_like(query, &firsts, &stored.read_table(&telling)?, &are_in(stored, &telling), shares());
     Ok(rows.filter(|rows| are_few(rows.len(), stored.rows)))
 }
 
@@ -77,19 +69,16 @@ pub fn prepare(db: &str, sql: &str) -> Result<Prepared, String> {
     let select = parse_select(sql)?;
     let stored = open_table(db, &select.table)?;
     let plan = plan(&stored.schema, stored.rows, &select)?;
+    let left = rows_left(&stored, &plan.query.filter)?;
     if plan.query.grouping.is_none() {
-        return prepare_rows(&stored, plan);
+        return prepare_rows(&stored, plan, &left);
     }
     let slots = slots_of(&plan.query);
-    let rows = match rows_needed(&stored, &plan.query)? {
-        Some(rows) => Some(rows),
-        None => rows_of_first(&stored, &plan.query, &slots)?,
-    };
-    let table = match rows {
+    let table = match rows_of_first(&stored, &plan.query, &slots)? {
         Some(rows) => stored.read_rows(&slots, &rows)?,
-        None => stored.read_table(&slots)?,
+        None => stored.read_pieces(&slots, &left)?,
     };
-    Ok(Prepared { plan, table, chosen: None })
+    Ok(Prepared { plan, table, read: are_in(&stored, &slots), chosen: None })
 }
 
 /// How many shares to split the work into. With two for each core, a slow core doesn't hold up the others for long.
@@ -110,6 +99,6 @@ impl Prepared {
         if let Some(rows) = &self.chosen {
             return show(&self.plan.query, &self.table, rows);
         }
-        run(&mut self.plan.query, &mut self.table, shares())
+        run_left(&mut self.plan.query, &mut self.table, &self.read, shares())
     }
 }

@@ -1,0 +1,68 @@
+-- A condition that reads one column of texts says the same of rows that have the same stored text.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌<◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_set_other, at_set_same, same_or_not
+from Rattle.engine.specs.Conditions use is_true
+from Rattle.engine.specs.First use AgreeWhere, Reads
+from Rattle.engine.specs.Scanning use SameWherePlaced, TellTests, holds_at
+from Rattle.engine.types use
+    column-Column as Column, column-Table as Table, expr-Expr as Expr, listed-Listed as Listed, row-Row as Row
+from RattleOwnership.References use RefValue
+from native.List use get_elem?, length, replicate, set
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr
+from std.Option use Option, none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- ---- One column
+
+none_true : (count i : ℕ) → get_elem? (replicate count false) i ≡ some true → {A : Type 0} → A
+unfolding replicate
+none_true zero i at = absurd (grind at)
+none_true (suc _) zero at = absurd (grind at)
+none_true (suc count) (suc i) at = none_true count i at
+
+only_one : (count slot i : ℕ) → get_elem? (set (replicate count false) slot true) i ≡ some true → i ≡ slot
+unfolding replicate
+only_one zero slot i at = absurd (grind at)
+only_one (suc _) zero zero _ = refl
+only_one (suc count) zero (suc i) at = none_true count i at
+only_one (suc _) (suc _) zero at = absurd (grind at)
+only_one (suc count) (suc slot) (suc i) at = ap suc (only_one count slot i at)
+
+pub same_where_placed : (condition : Expr) (table : RefValue Table) (slot count : ℕ) (texts : Listed)
+    → get_elem? table.now.columns slot ≡ some (Column.Text texts)
+    → Reads (set (replicate count false) slot true) condition
+    → SameWherePlaced texts.places (holds_at condition table)
+same_where_placed condition table slot count texts is reads one other same =
+    ap is_true (reads (Row.Stored table one) (Row.Stored table other) agree)
+  where
+    agree : AgreeWhere (set (replicate count false) slot true) (Row.Stored table one) (Row.Stored table other)
+    agree i at = grind (only_one count slot i at, is, same)
+
+-- ---- What is known of the places
+
+pub none_known : (places : List ℕ) (test : ℕ → Bool) (count : ℕ) (known : List (Option Bool))
+    → known ≡ replicate count none
+    → TellTests places test known
+unfolding replicate
+none_known _ _ count known is row place passes _ at = never count place (ap (λ known. get_elem? known place) (sym is) ∙ at)
+  where
+    never : (count i : ℕ) → get_elem? (replicate count none) i ≡ some (some passes) → {A : Type 0} → A
+    never zero i at = absurd (grind at)
+    never (suc _) zero at = absurd (grind at)
+    never (suc count) (suc i) at = never count i at
+
+pub one_more_known : (places : List ℕ) (test : ℕ → Bool) (known : List (Option Bool)) (row place : ℕ) (passes : Bool)
+    → SameWherePlaced places test
+    → TellTests places test known
+    → get_elem? places row ≡ some place
+    → place < length known
+    → test row ≡ passes
+    → TellTests places test (set known place (some passes))
+one_more_known places test known row place passes same tell at within is other its_place it other_at known_at =
+    elim (same_or_not its_place place) [
+      | inl e ↦ grind (same other row (other_at ∙ ap some e ∙ sym at), e, is, known_at, at_set_same known place (some passes) within)
+      | inr e ↦ tell other its_place it other_at (sym (at_set_other known place its_place (some passes) e) ∙ known_at)
+    ]

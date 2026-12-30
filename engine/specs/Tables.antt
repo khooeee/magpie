@@ -2,7 +2,7 @@
 
 from Prim.Native.Nat use ℕ, ◌-◌
 from Rattle.engine.types use
-    column-Column as Column, column-Table as Table, row-Row as Row, value-Value as Value
+    column-Column as Column, column-Table as Table, listed-Listed as Listed, row-Row as Row, value-Value as Value
 from RattleOwnership.References use RefValue
 from native.Bool use eqb, leb
 from native.List use drop, get_elem?, length, take
@@ -21,15 +21,19 @@ text_between bytes start stop =
       (Value.Text (record { now = drop start (take stop bytes) }))
       Value.Null
 
--- Each text starts where the one before it ends.
-abbrev pub start_of : (ends : List ℕ) → (row : ℕ) → Option ℕ
-start_of ends row = cond (eqb row 0) (some 0) (get_elem? ends (row - 1))
+-- Each stored text starts where the one before it ends.
+abbrev pub start_of : (ends : List ℕ) → (place : ℕ) → Option ℕ
+start_of ends place = cond (eqb place 0) (some 0) (get_elem? ends (place - 1))
 
-abbrev pub text_at : (bytes ends : List ℕ) → (row : ℕ) → Value
-text_at bytes ends row = elim (start_of ends row) [
+abbrev pub stored_text : (bytes ends : List ℕ) → (place : ℕ) → Value
+stored_text bytes ends place = elim (start_of ends place) [
   | none ↦ Value.Null
-  | some start ↦ at (text_between bytes start) ends row
+  | some start ↦ at (text_between bytes start) ends place
 ]
+
+-- Rows with the same text may share a stored one.
+abbrev pub text_at : Listed → (row : ℕ) → Value
+text_at texts row = at (stored_text texts.bytes texts.ends) texts.places row
 
 -- The engine stops if it is asked for a column that wasn't loaded, so no answer depends on that line.
 abbrev pub cell : Column → ℕ → Value
@@ -38,7 +42,7 @@ cell (Column.Int32 items) row = at Value.Int items row
 cell (Column.Int64 items) row = at Value.Int items row
 cell (Column.Date items) row = at Value.Date items row
 cell (Column.Timestamp items) row = at Value.Timestamp items row
-cell (Column.Text bytes ends) row = text_at bytes ends row
+cell (Column.Text texts) row = text_at texts row
 cell Column.Unread _ = Value.Null
 
 -- A slot is a column of the table, or an item of a grouped row.

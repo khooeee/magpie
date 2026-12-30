@@ -6,7 +6,7 @@ from native.List use get_elem?, length
 from std.Bool use Bool, false, true, ◌&&◌
 from std.List use List, [], append-nil, map, ◌++◌, ◌∷◌
 from std.Option use none, some
-from std.Path use ap, refl, ◌∙◌, ◌≡◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 
 mod _ {A : Type 0} where
   pub keep_append : (test : A → Bool) (xs ys : List A) → keep test (xs ++ ys) ≡ keep test xs ++ keep test ys
@@ -30,6 +30,12 @@ mod _ {A : Type 0} where
   pub keep_keep : (one other : A → Bool) (xs : List A) → keep one (keep other xs) ≡ keep (λ x. other x && one x) xs
   keep_keep _ _ [] = refl
   keep_keep one other (x ∷ rest) = grind (keep_keep one other rest)
+
+  pub keep_swap : (one other : A → Bool) (xs : List A) → keep one (keep other xs) ≡ keep other (keep one xs)
+  keep_swap one other xs =
+      keep_keep one other xs
+      ∙ keep_same (λ x. other x && one x) (λ x. one x && other x) (λ x. grind) xs
+      ∙ sym (keep_keep other one xs)
 
 mod _ {A B : Type 0} where
   pub map_append : (f : A → B) (xs ys : List A) → map f (xs ++ ys) ≡ map f xs ++ map f ys

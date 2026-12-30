@@ -1,0 +1,42 @@
+//! Shares out work among threads.
+
+use std::lang::rust::native::sync::Mutex;
+use std::lang::rust::native::thread::join;
+
+fn cores() -> usize {
+    match std::thread::available_parallelism() {
+        Ok(cores) => cores.get(),
+        Err(_) => 1,
+    }
+}
+
+/// Runs `work` on so many threads.
+fn on_threads<R: Send>(count: usize, work: &(impl Fn() -> Vec<R> + Sync)) -> Vec<R> {
+    if count < 2 {
+        return work();
+    }
+    let (mut some, others) = join(|| on_threads(count / 2, work), || on_threads(count - count / 2, work));
+    some.extend(others);
+    some
+}
+
+/// Does each task, on as many threads as there are cores. Each thread uses a room of its own again and again.
+/// The results are in the order of the tasks.
+pub fn share_out<T: Send, R: Send, S>(
+    tasks: Vec<T>, new_room: impl Fn() -> S + Sync, work: impl Fn(&mut S, T) -> R + Sync,
+) -> Vec<R> {
+    let count = tasks.len();
+    let next = Mutex::new(tasks.into_iter().enumerate());
+    let mut found = on_threads(cores().min(count), &|| {
+        let (mut room, mut found) = (new_room(), Vec::new());
+        loop {
+            let task = next.lock().next();
+            match task {
+                Some((i, task)) => found.push((i, work(&mut room, task))),
+                None => return found,
+            }
+        }
+    });
+    found.sort_by_key(|it| it.0);
+    found.into_iter().map(|it| it.1).collect()
+}

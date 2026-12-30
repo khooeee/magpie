@@ -1,0 +1,50 @@
+-- Testing each stored text once finds the same rows.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Once ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Traits.Clone use exact_copies
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from Rattle.engine.crate.needs use
+    once-holds_once-returns-goal, once-only_texts-returns-goal, once-pick_once-loop-row-init-goal
+from Rattle.engine.specs.Lemmas.Once use none_known, one_more_known, same_where_placed
+from Rattle.engine.specs.Scanning use holds_at
+from native.List use length, replicate
+from std.List use []
+from std.Logic use inl, inr
+from std.Option use none, some
+from std.Path use refl
+
+pub once-only_texts-returns {𝓁} : once-only_texts-returns-goal {𝓁}
+once-only_texts-returns facts texts is =
+    elim facts.if-reads_only.branch [
+      | inl way ↦
+          same_where_placed facts.args.condition.now facts.args.table facts.in_ok-slot.field-0.now (length facts.args.table.now.columns) texts.now
+            grind (grind (facts.reads_only.ensures.value way.if-reads_only.is))
+      | inr way ↦ absurd (grind (is, way.value-is))
+    ]
+
+pub once-holds_once-returns {𝓁} : once-holds_once-returns-goal {𝓁}
+once-holds_once-returns facts same tell =
+    let args = facts.args in
+    let test = holds_at args.condition.now args.table in
+    let place = facts.in-Some.field-0.now in
+    elim facts.match-known.branch [
+      | inl way ↦
+          let is = tell args.row place way.in-Some-known.field-0 grind grind in
+          (grind (is, way.value-is),
+            grind (one_more_known args.places.now test args.known.old args.row place way.in-Some-known.field-0 same tell grind
+                (at_bound args.known.old place {x = some way.in-Some-known.field-0} grind) is))
+      | inr way ↦
+          (grind,
+            grind (one_more_known args.places.now test args.known.old args.row place way.holds-now.result same tell grind
+                (at_bound args.known.old place {x = none} grind) grind))
+    ]
+
+pub once-pick_once-loop-row-init {𝓁} : once-pick_once-loop-row-init-goal {𝓁}
+once-pick_once-loop-row-init facts =
+    let test = holds_at facts.args.condition.now facts.args.table in
+    let known = facts.vec!from_elem.ensures.elements in
+    (grind,
+      none_known facts.args.texts.now.places test facts.vec!len.result facts.vec!from_elem.result
+        (exact_copies _ _ _ known λ original clone is. grind is))

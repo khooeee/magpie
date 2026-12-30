@@ -12,12 +12,13 @@ from Rattle.engine.specs.Tables use slot
 from Rattle.engine.types use
     column-Table as Table, expr-Expr as Expr, plan-Grouping as Grouping, plan-Query as Query, row-Row as Row,
     value-Value as Value
+from RattleGenerated.Prelude use ⊤
 from RattleOwnership.References use RefValue
 from native.Bool use eqb
 from native.List use get_elem?, length, take
 from std.Bool use Bool, false, true
 from std.List use List, []
-from std.Option use none, some
+from std.Option use Option, none, some
 from std.Path use ◌≡◌
 
 -- ---- Parts of a table
@@ -29,6 +30,10 @@ AgreeWhere read one other = (i : ℕ) → get_elem? read i ≡ some true → slo
 -- The expression needs only these columns.
 abbrev pub Reads : (read : List Bool) → Expr → Type 0
 Reads read expr = (one other : Row) → AgreeWhere read one other → eval expr one ≡ eval expr other
+
+abbrev pub ReadsIfAny : (read : List Bool) → Option Expr → Type 0
+ReadsIfAny _ none = ⊤
+ReadsIfAny read (some expr) = Reads read expr
 
 -- The table has these columns of the whole one.
 abbrev pub HasColumnsOf : (read : List Bool) → (table whole : RefValue Table) → Type 0

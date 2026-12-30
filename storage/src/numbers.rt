@@ -1,0 +1,48 @@
+//! Reads a column of numbers.
+
+use crate::blocks::{Blocks, damaged};
+use crate::builder::BLOCK;
+use crate::piece::{Piece, split_by};
+use crate::share::share_out;
+use packing::{Number, unpack_numbers};
+
+/// What a thread needs to unpack a block.
+struct Room<T> {
+    bytes: Vec<u8>,
+    items: Vec<T>,
+}
+
+fn new_room<T: Number>() -> Room<T> {
+    Room { bytes: Vec::new(), items: vec![T::narrow(0); BLOCK] }
+}
+
+/// Fills `into` with the wanted rows of a piece.
+fn fill<T: Number>(blocks: &Blocks, piece: &Piece, room: &mut Room<T>, mut into: &mut [T]) -> std::io::Result<()> {
+    let mut done = 0;
+    for (block, count) in piece.blocks() {
+        let (part, rest) = into.split_at_mut(count);
+        into = rest;
+        blocks.read(block, &mut room.bytes)?;
+        match &piece.rows {
+            None => {
+                unpack_numbers(&room.bytes, part).ok_or_else(damaged)?;
+            }
+            Some(rows) => {
+                unpack_numbers(&room.bytes, &mut room.items[..blocks.rows_in(block)]).ok_or_else(damaged)?;
+                for (item, row) in part.iter_mut().zip(rows[done..done + count].iter()) {
+                    *item = room.items[*row % BLOCK];
+                }
+            }
+        }
+        done += count;
+    }
+    Ok(())
+}
+
+pub fn read_numbers<T: Number + Send>(blocks: &Blocks, pieces: &[Piece]) -> std::io::Result<Vec<T>> {
+    let mut items = vec![T::narrow(0); pieces.iter().map(|piece| piece.count()).sum()];
+    let tasks = pieces.iter().zip(split_by(pieces, &mut items)).collect();
+    let done = share_out(tasks, new_room, |room, (piece, part)| fill(blocks, piece, room, part));
+    done.into_iter().collect::<std::io::Result<()>>()?;
+    Ok(items)
+}

@@ -42,7 +42,7 @@ plain_cell (Column.Int32 items) row = grind
 plain_cell (Column.Int64 items) row = grind
 plain_cell (Column.Date items) row = grind
 plain_cell (Column.Timestamp items) row = grind
-plain_cell (Column.Text bytes ends) row = grind
+plain_cell (Column.Text texts) row = grind
 plain_cell Column.Unread _ = refl
 
 plain_slot : (table : RefValue Table) (row i : ℕ) → is_plain (slot (Row.Stored table row) i) ≡ true

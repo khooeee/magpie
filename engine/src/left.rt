@@ -1,0 +1,73 @@
+//! Answers a query whose filter was tested beforehand, from a table that has only the rows that are left, and only the
+//! columns that are still needed.
+
+use crate::column::Table;
+use crate::plan::{OrderKey, Query};
+use crate::reads::{all_read, arguments_read, reads_if_any, reads_only};
+use crate::run::{choose, run};
+use crate::value::Value;
+
+ghost { from Rattle.core.specs.Sequences.Sorting use Each };
+ghost { from native.List use get_elem? };
+ghost { from std.List use map };
+ghost { from std.Option use none };
+
+fn order_reads(order: &[OrderKey], read: &[bool]) -> bool
+    ensures { result ≡ true → Each (λ (key : types.plan-OrderKey). specs.Reads read.now key.expr) order.now }
+{
+    for key in order {
+        if !reads_only(&key.expr, read) {
+            return false;
+        }
+    }
+    true
+}
+
+fn needs_only(query: &Query, read: &[bool]) -> bool
+    ensures { result ≡ true → specs.NeedsOnly read.now query.now }
+{
+    match &query.grouping {
+        Some(grouping) => all_read(&grouping.keys, read) && arguments_read(&grouping.aggs, read),
+        None => reads_if_any(&query.having, read) && order_reads(&query.order, read),
+    }
+}
+
+/// Takes the filter out of a query that needs only the columns that were read.
+fn take_filter(query: &mut Query, read: &[bool])
+    ensures { (query.new ≡ specs.unfiltered query.old) × specs.NeedsOnly read.now query.old }
+{
+    if !needs_only(query, read) {
+        panic!("a column that the query needs wasn't read");
+    }
+    query.filter = None;
+}
+
+/// Answers a query with `GROUP BY`.
+pub fn run_left<'a>(query: &'a mut Query, left: &'a mut Table, read: &[bool], threads: usize) -> Vec<Vec<Value<'a>>>
+    ensures {
+        (whole : _) (rows : _)
+        → specs.HasRows read.now (record { now = left.old }) whole rows
+        → specs.AreLeft query.old whole rows
+        → specs.IsAnswer query.old whole result
+    }
+{
+    if query.grouping.is_none() {
+        panic!("a query without groups has to choose its rows");
+    }
+    take_filter(query, read);
+    run(query, left, threads)
+}
+
+/// Which of the rows answer a query without `GROUP BY`, in order.
+pub fn choose_left(query: &mut Query, left: &Table, read: &[bool], threads: usize) -> Vec<usize>
+    ensures {
+        (whole : _) (rows : _)
+        → specs.HasRows read.now left whole rows
+        → rows ≡ specs.scanned query.old.filter whole 0 whole.now.rows
+        → query.old.grouping ≡ none
+        → specs.AreChosen query.old whole (map (specs.number_in rows) result)
+    }
+{
+    take_filter(query, read);
+    choose(query, left, threads)
+}

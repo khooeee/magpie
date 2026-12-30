@@ -5,13 +5,12 @@ from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, has_some
 from Rattle.core.specs.Sequences.Sorting use Each
 from Rattle.engine.specs.Answer use meets
 from Rattle.engine.specs.Expressions use eval, eval_all
-from Rattle.engine.specs.First use AgreeWhere, Reads
+from Rattle.engine.specs.First use AgreeWhere, Reads, ReadsIfAny
 from Rattle.engine.specs.Lemmas.Lists use in_front, keep_same
 from Rattle.engine.specs.Marks use with_column
 from Rattle.engine.specs.Scanning use numbers, scanned, stored
 from Rattle.engine.types use
     column-Column as Column, column-Table as Table, expr-Expr as Expr, row-Row as Row, value-Value as Value
-from RattleGenerated.Prelude use ⊤
 from RattleOwnership.References use RefValue
 from native.List use length, length-replicate, replicate
 from std.Bool use Bool, true
@@ -48,7 +47,7 @@ mod _ (table : RefValue Table) (column : Column) where
   same_row_key [] _ _ = refl
   same_row_key (key ∷ rest) it row = grind (same_value key it.0 row, same_row_key rest it.1 row)
 
-  pub same_scanned : (filter : Option Expr) → elim filter [ none ↦ ⊤ | some condition ↦ Reads read condition ] → (from to : ℕ)
+  pub same_scanned : (filter : Option Expr) → ReadsIfAny read filter → (from to : ℕ)
       → scanned filter wider from to ≡ scanned filter table from to
   same_scanned none _ _ _ = refl
   same_scanned (some condition) reads from to =

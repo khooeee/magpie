@@ -30,7 +30,8 @@ fn join(texts: &[&[u8]]) -> (Vec<u8>, Vec<i64>)
     (joined, lengths)
 }
 
-pub fn pack_texts(texts: &[&[u8]], bytes: &mut Vec<u8>)
+/// Packs a block, and says how many different texts it has and how many bytes those have.
+pub fn pack_texts(texts: &[&[u8]], bytes: &mut Vec<u8>) -> (usize, usize)
     ensures {
         (block : List ℕ) × (bytes.new ≡ bytes.old ++ block) × specs.IsTexts block (map (λ text. text.now) texts.now)
     }
@@ -44,6 +45,7 @@ pub fn pack_texts(texts: &[&[u8]], bytes: &mut Vec<u8>)
     pack_numbers(&places, bytes);
     pack_numbers(&lengths, bytes);
     squeeze(&joined, bytes);
+    (listed.len(), joined.len())
 }
 
 /// Where each text starts, and where the last one ends.
