@@ -1,0 +1,111 @@
+//! Feeds runs of rows to the aggregates. Each comes with the place of its group. A run has more than one row only if the
+//! aggregates are all `COUNT(*)`, which don't ask which rows those are.
+
+use crate::aggregate::plus_count;
+use crate::column::Table;
+use crate::expr::{Expr, Literal};
+use crate::feed::feed_all;
+use crate::plan::{Agg, AggFn};
+use crate::runs::MOST;
+use crate::tally::{Tally, make_room};
+
+ghost { from native.List use length };
+ghost { from std.Bool use true };
+
+/// Do the aggregates only count rows?
+pub fn only_count(aggs: &[Agg]) -> bool
+    ensures { result ≡ true → specs.OnlyCount aggs.now }
+{
+    for agg in aggs {
+        match (agg.function, &agg.argument) {
+            (AggFn::Count, Expr::Constant(Literal::Int(_))) => {}
+            _ => return false,
+        }
+    }
+    true
+}
+
+fn count_runs(counts: &mut Vec<u64>, placed: &[(usize, usize)])
+    ensures {
+        (source : ℕ → List types.value-Value) (rows : List (ℕ × ℕ))
+        → ((row : ℕ) → length (specs.known (source row)) ≡ 1)
+        → specs.HaveRows placed.now rows
+        → specs.Feeds specs.IsCount source rows counts.old counts.new
+    }
+{
+    for it in placed {
+        match counts.get_mut(it.1) {
+            Some(count) => *count = plus_count(*count, (it.0 % MOST + 1) as u64),
+            None => {}
+        }
+    }
+}
+
+/// Counts the rows for one aggregate.
+fn count_rows<'a>(agg: &Agg, tally: &mut Tally<'a>, count: usize, placed: &[(usize, usize)])
+    ensures {
+        (table : _) (rows_for : ℕ → List types.row-Row) (rows : List (ℕ × ℕ))
+        → specs.CountsRows agg.now
+        → specs.HaveRows placed.now rows
+        → specs.AreWithin count rows
+        → specs.IsTallyFor agg.now rows_for tally.old
+        → specs.IsTallyFor agg.now (specs.with_given rows_for (λ row. [ types.row-Row.Stored table row ]) rows) tally.new
+    }
+{
+    make_room(agg.function, tally, count);
+    match tally {
+        Tally::Counts(counts) => count_runs(counts, placed),
+        _ => {}
+    }
+}
+
+/// Counts the rows for every aggregate. There are `count` groups.
+fn count_all<'a>(aggs: &[Agg], tallies: &mut [Tally<'a>], count: usize, placed: &[(usize, usize)])
+    ensures {
+        (table : _) (rows_for : ℕ → List types.row-Row) (rows : List (ℕ × ℕ))
+        → specs.OnlyCount aggs.now
+        → specs.HaveRows placed.now rows
+        → specs.AreWithin count rows
+        → specs.AreTallies aggs.now rows_for tallies.old
+        → specs.AreTallies aggs.now (specs.with_given rows_for (λ row. [ types.row-Row.Stored table row ]) rows) tallies.new
+    }
+{
+    match (aggs.split_first(), tallies.split_first_mut()) {
+        (Some((agg, later_aggs)), Some((tally, later_tallies))) => {
+            count_rows(agg, tally, count, placed);
+            count_all(later_aggs, later_tallies, count, placed);
+        }
+        _ => {}
+    }
+}
+
+/// The rows, for runs of one row each.
+fn rows_of(placed: &[(usize, usize)]) -> Vec<(usize, usize)>
+    ensures { (rows : List (ℕ × ℕ)) → specs.HaveRows placed.now rows → result ≡ rows }
+{
+    let mut rows = Vec::with_capacity(placed.len());
+    for it in placed {
+        if it.0 % MOST != 0 {
+            panic!("a run has more rows than one");
+        }
+        rows.push((it.0 / MOST, it.1));
+    }
+    rows
+}
+
+/// Feeds the runs to every aggregate. There are `count` groups.
+pub fn feed_runs<'a>(aggs: &'a [Agg], table: &'a Table, tallies: &mut [Tally<'a>], count: usize, placed: &[(usize, usize)])
+    ensures {
+        (rows_for : ℕ → List types.row-Row) (rows : List (ℕ × ℕ))
+        → specs.HaveRows placed.now rows
+        → specs.AreWithin count rows
+        → specs.AreTallies aggs.now rows_for tallies.old
+        → specs.AreTallies aggs.now (specs.with_given rows_for (λ row. [ types.row-Row.Stored table row ]) rows) tallies.new
+    }
+{
+    if only_count(aggs) {
+        count_all(aggs, tallies, count, placed);
+    } else {
+        feed_all(aggs, table, tallies, count, &rows_of(placed));
+    }
+}

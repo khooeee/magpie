@@ -1,10 +1,13 @@
--- Keeping some items of a list.
+-- Lists: keeping some items, their places, and making them longer.
 
-from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌
+from Rattle.core.specs.Sequences.Sorting use Each
+from Rattle.core.specs.Traits.Clone use Appends, IsEquality, Relation, all_equal, or_itself
 from Rattle.engine.specs.Aggregates use keep
-from native.List use get_elem?, length
+from native.List use get_elem?, length, replicate, set, take, take_of_length-le
 from std.Bool use Bool, false, true, ◌&&◌
 from std.List use List, [], append-nil, map, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
 from std.Option use none, some
 from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 
@@ -70,3 +73,28 @@ mod _ {A : Type 0} where
   behind_all [] ys i _ = ap (get_elem? ys) omega
   behind_all (_ ∷ _) _ zero lacks = absurd (grind lacks)
   behind_all (_ ∷ rest) ys (suc i) lacks = behind_all rest ys i lacks ∙ ap (get_elem? ys) omega
+
+-- A list that is made longer has the same item at each new place.
+pub longer : {A : Type 0} {R : Relation A} → IsEquality R → (old new : List A) (item : A) (count : ℕ)
+    → length old < count
+    → Appends (or_itself R) (take count old) (replicate (count - length old) item) new
+    → new ≡ old ++ replicate (count - length old) item
+longer {R = R} each old new item count short (clones, are_clones, is) =
+    is ∙ ap (◌++ clones) (take_of_length-le old omega)
+    ∙ ap (old ++◌)
+      (all_equal {R = or_itself R} (λ x y it. elim it [ | inl e ↦ e | inr is ↦ each x y is ])
+        (replicate (count - length old) item) clones are_clones)
+
+pub each_split : {A : Type 0} (P : A → Type 0) (list : List A) (last : A) → Each P (list ++ [ last ]) → Each P list × P last
+each_split _ [] _ (is, _) = (tt, is)
+each_split P (_ ∷ rest) last (is, others) = let (before, its) = each_split P rest last others in ((is, before), its)
+
+pub each_replicate : {A : Type 0} (P : A → Type 0) (count : ℕ) (x : A) → P x → Each P (replicate count x)
+unfolding replicate
+each_replicate _ zero _ _ = tt
+each_replicate P (suc count) x is = (is, each_replicate P count x is)
+
+pub each_set : {A : Type 0} (P : A → Type 0) (list : List A) (i : ℕ) (x : A) → Each P list → P x → Each P (set list i x)
+each_set _ [] _ _ _ _ = tt
+each_set _ (_ ∷ _) zero _ (_, later) is = (is, later)
+each_set P (_ ∷ rest) (suc i) x (first, later) is = (first, each_set P rest i x later is)

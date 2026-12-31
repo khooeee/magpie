@@ -11,7 +11,7 @@ from Rattle.engine.specs.Lemmas.Keys use is_likeness
 from Rattle.engine.specs.Lemmas.Lists use keep_map, keep_same
 from Rattle.engine.specs.Lemmas.Sharing use more_shares
 from Rattle.engine.specs.Lemmas.Splitting use wanted_everywhere
-from Rattle.engine.specs.Parts use HaveGroupsOf, HaveSameGroups, by_value, known_in, known_rows
+from Rattle.engine.specs.Parts use HasGroupsOf, HaveGroupsOf, HaveSameGroups, by_value, known_in, known_rows
 from Rattle.engine.specs.Progress use among, known
 from Rattle.engine.specs.Scanning use stored
 from Rattle.engine.specs.Splitting use in_buckets
@@ -21,7 +21,7 @@ from Rattle.engine.types use
 from RattleOwnership.References use RefValue
 from native.List use Perm-length-eq, length, length-map
 from std.Bool use Bool, not, true
-from std.List use List, Perm, [], map, map-map, ◌++◌, ◌∷◌
+from std.List use List, [], map, map-map, ◌++◌, ◌∷◌
 from std.Path use ap, sym, ◌∙◌, ◌≡◌
 
 -- ---- Rows that make the same groups
@@ -44,6 +44,13 @@ mod _ (like : Likeness) (laws : IsEquivalence like.alike) where
             (λ row. ap not (same_among rows kept same row)) (distinct like.alike others)
           ∙ ap (keep λ row. not (among like.alike row rows)) same_later)
       ∙ sym (distinct_two laws rows more)
+
+  pub once_join : (once : Bool) (rows more kept others : List ℕ)
+      → HasGroupsOf like once rows kept
+      → HasGroupsOf like once more others
+      → HasGroupsOf like once (rows ++ more) (kept ++ others)
+  once_join once rows more kept others (all, same) (all_later, same_later) =
+      (λ e. ap (◌++ others) (all e) ∙ ap (rows ++◌) (all_later e), groups_join rows more kept others same same_later)
 
   -- A row like one before it makes no group.
   pub repeated : (rows kept : List ℕ) (before row : ℕ)
@@ -104,7 +111,7 @@ mod _ (value : Expr) (table : RefValue Table) where
   -- Each group is in one bucket, so the buckets have as many between them.
   pub counted : (rows kept : List ℕ) (buckets : ℕ)
       → HaveSameGroups like rows kept
-      → buckets ≡ 256
+      → buckets ≡ 1024
       → length (in_buckets (known_in value table kept) 0 buckets)
         ≡ length (distinct same (known (map (eval value) (stored table rows))))
   counted rows kept buckets same all =

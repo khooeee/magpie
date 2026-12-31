@@ -1,0 +1,169 @@
+-- Runs of rows in the buckets of their hashes, and the places of the rows in them.
+
+from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌*◌, ◌-◌, ◌/◌, ◌<◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_set_other, at_set_same, same_or_not
+from Rattle.core.specs.Sequences.Sorting use Each
+from Rattle.engine.specs.Grouping use AreFound, ArePlaced, PlacesRows, firsts_of, place_of
+from Rattle.engine.specs.Keys use Likeness
+from Rattle.engine.specs.Lemmas.Finding use row_known
+from Rattle.engine.specs.Lemmas.Groups use same_place
+from Rattle.engine.specs.Lemmas.Keys use IsLikeness
+from Rattle.engine.specs.Lemmas.Placing use one_placed, placed_append
+from Rattle.engine.specs.Lemmas.Rising use each_added
+from Rattle.engine.specs.Lemmas.Sharing use its_bucket, other_bucket, rows_in_join
+from Rattle.engine.specs.Running use AreRuns, HaveRows, IsRun, all_at
+from Rattle.engine.specs.Sharing use HaveRuns, bucket_of, in_bucket, rows_in
+from Rattle.engine.types use groups-Groups as Groups
+from native.List use get_elem?, length, length-append, length-set, set
+from std.Bool use true
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- One run
+
+mod _ (like : Likeness) where
+  pub run_alone : (row : ℕ) → IsRun like [ row ] (like.hash row, row * 4096)
+  run_alone row = (refl, omega, omega, tt)
+
+  pub run_longer : (here : List ℕ) (it : ℕ × ℕ) (row : ℕ)
+      → IsRun like here it
+      → it.1 % 4096 < 4095
+      → like.alike (it.1 / 4096) row ≡ true
+      → IsRun like (here ++ [ row ]) (it.0, suc it.1)
+  run_longer [] _ _ never _ _ = absurd never
+  run_longer (first ∷ others) it row (is_hash, is_first, count, alike) room same =
+      (is_hash, omega (room, is_first), omega (room, count, length-append others [ row ]),
+        each_added _ others row alike (subst (λ first. like.alike first row ≡ true) is_first same))
+
+  -- What a run says of its rows.
+  pub run_rows : (here : List ℕ) (it : ℕ × ℕ)
+      → IsRun like here it
+      → (others : List ℕ) × (here ≡ it.1 / 4096 ∷ others) × (it.0 ≡ like.hash (it.1 / 4096)) × (it.1 % 4096 ≡ length others)
+        × Each (λ row. like.alike (it.1 / 4096) row ≡ true) others
+  run_rows [] _ never = absurd never
+  run_rows (first ∷ others) it (is_hash, is_first, count, alike) =
+      (others, ap (◌∷ others) (sym is_first), is_hash ∙ ap like.hash (sym is_first), count,
+        subst (λ first. Each (λ row. like.alike first row ≡ true) others) (sym is_first) alike)
+
+  -- ---- Many runs
+
+  pub runs_join : (rows more : List ℕ) (runs later : List (ℕ × ℕ))
+      → AreRuns like rows runs
+      → AreRuns like more later
+      → AreRuns like (rows ++ more) (runs ++ later)
+  runs_join rows more [] later nothing it = subst (λ rows. AreRuns like (rows ++ more) later) (sym nothing) it
+  runs_join rows more (run ∷ rest) later (here, left, split, is, others) it =
+      (here, left ++ more, ap (◌++ more) split ∙ append_assoc here left more, is, runs_join left more rest later others it)
+
+  pub runs_split : (rows : List ℕ) (runs later : List (ℕ × ℕ))
+      → AreRuns like rows (runs ++ later)
+      → (front back : List ℕ) × (rows ≡ front ++ back) × AreRuns like front runs × AreRuns like back later
+  runs_split rows [] later it = ([], rows, refl, refl, it)
+  runs_split rows (run ∷ rest) later (here, left, split, is, others) =
+      let (front, back, parts, are_front, are_back) = runs_split left rest later others in
+      (here ++ front, back, split ∙ ap (here ++◌) parts ∙ sym (append_assoc here front back), (here, front, refl, is, are_front),
+        are_back)
+
+  -- The last run, and what comes of another one in its place.
+  pub last_run : (rows : List ℕ) (runs : List (ℕ × ℕ)) (it : ℕ × ℕ)
+      → AreRuns like rows runs
+      → get_elem? runs (length runs - 1) ≡ some it
+      → (before here : List ℕ) × (rows ≡ before ++ here) × IsRun like here it
+        × ((more : List ℕ) (new : ℕ × ℕ) → IsRun like more new → AreRuns like (before ++ more) (set runs (length runs - 1) new))
+  last_run _ [] _ _ at = absurd (grind at)
+  last_run rows (run ∷ []) it (here, left, split, is, nothing) at =
+      ([], here, split ∙ ap (here ++◌) nothing ∙ append-nil here, subst (IsRun like here) grind is,
+        λ more new is_new. subst (AreRuns like more) {x = [ new ]} {y = set (run ∷ []) 0 new} grind
+            (more, [], sym (append-nil more), is_new, refl))
+  last_run rows (run ∷ next ∷ rest) it (here, left, split, is, others) at =
+      let (before, its, parts, is_it, change) = last_run left (next ∷ rest) it others (grind at) in
+      (here ++ before, its, split ∙ ap (here ++◌) parts ∙ sym (append_assoc here before its), is_it,
+        λ more new is_new.
+          subst (AreRuns like ((here ++ before) ++ more)) {x = run ∷ set (next ∷ rest) (length (next ∷ rest) - 1) new}
+            {y = set (run ∷ next ∷ rest) (length (run ∷ next ∷ rest) - 1) new} grind
+            (here, before ++ more, append_assoc here before more, is, change more new is_new))
+
+  -- One more row goes in the bucket of its hash.
+  mod _ (rows : List ℕ) (row : ℕ) (now : List (List (ℕ × ℕ))) (before : HaveRuns like rows now) where
+    abbrev target : ℕ
+    target = bucket_of (like.hash row)
+
+    pub one_in_bucket : (grown : List (ℕ × ℕ))
+        → target < length now
+        → AreRuns like (rows_in like target rows ++ [ row ]) grown
+        → HaveRuns like (rows ++ [ row ]) (set now target grown)
+    one_in_bucket grown there are =
+        (length-set now target grown ∙ before.0,
+          λ bucket within.
+            elim (same_or_not bucket target) [
+              | inl same ↦
+                  let new : in_bucket (set now target grown) target ≡ grown = grind (at_set_same now target grown there) in
+                  let here : rows_in like target (rows ++ [ row ]) ≡ rows_in like target rows ++ [ row ] =
+                    grind (rows_in_join like target rows [ row ], its_bucket (like.hash row)) in
+                  subst (λ bucket. AreRuns like (rows_in like bucket (rows ++ [ row ])) (in_bucket (set now target grown) bucket))
+                    (sym same)
+                    (subst (AreRuns like (rows_in like target (rows ++ [ row ]))) (sym new)
+                      (subst (λ rows. AreRuns like rows grown) (sym here) are))
+              | inr differs ↦
+                  let still : in_bucket (set now target grown) bucket ≡ in_bucket now bucket =
+                    grind (at_set_other now target bucket grown differs) in
+                  let not_here : rows_in like bucket (rows ++ [ row ]) ≡ rows_in like bucket rows =
+                    grind
+                      (rows_in_join like bucket rows [ row ], other_bucket bucket (like.hash row) differs,
+                        append-nil (rows_in like bucket rows)) in
+                  subst (AreRuns like (rows_in like bucket (rows ++ [ row ]))) (sym still)
+                    (subst (λ rows. AreRuns like rows (in_bucket now bucket)) (sym not_here) (before.1 bucket within))
+            ])
+
+-- ---- The places of the rows
+
+pub rows_join : (runs later rows more : List (ℕ × ℕ))
+    → HaveRows runs rows
+    → HaveRows later more
+    → HaveRows (runs ++ later) (rows ++ more)
+rows_join [] later rows more nothing it = subst (λ rows. HaveRows later (rows ++ more)) (sym nothing) it
+rows_join (run ∷ rest) later rows more (others, left, split, count, have) it =
+    let here = all_at run.1 (run.0 / 4096 ∷ others) in
+    (others, left ++ more, ap (◌++ more) split ∙ append_assoc here left more, count, rows_join rest later left more have it)
+
+mod _ {like : Likeness} (is_like : IsLikeness like) (first place : ℕ) (new : Groups) (before : List ℕ)
+    (there : place_of like.alike first (firsts_of new.list) ≡ some place) where
+  abbrev ArePut : (done : List ℕ) (placed : List (ℕ × ℕ)) → Type 0
+  ArePut done placed =
+      AreFound like (before ++ done) new × ArePlaced (λ item row. item ≡ row) like.alike (firsts_of new.list) done placed
+
+  -- The other rows of a run are in the same place.
+  others_placed : (others done : List ℕ) (placed : List (ℕ × ℕ))
+      → Each (λ row. like.alike first row ≡ true) others
+      → ArePut done placed
+      → ArePut (done ++ others) (placed ++ all_at place others)
+  others_placed [] done placed _ it =
+      subst (λ done. ArePut done (placed ++ [])) (sym (append-nil done)) (subst (ArePut done) (sym (append-nil placed)) it)
+  others_placed (row ∷ others) done placed (same, alike) (found, are) =
+      let its_place : place_of like.alike row (firsts_of new.list) ≡ some place =
+        sym (same_place is_like.laws first row (firsts_of new.list) same) ∙ there in
+      subst (λ rows. ArePut rows (placed ++ all_at place (row ∷ others))) (append_assoc done [ row ] others)
+        (subst (ArePut ((done ++ [ row ]) ++ others)) (append_assoc placed [ (row, place) ] (all_at place others))
+          (others_placed others (done ++ [ row ]) (placed ++ [ (row, place) ]) alike
+            (subst (λ rows. AreFound like rows new) (append_assoc before done [ row ])
+                (row_known is_like (before ++ done) row new place found its_place),
+              placed_append (λ item row. item ≡ row) like.alike (firsts_of new.list) done placed row (row, place) are refl its_place)))
+
+pub run_placed : {like : Likeness} → IsLikeness like
+    → (done others : List ℕ) (first place : ℕ) (placed : List (ℕ × ℕ)) (old now new : Groups)
+    → PlacesRows like done old now placed
+    → Each (λ row. like.alike first row ≡ true) others
+    → ((rows : List ℕ)
+      → AreFound like rows now
+      → AreFound like (rows ++ [ first ]) new × (place_of like.alike first (firsts_of new.list) ≡ some place))
+    → PlacesRows like (done ++ first ∷ others) old new (placed ++ all_at place (first ∷ others))
+run_placed {like} is_like done others first place placed old now new earlier alike places before found =
+    let there = (places (before ++ done) (earlier before found).0).1 in
+    let one = one_placed (λ item row. item ≡ row) is_like done first (first, place) placed old now new earlier refl places before found in
+    subst (λ rows. ArePut is_like first place new before there rows (placed ++ all_at place (first ∷ others)))
+      (append_assoc done [ first ] others)
+      (subst (ArePut is_like first place new before there ((done ++ [ first ]) ++ others))
+        (append_assoc placed [ (first, place) ] (all_at place others))
+        (others_placed is_like first place new before there others (done ++ [ first ]) (placed ++ [ (first, place) ]) alike one))

@@ -1,0 +1,47 @@
+-- Many rows are fed to one place at once.
+
+from Prim.Native.Nat use suc, ℕ, ◌+◌
+from Rattle.alloc.specs.Lemmas.Rules use set_again
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set_same
+from Rattle.engine.specs.Lemmas.Tallies use one_fed, out_fed
+from Rattle.engine.specs.Progress use known
+from Rattle.engine.specs.Running use all_at
+from Rattle.engine.specs.Tallies use Feeds, IsCount
+from Rattle.engine.types use value-Value as Value
+from native.List use get_elem?, length, length-append, length-set, set, set-set
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Option use none, some
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+
+mod _ (source : ℕ → List Value) (one_each : (row : ℕ) → length (known (source row)) ≡ 1) (old : List ℕ) (place : ℕ) where
+  pub all_fed : (rows : List ℕ) (done : List (ℕ × ℕ)) (now : List ℕ) (count : ℕ)
+      → length now ≡ length old
+      → Feeds IsCount source done old now
+      → get_elem? now place ≡ some count
+      → Feeds IsCount source (done ++ all_at place rows) old (set now place (count + length rows))
+  all_fed [] done now count _ before at =
+      subst (λ done. Feeds IsCount source done old (set now place (count + 0))) (sym (append-nil done))
+        (subst (Feeds IsCount source done old) {x = now} {y = set now place (count + 0)}
+          (sym (ap (set now place) {x = count + 0} {y = count} omega ∙ set_again now place count at)) before)
+  all_fed (row ∷ rows) done now count same before at =
+      let new = set now place (suc count) in
+      let one = one_fed IsCount source done (row, place) old now same before count (suc count) at
+        λ values is. grind (is, one_each row, length-append values (known (source row))) in
+      subst (λ done. Feeds IsCount source done old (set now place (count + length (row ∷ rows))))
+        (append_assoc done [ (row, place) ] (all_at place rows))
+        (subst (Feeds IsCount source ((done ++ [ (row, place) ]) ++ all_at place rows) old)
+          (set-set now place (suc count) (suc count + length rows)
+            ∙ ap (set now place) {x = suc count + length rows} {y = count + length (row ∷ rows)} omega)
+          (all_fed rows (done ++ [ (row, place) ]) new (suc count) (length-set now place (suc count) ∙ same) one
+            (at_set_same now place (suc count) (at_bound now place at))))
+
+  pub all_out : (rows : List ℕ) (done : List (ℕ × ℕ)) (now : List ℕ)
+      → length now ≡ length old
+      → Feeds IsCount source done old now
+      → get_elem? now place ≡ none
+      → Feeds IsCount source (done ++ all_at place rows) old now
+  all_out [] done now _ before _ = subst (λ done. Feeds IsCount source done old now) (sym (append-nil done)) before
+  all_out (row ∷ rows) done now same before lacks =
+      subst (λ done. Feeds IsCount source done old now) (append_assoc done [ (row, place) ] (all_at place rows))
+        (all_out rows (done ++ [ (row, place) ]) now same (out_fed IsCount source done (row, place) old now same before lacks now)
+          lacks)

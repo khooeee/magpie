@@ -1,0 +1,83 @@
+-- Rows next to each other in a bucket that have the same key, listed as one run.
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌/◌
+from Rattle.core.specs.Sequences.Sorting use Each
+from Rattle.engine.specs.Grouping use PlacesRows
+from Rattle.engine.specs.Keys use HaveSameWord, Likeness
+from Rattle.engine.specs.Expressions use eval
+from Rattle.engine.specs.Tables use text_at
+from Rattle.engine.specs.Values use same
+from Rattle.engine.types use
+    column-Table as Table, expr-Expr as Expr, expr-Literal as Literal, groups-Groups as Groups, listed-Listed as Listed,
+    plan-Agg as Agg, plan-AggFn as AggFn, row-Row as Row
+from RattleIntegers.Integer use ℤ
+from RattleOwnership.References use RefValue
+from native.List use length
+from std.Bool use Bool, true
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Path use ◌≡◌
+
+-- A run comes after the hash of its rows. It is 4096 times the first row, and how many more rows there are.
+abbrev pub IsRun : Likeness → List ℕ → ℕ × ℕ → Type 0
+IsRun _ [] _ = ⊥
+IsRun like (first ∷ others) it =
+    (it.0 ≡ like.hash first)
+    × (it.1 / 4096 ≡ first)
+    × (it.1 % 4096 ≡ length others)
+    × Each (λ row. like.alike first row ≡ true) others
+
+-- The runs have these rows between them, in this order.
+abbrev pub AreRuns : Likeness → List ℕ → List (ℕ × ℕ) → Type 0
+AreRuns _ rows [] = rows ≡ []
+AreRuns like rows (it ∷ rest) = (here later : List ℕ) × (rows ≡ here ++ later) × IsRun like here it × AreRuns like later rest
+
+-- ---- The places of runs
+
+abbrev pub all_at : (place : ℕ) → List ℕ → List (ℕ × ℕ)
+all_at place = map λ row. (row, place)
+
+-- Each run comes before the place of its group. Taken apart, they give these rows, each before that place.
+abbrev pub HaveRows : (runs rows : List (ℕ × ℕ)) → Type 0
+HaveRows [] rows = rows ≡ []
+HaveRows (it ∷ rest) rows =
+    (others : List ℕ)
+    × (later : List (ℕ × ℕ))
+    × (rows ≡ all_at it.1 (it.0 / 4096 ∷ others) ++ later)
+    × (it.0 % 4096 ≡ length others)
+    × HaveRows rest later
+
+-- What finding the groups of runs does.
+abbrev pub PlacesRuns : Likeness → (rows : List ℕ) → (old new : Groups) → List (ℕ × ℕ) → Type 0
+PlacesRuns like rows old new runs = (placed : List (ℕ × ℕ)) × HaveRows runs placed × PlacesRows like rows old new placed
+
+-- ---- Rows whose hashes are equal
+
+-- Unless their hashes differ, the two rows are alike.
+abbrev pub IsTrusted : Likeness → ℕ × ℕ → Type 0
+IsTrusted like it = like.hash it.0 ≡ like.hash it.1 → like.alike it.0 it.1 ≡ true
+
+abbrev pub AreTrusted : Likeness → List (ℕ × ℕ) → Type 0
+AreTrusted like = Each (IsTrusted like)
+
+abbrev pub EachPairIs : (is_so : ℕ → ℕ → Bool) → List (ℕ × ℕ) → Type 0
+EachPairIs is_so = Each λ it. is_so it.0 it.1 ≡ true
+
+abbrev pub is_same_on : Expr → RefValue Table → (one other : ℕ) → Bool
+is_same_on key table one other = same (eval key (Row.Stored table one)) (eval key (Row.Stored table other))
+
+abbrev pub is_same_text : Listed → (one other : ℕ) → Bool
+is_same_text texts one other = same (text_at texts one) (text_at texts other)
+
+-- An expression is the same on both rows of each pair if it adds the same to their hashes.
+abbrev pub ArePairsTold : Expr → RefValue Table → List (ℕ × ℕ) → Type 0
+ArePairsTold key table =
+    Each λ it.
+      HaveSameWord (eval key (Row.Stored table it.0)) (eval key (Row.Stored table it.1)) → is_same_on key table it.0 it.1 ≡ true
+
+-- ---- Aggregates that only count rows
+
+abbrev pub CountsRows : Agg → Type 0
+CountsRows agg = (agg.function ≡ AggFn.Count) × (n : ℤ) × (agg.argument ≡ Expr.Constant (Literal.Int n))
+
+abbrev pub OnlyCount : List Agg → Type 0
+OnlyCount = Each CountsRows

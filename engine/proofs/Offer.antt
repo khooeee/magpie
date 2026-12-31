@@ -17,7 +17,7 @@ from Rattle.engine.specs.Lemmas.Best use by_same_order, passed_over
 from Rattle.engine.specs.Lemmas.Lists use at_last, at_map, in_front, keep_none, keep_one, map_append
 from Rattle.engine.specs.Lemmas.Low use too_low
 from Rattle.engine.specs.Lemmas.Slots use all_there, past
-from Rattle.engine.specs.Splitting use AreCandidates, candidate_in, is_wanted
+from Rattle.engine.specs.Splitting use AreCandidates, IsLow, candidate_in, is_wanted
 from Rattle.engine.specs.Tallies use result_in, values_in
 from Rattle.engine.types use
     best-Candidate as Candidate, column-Table as Table, expr-Expr as Expr, groups-Group as Group, plan-Grouping as Grouping,
@@ -121,8 +121,11 @@ offer-offer_groups-loop-group-preserved facts =
               elim facts.after-if-is_low-2.branch [
                 | inl low ↦
                     let (counts, are_counts, is_low) = facts.is_low.ensures.value grind in
+                    let is_low_here =
+                      subst (λ order. IsLow order count best counts.now facts.loop-group.next group.first)
+                        {x = facts.deref-2.result.now} {y = query.order} grind is_low in
                     too_low query grouping table tallies counts.now candidate count so_far best facts.loop-group.next group.first
-                      numbered grind (grind (facts.first_counts-counts.ensures.value counts are_counts)) is_low before
+                      numbered grind (grind (facts.first_counts-counts.ensures.value counts are_counts)) is_low_here before
                 | inr other ↦
                     let keys : other.deref-then-set_order-2.result.now ≡ (candidate group.first).keys = grind in
                     subst

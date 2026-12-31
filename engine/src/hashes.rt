@@ -79,17 +79,48 @@ fn mix_part(unit: TimeUnit, items: &[i64], hashed: Vec<(u64, usize)>) -> Vec<(u6
     mixed
 }
 
+/// What one of the stored texts adds to the hash of its key.
+fn word_stored(texts: &Listed, place: usize) -> u64
+    ensures { result ≡ specs.word_of (specs.stored_text texts.now.bytes texts.now.ends place) }
+{
+    match texts.stored(place) {
+        Some(text) => word_of(Value::Text(text)),
+        None => word_of(Value::Null),
+    }
+}
+
+/// So many texts are remembered. Rows with the same text are often close to each other.
+const TEXTS: usize = 4096;
+
+/// The same for the text of a row, from what is known of some texts by their places.
+#[inline]
+fn recall(known: &mut Vec<(u32, u64)>, texts: &Listed, row: usize) -> u64
+    ensures word { specs.TellWords texts.now known.old → result ≡ specs.word_of (specs.text_at texts.now row) }
+    ensures known { specs.TellWords texts.now known.old → specs.TellWords texts.now known.new }
+{
+    let place = match texts.places.get(row) {
+        Some(place) => *place,
+        None => return word_of(Value::Null),
+    };
+    match known.get_mut(place as usize % TEXTS) {
+        Some(it) => {
+            if it.0 != place {
+                *it = (place, word_stored(texts, place as usize));
+            }
+            it.1
+        }
+        None => word_stored(texts, place as usize),
+    }
+}
+
 /// Mixes a column of texts into the hashes of these rows.
 fn mix_text(texts: &Listed, hashed: Vec<(u64, usize)>) -> Vec<(u64, usize)>
     ensures { result ≡ map (specs.mixed λ row. specs.word_of (specs.text_at texts.now row)) hashed }
 {
     let mut mixed = Vec::with_capacity(hashed.len());
+    let mut known = vec![(0, word_stored(texts, 0)); TEXTS];
     for (hash, row) in hashed {
-        let word = match texts.at(row) {
-            Some(text) => word_of(Value::Text(text)),
-            None => word_of(Value::Null),
-        };
-        mixed.push((mix(hash, word), row));
+        mixed.push((mix(hash, recall(&mut known, texts, row)), row));
     }
     mixed
 }

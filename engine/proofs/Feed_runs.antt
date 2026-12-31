@@ -1,0 +1,107 @@
+-- A run is counted in one go.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Feed_runs ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌/◌
+from Rattle.core.specs.Sequences.Slice use LendsAt
+from Rattle.engine.crate.needs use
+    feed_runs-count_rows-returns-goal, feed_runs-count_runs-loop-it-preserved-goal, feed_runs-count_runs-returns-goal,
+    feed_runs-feed_runs-returns-goal, feed_runs-rows_of-loop-it-preserved-goal, feed_runs-rows_of-returns-goal
+from Rattle.engine.specs.Expressions use eval
+from Rattle.engine.specs.Lemmas.Feeding use all_fed, all_out
+from Rattle.engine.specs.Lemmas.Tallies use fed_all
+from Rattle.engine.specs.Running use HaveRows, all_at
+from Rattle.engine.specs.Tallies use HasRoom, IsCount, IsTallyOf
+from Rattle.engine.types use row-Row as Row, tally-Tally as Tally, value-Value as Value
+from native.List use get_elem?-eq-none, length, length-set
+from std.List use List, [], append-nil, append_assoc, map, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub feed_runs-count_runs-loop-it-preserved {𝓁} : feed_runs-count_runs-loop-it-preserved-goal {𝓁}
+feed_runs-count_runs-loop-it-preserved facts =
+    let (same, before) = facts.loop-it.invariant in
+    let it = facts.in-Some.field-0.now in
+    let old = facts.args.counts.old in
+    let now = facts.loop-it.counts in
+    elim facts.match-get_mut.branch [
+      | inl way ↦
+          let count = way.in-Some-get_mut.field-0 in
+          let lent : LendsAt facts.deref_mut.result it.1 count = grind in
+          (grind (lent, same, length-set now it.1 count.new),
+            λ source rows one_each have.
+              let (done, left, split, they_left, feeds) = before source rows one_each have in
+              let (others, later, parts, number, have_later) =
+                subst (λ runs. HaveRows runs left) {y = it ∷ facts.borrow-next.new} grind they_left in
+              let here = all_at it.1 (it.0 / 4096 ∷ others) in
+              (done ++ here, later, split ∙ ap (done ++◌) parts ∙ sym (append_assoc done here later), have_later,
+                grind (all_fed source one_each old it.1 (it.0 / 4096 ∷ others) done now count.old same feeds (grind lent), lent, number)))
+      | inr way ↦
+          (grind (same),
+            λ source rows one_each have.
+              let (done, left, split, they_left, feeds) = before source rows one_each have in
+              let (others, later, parts, number, have_later) =
+                subst (λ runs. HaveRows runs left) {y = it ∷ facts.borrow-next.new} grind they_left in
+              let here = all_at it.1 (it.0 / 4096 ∷ others) in
+              (done ++ here, later, split ∙ ap (done ++◌) parts ∙ sym (append_assoc done here later), have_later,
+                grind (all_out source one_each old it.1 (it.0 / 4096 ∷ others) done now same feeds (get_elem?-eq-none now grind))))
+    ]
+
+pub feed_runs-count_runs-returns {𝓁} : feed_runs-count_runs-returns-goal {𝓁}
+feed_runs-count_runs-returns facts source rows one_each have =
+    let (done, left, split, they_left, feeds) = facts.loop-it.invariant.1 source rows one_each have in
+    let nothing : left ≡ [] = subst (λ runs. HaveRows runs left) {y = []} grind they_left in
+    grind (feeds, split, nothing, append-nil done)
+
+pub feed_runs-count_rows-returns {𝓁} : feed_runs-count_rows-returns-goal {𝓁}
+feed_runs-count_rows-returns facts table rows_for rows (is_count, n, is_number) have within before =
+    let agg = facts.args.agg.now in
+    let argument = eval agg.argument in
+    let count = facts.args.count in
+    let source : ℕ → List Row = λ row. [ Row.Stored table row ] in
+    let values_for : ℕ → List Value = λ place. map argument (rows_for place) in
+    let (ready, room) = facts.make_room.ensures.value values_for before in
+    elim facts.match-tally.branch [
+      | inl way ↦
+          let old = way.in-Counts.field-0 in
+          let new = way.borrow-counts.new in
+          let is = subst (IsTallyOf agg.function values_for) {y = Tally.Counts old} grind ready in
+          let feeds = way.count_runs.ensures.value (λ row. [ argument (Row.Stored table row) ]) rows (λ row. grind is_number) have in
+          grind
+            (is.0,
+              fed_all IsCount argument rows_for source rows count old new
+                (subst (HasRoom count) {y = Tally.Counts old} grind room) within feeds is.1)
+      | inr way ↦ absurd (grind (ready, is_count, way.in_default.is))
+    ]
+
+pub feed_runs-rows_of-loop-it-preserved {𝓁} : feed_runs-rows_of-loop-it-preserved-goal {𝓁}
+feed_runs-rows_of-loop-it-preserved facts rows have =
+    let (left, split, they_left) = facts.loop-it.invariant rows have in
+    let it = facts.in-Some.field-0.now in
+    let (others, later, parts, number, have_later) =
+      subst (λ runs. HaveRows runs left) {y = it ∷ facts.borrow-next.new} grind they_left in
+    let alone : others ≡ [] = none_there others (grind number) in
+    (later, grind (split, parts, alone, append_assoc facts.loop-it.rows [ (it.0 / 4096, it.1) ] later), have_later)
+  where
+    none_there : (others : List ℕ) → length others ≡ 0 → others ≡ []
+    none_there [] _ = refl
+    none_there (_ ∷ _) e = absurd (grind e)
+
+pub feed_runs-rows_of-returns {𝓁} : feed_runs-rows_of-returns-goal {𝓁}
+feed_runs-rows_of-returns facts rows have =
+    let (left, split, they_left) = facts.loop-it.invariant rows have in
+    let nothing : left ≡ [] = subst (λ runs. HaveRows runs left) {y = []} grind they_left in
+    grind (split, nothing, append-nil facts.loop-it.rows)
+
+pub feed_runs-feed_runs-returns {𝓁} : feed_runs-feed_runs-returns-goal {𝓁}
+feed_runs-feed_runs-returns facts rows_for rows have within before =
+    elim facts.if-only_count.branch [
+      | inl way ↦
+          grind
+            (way.count_all.ensures.value facts.args.table rows_for rows (facts.only_count.ensures.value way.if-only_count.is) have
+              within before)
+      | inr way ↦
+          let same : way.rows_of.result ≡ rows = way.rows_of.ensures.value rows have in
+          grind (way.feed_all.ensures.value rows_for (grind (within, same)) before, same)
+    ]

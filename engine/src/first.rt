@@ -10,7 +10,7 @@ use crate::place::place_rows;
 use crate::plan::{Grouping, Query};
 use crate::reads::reads_only;
 use crate::run::count_of;
-use crate::scan::{FEWEST, are_few, scan};
+use crate::scan::{FEWEST, are_few, least, scan};
 use crate::slots::slots_in;
 use std::thread::join;
 
@@ -89,12 +89,6 @@ fn keys_read<'a>(grouping: &'a Grouping, read: &[bool]) -> Vec<&'a Expr>
 const BATCH: usize = 4096;
 const APART: usize = 64;
 
-fn least(one: usize, other: usize) -> usize
-    ensures { result ≤ other }
-{
-    if one < other { one } else { other }
-}
-
 /// Adds the rows that are in one of the groups.
 fn add_like<'a>(kept: &mut Vec<usize>, keys: &[&'a Expr], table: &'a Table, groups: &Groups<'a>, rows: &[usize])
     ensures {
@@ -104,7 +98,7 @@ fn add_like<'a>(kept: &mut Vec<usize>, keys: &[&'a Expr], table: &'a Table, grou
     }
 {
     for (hash, row) in hash_rows(keys, table, rows) {
-        if find::<false>(keys, table, groups, hash, row, &[]).is_some() {
+        if find::<false, true>(keys, table, groups, hash, row, &[]).is_some() {
             kept.push(row);
         }
     }

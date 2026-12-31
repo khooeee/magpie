@@ -1,0 +1,103 @@
+//! Are pairs of rows alike that have the same hash? This compares the keys of many pairs at once, a key at a time, since
+//! the next rows are then fetched while some are compared.
+
+use crate::column::{Column, Table};
+use crate::expr::Expr;
+use crate::keys::is_same;
+use crate::listed::Listed;
+use crate::told::is_told;
+use crate::whole::Whole;
+
+/// Compares a column of whole numbers.
+fn same_whole<T: Whole>(items: &[T], pairs: &[(usize, usize)]) -> bool
+    ensures { result ≡ true → specs.EachPairIs (specs.is_same_at T-Whole.whole items.now) pairs.now }
+{
+    let mut same = true;
+    for it in pairs {
+        same = same & match (items.get(it.0), items.get(it.1)) {
+            (Some(x), Some(y)) => x.widen() == y.widen(),
+            _ => false,
+        };
+    }
+    same
+}
+
+/// Compares a column of texts: first by where they are stored, and then the texts of the pairs that are left.
+fn same_texts(texts: &Listed, pairs: &[(usize, usize)]) -> bool
+    ensures { result ≡ true → specs.EachPairIs (specs.is_same_text texts.now) pairs.now }
+{
+    let mut left = Vec::with_capacity(pairs.len());
+    for it in pairs {
+        if !texts.have_same_place(it.0, it.1) {
+            left.push(*it);
+        }
+    }
+    let mut found = Vec::with_capacity(left.len());
+    for it in &left {
+        match (texts.at(it.0), texts.at(it.1)) {
+            (Some(x), Some(y)) => found.push((x, y)),
+            _ => return false,
+        }
+    }
+    for it in &found {
+        if it.0 != it.1 {
+            return false;
+        }
+    }
+    true
+}
+
+/// Is an expression the same on both rows of each pair?
+fn all_same(key: &Expr, table: &Table, pairs: &[(usize, usize)]) -> bool
+    ensures { result ≡ true → specs.EachPairIs (specs.is_same_on key.now table) pairs.now }
+{
+    let column = match key {
+        Expr::Slot(slot) => table.columns.get(*slot),
+        _ => None,
+    };
+    match column {
+        Some(Column::Int16(items)) => return same_whole(items, pairs),
+        Some(Column::Int32(items)) => return same_whole(items, pairs),
+        Some(Column::Int64(items)) => return same_whole(items, pairs),
+        Some(Column::Text(texts)) => return same_texts(texts, pairs),
+        _ => {}
+    }
+    for it in pairs {
+        if !is_same(key, table, it.0, it.1) {
+            return false;
+        }
+    }
+    true
+}
+
+/// Is an expression the same on both rows of each pair if what it adds to their hashes is equal?
+fn are_told(key: &Expr, table: &Table, pairs: &[(usize, usize)]) -> bool
+    ensures { result ≡ true → specs.ArePairsTold key.now table pairs.now }
+{
+    for it in pairs {
+        if !is_told(key, table, it.0, it.1) {
+            return false;
+        }
+    }
+    true
+}
+
+/// Are the rows of each pair alike if their hashes are equal? This goes by the hash for the first key if it can.
+pub fn are_alike(keys: &[&Expr], table: &Table, pairs: &[(usize, usize)]) -> bool
+    ensures { result ≡ true → specs.AreTrusted (specs.likeness keys.now table) pairs.now }
+{
+    match keys.split_first() {
+        Some((first, rest)) => {
+            if !are_told(*first, table, pairs) && !all_same(*first, table, pairs) {
+                return false;
+            }
+            for key in rest {
+                if !all_same(*key, table, pairs) {
+                    return false;
+                }
+            }
+            true
+        }
+        None => true,
+    }
+}

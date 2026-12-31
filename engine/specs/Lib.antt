@@ -13,6 +13,7 @@ pub mod Progress
 pub mod Keys
 pub mod Grouping
 pub mod Tallies
+pub mod Running
 pub mod Sharing
 pub mod Scanning
 pub mod Reaching
@@ -39,6 +40,7 @@ pub from Progress use *
 pub from Keys use *
 pub from Grouping use *
 pub from Tallies use *
+pub from Running use *
 pub from Sharing use *
 pub from Scanning use *
 pub from Reaching use *

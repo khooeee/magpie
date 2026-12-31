@@ -1,0 +1,103 @@
+-- A row joins the last run of its bucket, or starts another.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Runs ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌-◌, ◌/◌
+from Rattle.alloc.specs.Lemmas.Rules use set_again
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from Rattle.core.specs.Sequences.Slice use LendsAt
+from Rattle.engine.crate.needs use
+    runs-add_row-returns-goal, runs-add_row-returns-then-have_same_rest-goal, runs-spread_rows-loop-hash-preserved-goal,
+    runs-spread_rows-returns-goal
+from Rattle.engine.specs.Keys use likeness
+from Rattle.engine.specs.Lemmas.Placing use hashed_first, none_hashed
+from Rattle.engine.specs.Lemmas.Running use last_run, one_in_bucket, run_alone, run_longer, run_rows, runs_join
+from Rattle.engine.specs.Running use AreRuns, IsRun
+from Rattle.engine.specs.Sharing use HaveRuns, bucket_of, rows_in
+from native.List use get_elem?, get_elem?-eq-none, length, set
+from std.List use [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Bool use true
+from std.Option use some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- One row
+
+pub runs-add_row-returns-then-have_same_rest {𝓁} : runs-add_row-returns-then-have_same_rest-goal {𝓁}
+runs-add_row-returns-then-have_same_rest facts rows is_hash before =
+    let like = likeness facts.args.keys.now facts.args.table in
+    let row = facts.args.row in
+    let old = facts.args.bucket.old in
+    let last = facts.in-Some.field-0 in
+    let lent : LendsAt facts.deref_mut.result (length old - 1) last = grind in
+    let at : get_elem? old (length old - 1) ≡ some last.old = grind lent in
+    let (front, here, split, is_run, change) = last_run like rows old last.old before at in
+    let (_, _, its_hash, _, _) = run_rows like here last.old is_run in
+    let same : like.alike (last.old.1 / 4096) row ≡ true =
+      grind (facts.have_same_rest.ensures.value (grind (its_hash, is_hash, facts.if-last-hash.is)), facts.if-have_same_rest.is) in
+    let more : IsRun like (here ++ [ row ]) last.new =
+      subst (IsRun like (here ++ [ row ])) grind (run_longer like here last.old row is_run (omega facts.if-last.is) same) in
+    let joined : front ++ (here ++ [ row ]) ≡ rows ++ [ row ] = sym (append_assoc front here [ row ]) ∙ ap (◌++ [ row ]) (sym split) in
+    subst (AreRuns like (rows ++ [ row ])) {x = set old (length old - 1) last.new} (grind lent)
+      (subst (λ rows. AreRuns like rows (set old (length old - 1) last.new)) joined (change (here ++ [ row ]) last.new more))
+
+pub runs-add_row-returns {𝓁} : runs-add_row-returns-goal {𝓁}
+runs-add_row-returns facts rows is_hash before =
+    let like = likeness facts.args.keys.now facts.args.table in
+    let row = facts.args.row in
+    let old = facts.args.bucket.old in
+    let still : facts.if-joins.bucket ≡ old =
+      elim facts.if-joins.branch [
+        | inl way ↦
+            elim way.after-match-last_mut.branch [
+              | inl there ↦
+                  let last = there.in-Some.field-0 in
+                  let lent : LendsAt way.deref_mut.result (length old - 1) last = grind in
+                  let kept : last.new ≡ last.old =
+                    elim there.not-then-last-hash.branch [
+                      | inl differs ↦ differs.end-last
+                      | inr (inl full) ↦ full.end-last
+                      | inr (inr differs) ↦ differs.end-last
+                    ] in
+                  grind (lent, kept, set_again old (length old - 1) last.old (grind lent), way.bucket-is)
+              | inr none ↦ grind (none.in-None.is, way.bucket-is)
+            ]
+        | inr way ↦ way.bucket-is
+      ] in
+    let alone : AreRuns like [ row ] [ (facts.args.hash, facts.run_of.result) ] =
+      ([ row ], [], refl, subst (IsRun like [ row ]) (grind is_hash) (run_alone like row), refl) in
+    subst (AreRuns like (rows ++ [ row ])) (grind (facts.push.ensures.value, still)) (runs_join like rows [ row ] old [ (facts.args.hash, facts.run_of.result) ] before alone)
+
+-- ---- Many rows
+
+pub runs-spread_rows-loop-hash-preserved {𝓁} : runs-spread_rows-loop-hash-preserved-goal {𝓁}
+runs-spread_rows-loop-hash-preserved facts rows more is_hashed before =
+    let like = likeness facts.args.keys.now facts.args.table in
+    let (done, left, split, they_left, listed) = facts.loop-hash.invariant rows more is_hashed before in
+    let now = facts.loop-hash.buckets in
+    let (row, rest, is_left, is_first, is_rest) =
+      hashed_first like left facts.in-Some.field-0 facts.borrow-next.new (grind they_left) in
+    let target = bucket_of (like.hash row) in
+    (done ++ [ row ], rest, grind (split, is_left, append_assoc done [ row ] rest), is_rest,
+      elim facts.match-get_mut.branch [
+        | inl way ↦
+            let bucket = way.in-Some-get_mut.field-0 in
+            let lent : LendsAt facts.deref_mut.result target bucket = grind is_first in
+            let at : get_elem? now target ≡ some bucket.old = grind lent in
+            let was : AreRuns like (rows_in like target (rows ++ done)) bucket.old = grind (listed.1 target grind, at) in
+            let grown : AreRuns like (rows_in like target (rows ++ done) ++ [ row ]) bucket.new =
+              grind (way.add_row.ensures.value (rows_in like target (rows ++ done)) (grind is_first) was, is_first) in
+            subst (λ rows. HaveRuns like rows facts.borrow-deref_mut.new) (append_assoc rows done [ row ])
+              (grind (one_in_bucket like (rows ++ done) row now listed bucket.new (at_bound now target at) grown, lent))
+        | inr way ↦ absurd (grind (listed.0, get_elem?-eq-none now))
+      ])
+
+pub runs-spread_rows-returns {𝓁} : runs-spread_rows-returns-goal {𝓁}
+runs-spread_rows-returns facts rows more is_hashed before =
+    let like = likeness facts.args.keys.now facts.args.table in
+    let (done, left, split, they_left, listed) = facts.loop-hash.invariant rows more is_hashed before in
+    let nothing : left ≡ [] = none_hashed like left (grind they_left) in
+    let all : done ≡ more = grind (split, nothing, append-nil done) in
+    subst (HaveRuns like (rows ++ more)) grind
+      (subst (λ more. HaveRuns like (rows ++ more) facts.loop-hash.buckets) all listed)

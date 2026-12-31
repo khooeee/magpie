@@ -1,6 +1,6 @@
 -- The best groups of a query, bucket by bucket.
 
-from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌
 from Rattle.engine.specs.Aggregates use distinct, keep
 from Rattle.engine.specs.Answer use built, meets
 from Rattle.engine.specs.Best use AreNumbered, IsBestOf, IsLastKept
@@ -16,9 +16,10 @@ from Rattle.engine.types use
     value-Value as Value
 from RattleIntegers.Integer use pos, ℤ, ◌<ℤ◌
 from RattleOwnership.References use RefValue
-from native.List use get_elem?
+from native.List use get_elem?, length
 from std.Bool use Bool, true
 from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌
 from std.Option use Option, some
 from std.Path use ◌≡◌
 
@@ -51,16 +52,17 @@ GoByCounts query grouping tallies counts =
       → get_elem? counts place ≡ some its_count
       → eval key.expr (built (values_in grouping table tallies place first)) ≡ Value.Int (pos its_count))
 
--- The last row that is kept has a higher count than the group at this place.
-abbrev pub IsLow : Option ℕ → Best → (counts : List ℕ) → (place : ℕ) → Type 0
-IsLow count best counts place =
+-- The last row that is kept has a higher count than the group at this place, or the same count and an earlier first row. That
+-- decides if there is nothing else to go by.
+abbrev pub IsLow : List OrderKey → Option ℕ → Best → (counts : List ℕ) → (place first : ℕ) → Type 0
+IsLow order count best counts place first =
     (last : Candidate)
     × (its_count : ℕ)
     × (least : ℤ)
     × IsLastKept count best last
     × (get_elem? counts place ≡ some its_count)
     × (first_or_null last.keys ≡ Value.Int least)
-    × (pos its_count <ℤ least)
+    × ((pos its_count <ℤ least) ⊎ ((length order ≡ 1) × (pos its_count ≡ least) × (last.first < first)))
 
 -- What offering some groups does to the best ones so far.
 abbrev pub TakeGroups : Query → Grouping → RefValue Table → Option ℕ → (firsts : List ℕ) → List Tally → (old new : Best) → Type 0

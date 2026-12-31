@@ -13,41 +13,50 @@ from Rattle.engine.specs.Lemmas.Counting use shares_join
 from Rattle.engine.specs.Lemmas.Keys use is_likeness
 from Rattle.engine.specs.Lemmas.Lists use map_append
 from Rattle.engine.specs.Lemmas.Scanning use scanned_join
-from Rattle.engine.specs.Parts use ArePartsOf, IsPartOf, by_value
+from Rattle.engine.specs.Parts use ArePartsOf, CountValuesOnly, IsPartOf, by_value
+from Rattle.engine.specs.Progress use IsStateOf, known
 from Rattle.engine.specs.Scanning use IsKnown, scanned, stored
 from Rattle.engine.types use group-Part as Part, row-Row as Row
-from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
-from std.Logic use inl, inr
+from std.List use List, [], append-nil, append_assoc, map, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
 from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
 
 pub group-new_parts-loop-agg-preserved {𝓁} : group-new_parts-loop-agg-preserved-goal {𝓁}
 group-new_parts-loop-agg-preserved facts =
     let aggs = facts.args.aggs.now in
-    let rows = facts.args.rows.now in
+    let table = facts.args.table in
+    let rows = scanned facts.args.filter.now table facts.args.from facts.args.to in
+    let taken = facts.if-count_values_only.rows in
     let agg = facts.in-Some.field-0.now in
+    let rest = facts.borrow-next.new in
     let parts = facts.loop-agg.parts in
-    let (is_known, hold) = facts.loop-agg.invariant in
-    let one_more = λ (part : Part) (new : List Part) (is : new ≡ parts ++ [ part ])
-        (its : IsPartOf agg facts.args.table rows part) (later : List Part) (it : ArePartsOf facts.borrow-next.new facts.args.table rows later).
-      subst (ArePartsOf aggs facts.args.table rows) {x = parts ++ part ∷ later} {y = new ++ later}
-        (sym (ap (◌++ later) is ∙ append_assoc parts [ part ] later))
-        (hold (part ∷ later)
-          (subst (λ aggs. ArePartsOf aggs facts.args.table rows (part ∷ later)) {x = agg ∷ facts.borrow-next.new} grind
-            (its, it))) in
+    let (is_known, which, hold) = facts.loop-agg.invariant in
+    let either : CountValuesOnly (agg ∷ rest) ⊎ (taken ≡ rows) =
+      elim which [ | inl only ↦ inl (subst CountValuesOnly {x = facts.loop-agg.agg-iterator} {y = agg ∷ rest} grind only) | inr all ↦ inr all ] in
+    let later : CountValuesOnly rest ⊎ (taken ≡ rows) = elim either [ | inl (_, only) ↦ inl only | inr all ↦ inr all ] in
+    let one_more = λ (part : Part) (new : List Part) (is : new ≡ parts ++ [ part ]) (its : IsPartOf agg table rows part)
+        (others : List Part) (it : ArePartsOf rest table rows others).
+      subst (ArePartsOf aggs table rows) {x = parts ++ part ∷ others} {y = new ++ others}
+        (sym (ap (◌++ others) is ∙ append_assoc parts [ part ] others))
+        (hold (part ∷ others)
+          (subst (λ aggs. ArePartsOf aggs table rows (part ∷ others)) {x = agg ∷ rest} grind (its, it))) in
     elim facts.match-function.branch [
       | inl way ↦
-          (subst (IsKnown facts.args.table rows) (sym way.known-is) is_known,
+          (subst (IsKnown table taken) (sym way.known-is) is_known, later,
             one_more (Part.Values way.share_values.result) facts.match-function.parts (way.parts-is ∙ way.push.ensures.value)
               (way.in-CountDistinct.is, way.share_values.ensures.value))
       | inr way ↦
-          (subst (IsKnown facts.args.table rows) (sym way.known-is) (way.add_rows.ensures.known is_known),
-            one_more (Part.State way.borrow-add_rows.new) facts.match-function.parts
-              (way.parts-is ∙ way.push-in_default.ensures.value) (grind way.in_default.is, way.add_rows.ensures.state [] is_known way.new-state.ensures.value))
+          let all : taken ≡ rows = elim either [ | inl (is, _) ↦ absurd (grind (is, way.in_default.is)) | inr all ↦ all ] in
+          let state = way.borrow-add_rows.new in
+          (subst (IsKnown table taken) (sym way.known-is) (grind (way.add_rows.ensures.known (grind is_known))), later,
+            one_more (Part.State state) facts.match-function.parts (way.parts-is ∙ way.push-in_default.ensures.value)
+              (grind way.in_default.is,
+                subst (λ rows. IsStateOf agg.function (known (map (eval agg.argument) (stored table rows))) state) all
+                  (grind (way.add_rows.ensures.state [] (grind is_known) way.new-state.ensures.value))))
     ]
 
 pub group-new_parts-returns {𝓁} : group-new_parts-returns-goal {𝓁}
-group-new_parts-returns facts =
-    grind (facts.loop-agg.invariant.1 [], append-nil facts.loop-agg.parts)
+group-new_parts-returns facts = grind (facts.loop-agg.invariant.2 [], append-nil facts.loop-agg.parts)
 
 pub group-absorb_parts-returns {𝓁} : group-absorb_parts-returns-goal {𝓁}
 group-absorb_parts-returns facts [] table rows more before is_later = grind (before, is_later)

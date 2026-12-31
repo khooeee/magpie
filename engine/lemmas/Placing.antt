@@ -16,7 +16,7 @@ from Rattle.engine.types use groups-Group as Group, groups-Groups as Groups
 from native.Bool use eqb
 from native.List use get_elem?, length, length-map
 from std.Bool use Bool, false, not
-from std.List use List, [], append-nil, append_assoc, map, ◌++◌, ◌∷◌
+from std.List use List, [], append_assoc, map, ◌++◌, ◌∷◌
 from std.Option use none, some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
@@ -31,7 +31,7 @@ mod _ (Is : (item row : ℕ) → Type 0) (alike : ℕ → ℕ → Bool) where
   placed_stay firsts more (row ∷ rows) (it ∷ rest) (is, there, later) =
       (is, place_stays alike row firsts more it.1 there, placed_stay firsts more rows rest later)
 
-  placed_append : (firsts rows : List ℕ) (placed : List (ℕ × ℕ)) (row : ℕ) (it : ℕ × ℕ)
+  pub placed_append : (firsts rows : List ℕ) (placed : List (ℕ × ℕ)) (row : ℕ) (it : ℕ × ℕ)
       → ArePlaced Is alike firsts rows placed
       → Is it.0 row
       → place_of alike row firsts ≡ some it.1

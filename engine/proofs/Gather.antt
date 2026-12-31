@@ -3,9 +3,11 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Gather ⦃this_target : ThisTarget⦄ where
 
+from Prim.Native.Nat use ℕ
 from Rattle.engine.crate.needs use
-    gather-gather-returns-goal, gather-gather_listed-returns-goal, gather-merge-returns-goal,
-    gather-new_tallies-returns-goal, gather-place_groups-loop-it-preserved-goal, gather-place_groups-returns-goal
+    gather-clear_tallies-returns-goal, gather-gather-returns-goal, gather-gather_runs-loop-left-preserved-goal,
+    gather-merge-returns-clause-gathers-goal, gather-new_tallies-returns-goal, gather-place_groups-loop-it-preserved-goal,
+    gather-place_groups-returns-clause-places-goal
 from Rattle.engine.specs.Grouping use TellGroups, firsts_of
 from Rattle.engine.specs.Keys use IsKeyIfAny, likeness
 from Rattle.engine.specs.Lemmas.Gathering use rows_gathered
@@ -14,15 +16,53 @@ from Rattle.engine.specs.Lemmas.Keys use is_likeness
 from Rattle.engine.specs.Lemmas.Lists use at_map
 from Rattle.engine.specs.Lemmas.Merging use groups_merged
 from Rattle.engine.specs.Lemmas.Placing use one_placed, told_first, told_none
-from Rattle.engine.types use groups-Group as Group
-from native.List use get_elem?, get_elem?-eq-none
-from std.List use [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from Rattle.engine.specs.Lemmas.Running use runs_split
+from Rattle.engine.specs.Running use AreRuns, AreTrusted
+from Rattle.engine.specs.Tallies use AreGathered, AreTallies, IsTallyOf
+from Rattle.engine.types use
+    gather-Gathered as Gathered, groups-Group as Group, plan-Agg as Agg, plan-AggFn as AggFn, row-Row as Row,
+    tally-Tally as Tally, value-Value as Value
+from Rattle.std.contracts use collections-hash_set-HashSet-read-Hidden
+from native.List use get_elem?, get_elem?-eq-none, take-append-drop
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Logic use inl, inr
 from std.Option use none, some
 from std.Path use subst, sym, ◌≡◌
 
 pub gather-new_tallies-returns {𝓁} : gather-new_tallies-returns-goal {𝓁}
 gather-new_tallies-returns facts = grind (facts.loop-agg.invariant [], append-nil facts.loop-agg.tallies)
+
+-- ---- Starting again
+
+-- The first aggregate forgets what it knew, and so do the others.
+forgotten : (aggs : List Agg) (rows_for : ℕ → List Row) (tally empty : Tally) (others empties : List Tally)
+    → ((function : AggFn) (values_for : ℕ → List Value) → IsTallyOf function values_for tally → IsTallyOf function (λ _. []) empty)
+    → ((aggs : List Agg) (rows_for : ℕ → List Row) → AreTallies aggs rows_for others → AreTallies aggs (λ _. []) empties)
+    → AreTallies aggs rows_for (tally ∷ others)
+    → AreTallies aggs (λ _. []) (empty ∷ empties)
+forgotten [] _ _ _ _ _ _ _ never = absurd never
+forgotten (agg ∷ aggs) rows_for _ _ _ _ first later (is, are) = (first agg.function _ is, later aggs rows_for are)
+
+none_known : (aggs : List Agg) (rows_for : ℕ → List Row) → AreTallies aggs rows_for [] → AreTallies aggs (λ _. []) []
+none_known [] _ _ = tt
+none_known (_ ∷ _) _ never = absurd never
+
+pub gather-clear_tallies-returns {𝓁} : gather-clear_tallies-returns-goal {𝓁}
+gather-clear_tallies-returns facts aggs rows_for before =
+    let tallies = facts.args.tallies in
+    elim facts.match-split_first_mut.branch [
+      | inl way ↦
+          let (first, others) = way.in-Some.field-0 in
+          subst (AreTallies aggs (λ _. [])) {x = first.new ∷ others.new} {y = tallies.new} grind
+            (forgotten aggs rows_for first.old first.new others.old others.new (grind way.clear_tally.ensures.value)
+              (grind way.clear_tallies.ensures.value)
+              (subst (AreTallies aggs rows_for) {x = tallies.old} {y = first.old ∷ others.old} grind before))
+      | inr way ↦
+          subst (AreTallies aggs (λ _. [])) {x = []} {y = tallies.new} grind
+            (none_known aggs rows_for (subst (AreTallies aggs rows_for) {x = tallies.old} {y = []} grind before))
+    ]
+
+-- ---- Rows
 
 pub gather-gather-returns {𝓁} : gather-gather-returns-goal {𝓁}
 gather-gather-returns facts before gathered =
@@ -32,17 +72,33 @@ gather-gather-returns facts before gathered =
         (grind facts.place_rows-placed.ensures.value) λ rows_for within tallied.
           grind (facts.feed_all.ensures.value rows_for (grind within) (grind tallied)))
 
-pub gather-gather_listed-returns {𝓁} : gather-gather_listed-returns-goal {𝓁}
-gather-gather_listed-returns facts before rows listed gathered =
-    grind
-      (rows_gathered (is_likeness facts.args.keys.now facts.args.table) facts.args.table facts.args.aggs.now
-        facts.args.gathered.old facts.args.gathered.new facts.place_listed-placed.result before rows gathered
-        (grind (facts.place_listed-placed.ensures.value rows listed)) λ rows_for within tallied.
-          grind (facts.feed_all.ensures.value rows_for (grind within) (grind tallied)))
+pub gather-gather_runs-loop-left-preserved {𝓁} : ⦃the-collections-hash_set-HashSet-read : collections-hash_set-HashSet-read-Hidden {𝓁}⦄ → gather-gather_runs-loop-left-preserved-goal {𝓁}
+gather-gather_runs-loop-left-preserved _ facts before rows are gathered =
+    let like = likeness facts.args.keys.now facts.args.table in
+    let table = facts.args.table in
+    let aggs = facts.args.aggs.now in
+    let (done, left, split, they_left, so_far) = facts.loop-left.invariant before rows are gathered in
+    let batch = facts.split_at-batch.result.0.now in
+    let rest = facts.split_at-batch.result.1.now in
+    let parts : facts.loop-left.left.now ≡ batch ++ rest =
+      grind (take-append-drop facts.least.result facts.loop-left.left.now) in
+    let (front, back, is_left, are_front, are_back) =
+      runs_split like left batch rest (subst (AreRuns like left) parts they_left) in
+    let (placed, have, places) =
+      facts.place_runs.ensures.places front facts.in-Some.field-0 are_front (grind facts.in-Some.is) in
+    let now : Gathered = record { groups = facts.loop-left.gathered-groups; tallies = facts.loop-left.gathered-tallies } in
+    let new : Gathered = record { groups = facts.borrow-place_runs.new; tallies = facts.borrow-deref_mut.new } in
+    (done ++ front, back, grind (split, is_left, append_assoc done front back), are_back,
+      subst (λ rows. AreGathered like aggs table rows new) (append_assoc before done front)
+        (rows_gathered (is_likeness facts.args.keys.now table) table aggs now new placed (before ++ done) front so_far
+          (grind places) λ rows_for within tallied.
+            grind (facts.feed_runs.ensures.value rows_for placed (grind have) (grind within) (grind tallied))))
+
+-- ---- Groups
 
 pub gather-place_groups-loop-it-preserved {𝓁} : gather-place_groups-loop-it-preserved-goal {𝓁}
-gather-place_groups-loop-it-preserved facts =
-    let (no_key, before) = facts.loop-it.invariant in
+gather-place_groups-loop-it-preserved _ facts =
+    let (no_key, no_pairs, before) = facts.loop-it.invariant in
     let like = likeness facts.args.keys.now facts.args.table in
     let is_like = is_likeness facts.args.keys.now facts.args.table in
     let later = facts.args.later.now.list in
@@ -50,49 +106,69 @@ gather-place_groups-loop-it-preserved facts =
     elim facts.match-get.branch [
       | inl way ↦
           let group = way.in-Some-get.field-0.now in
+          let place = way.place_row-place.result in
           let is_key : IsKeyIfAny like group.first way.if-slow.key =
             elim way.if-slow.branch [
               | inl slow ↦ λ _. grind slow.set_key.ensures.value
               | inr quick ↦ λ some_key. absurd (some_key (grind no_key))
             ] in
           (elim way.if-slow.branch [ | inl slow ↦ λ e. absurd (grind e) | inr quick ↦ λ e. grind (no_key e) ],
+            λ checks. grind (way.pair_up.ensures.kept (grind checks), no_pairs checks),
             λ firsts tell.
               let (done, left, split, they_left, places) = before firsts tell in
               let (first, rest, is_left, is_hash, at, is_rest) =
-                told_first like later left it facts.borrow-next.new
-                  (subst (TellGroups like later left) grind they_left) in
+                told_first like later left it facts.borrow-next.new (subst (TellGroups like later left) grind they_left) in
               let is_first : group.first ≡ first =
                 grind (at_map (λ (it : Group). it.first) later it.1 group (grind facts.get.ensures.value), at) in
               (done ++ [ first ], rest, grind (split, is_left, append_assoc done [ first ] rest), is_rest,
-                grind
-                  (one_placed (λ item first. get_elem? (firsts_of later) item ≡ some first) is_like done first
-                    (it.1, way.place_row.result) facts.loop-it.moves facts.args.groups.old facts.loop-it.groups
-                    way.borrow-place_row.new places at
-                    λ rows found. grind (way.place_row.ensures.value (grind (is_hash, is_first)) is_key rows found, is_first))))
+                λ trusted.
+                  let (earlier, last) =
+                    way.pair_up.ensures.told like (is_like.laws.refl group.first) (subst (AreTrusted like) (grind way.pairs-is) trusted) in
+                  grind
+                    (one_placed (λ item first. get_elem? (firsts_of later) item ≡ some first) is_like done first (it.1, place)
+                      facts.loop-it.moves facts.args.groups.old facts.loop-it.groups way.borrow-place_row.new (places earlier) at
+                      λ rows found.
+                        grind (way.place_row-place.ensures.value (grind (is_hash, is_first)) is_key rows found last, is_first))))
       | inr way ↦
-          (λ e. grind (no_key e),
+          (λ e. grind (no_key e), λ checks. grind (no_pairs checks),
             λ firsts tell.
               let (done, left, split, they_left, places) = before firsts tell in
               let (first, rest, is_left, is_hash, at, is_rest) =
-                told_first like later left it facts.borrow-next.new
-                  (subst (TellGroups like later left) grind they_left) in
+                told_first like later left it facts.borrow-next.new (subst (TellGroups like later left) grind they_left) in
               let (group, there, _) = from_map (λ (it : Group). it.first) later it.1 first at in
               let lacks : get_elem? later it.1 ≡ none = get_elem?-eq-none later (grind way.in-None.is) in
               absurd (grind (there, lacks)))
     ]
 
-pub gather-place_groups-returns {𝓁} : gather-place_groups-returns-goal {𝓁}
-gather-place_groups-returns facts firsts tell =
+pub gather-place_groups-returns-clause-places {𝓁} : gather-place_groups-returns-clause-places-goal {𝓁}
+gather-place_groups-returns-clause-places _ facts firsts moves tell is_result =
     let like = likeness facts.args.keys.now facts.args.table in
-    let (done, left, split, they_left, places) = facts.loop-it.invariant.1 firsts tell in
-    let none : left ≡ [] = told_none like facts.args.later.now.list left (subst (TellGroups like facts.args.later.now.list left) grind they_left) in
-    grind (places, split, none, append-nil done)
+    let (_, no_pairs, before) = facts.loop-it.invariant in
+    let (done, left, split, they_left, places) = before firsts tell in
+    let nothing : left ≡ [] =
+      told_none like facts.args.later.now.list left (subst (TellGroups like facts.args.later.now.list left) grind they_left) in
+    let trusted : AreTrusted like facts.loop-it.pairs =
+      elim facts.after-if-ne0.branch [
+        | inl way ↦
+            elim way.after-if-ne0-2.branch [
+              | inl checked ↦ subst (AreTrusted like) (sym (no_pairs (grind checked.if-ne0.is))) tt
+              | inr compared ↦ grind (compared.are_alike.ensures.value grind)
+            ]
+        | inr way ↦ absurd (grind is_result)
+      ] in
+    grind (places trusted, split, nothing, append-nil done, is_result)
 
-pub gather-merge-returns {𝓁} : gather-merge-returns-goal {𝓁}
-gather-merge-returns facts bucket before more is_told gathered later =
-    grind
-      (groups_merged (is_likeness facts.args.keys.now facts.args.table) bucket facts.args.table facts.args.aggs.now
-        facts.args.gathered.old facts.args.gathered.new facts.args.later.now facts.place_groups-moves.result before more gathered
-        later (λ firsts tell. grind (facts.place_groups-moves.ensures.value firsts (subst (TellGroups _ _ firsts) (sym is_told) tell)))
-        λ rows_for later_for within tallied tallied_later.
-          grind (facts.absorb_all.ensures.value rows_for later_for (grind within) (grind tallied) (grind tallied_later)))
+pub gather-merge-returns-clause-gathers {𝓁} : ⦃the-collections-hash_set-HashSet-read : collections-hash_set-HashSet-read-Hidden {𝓁}⦄ → gather-merge-returns-clause-gathers-goal {𝓁}
+gather-merge-returns-clause-gathers _ facts bucket before more is_told gathered later is_done =
+    elim facts.match-place_groups.branch [
+      | inl way ↦
+          let moves = way.in-Some.field-0 in
+          grind
+            (groups_merged (is_likeness facts.args.keys.now facts.args.table) bucket facts.args.table facts.args.aggs.now
+              facts.args.gathered.old facts.args.gathered.new facts.args.later.now moves before more gathered later
+              (λ firsts tell.
+                grind (facts.place_groups.ensures.places firsts moves (subst (TellGroups _ _ firsts) (sym is_told) tell) (grind way.in-Some.is)))
+              λ rows_for later_for within tallied tallied_later.
+                grind (way.absorb_all.ensures.value rows_for later_for (grind within) (grind tallied) (grind tallied_later)))
+      | inr way ↦ absurd (grind (is_done, way.value-is))
+    ]

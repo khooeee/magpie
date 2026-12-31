@@ -3,24 +3,29 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Share ⦃this_target : ThisTarget⦄ where
 
+from Prim.Native.Nat use ◌-◌, ◌≤◌
 from Rattle.core.specs.Sequences.Slice use LendsAt
 from Rattle.engine.crate.needs use
-    share-no_buckets-loop-buckets-preserved-goal, share-put_together-loop-share-init-goal,
-    share-put_together-loop-share-preserved-goal, share-put_together-returns-goal, share-share_out-loop-rows-2-init-goal,
-    share-share_out-loop-rows-2-preserved-goal, share-share_out-loop-rows-init-goal,
-    share-share_out-loop-rows-preserved-goal, share-share_out-returns-goal, share-spread-loop-hash-init-goal,
+    share-no_buckets-loop-buckets-preserved-goal, share-share_out-loop-next-2-preserved-goal,
+    share-share_out-loop-next-init-goal, share-share_out-loop-next-preserved-goal, share-spread-loop-hash-init-goal,
     share-spread-loop-hash-preserved-goal, share-spread-returns-goal
+from Rattle.engine.specs.Aggregates use keep
+from Rattle.engine.specs.Answer use meets
 from Rattle.engine.specs.Keys use likeness
+from Rattle.engine.specs.Lemmas.Counting use once_join
+from Rattle.engine.specs.Lemmas.Keys use is_likeness
 from Rattle.engine.specs.Lemmas.Linking use or_last
-from Rattle.engine.specs.Lemmas.Sharing use none_spread, one_spread, rows_in_join
-from Rattle.engine.specs.Sharing use AreListed, AreSharesOf, bucket_of, in_bucket, rows_in
-from Rattle.engine.specs.Tallies use AreGathered
+from Rattle.engine.specs.Lemmas.Scanning use scanned_join
+from Rattle.engine.specs.Lemmas.Sharing use none_spread, one_spread
+from Rattle.engine.specs.Parts use HasGroupsOf
+from Rattle.engine.specs.Scanning use numbers, scanned
+from Rattle.engine.specs.Sharing use bucket_of, in_bucket
+from Rattle.engine.types use row-Row as Row
 from Rattle.std.specs.Lemmas.Hashed use by_option
-from native.List use get_elem?, get_elem?-eq-none, length, length-append, take-append-drop
+from native.List use get_elem?, get_elem?-eq-none, length-append
 from std.List use [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Logic use inl, inr
-from std.Option use none
-from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from std.Path use ap, refl, subst, sym, ◌≡◌
 
 pub share-no_buckets-loop-buckets-preserved {𝓁} : share-no_buckets-loop-buckets-preserved-goal {𝓁}
 share-no_buckets-loop-buckets-preserved facts =
@@ -64,83 +69,47 @@ share-spread-returns facts =
 
 -- ---- Sharing out rows
 
-pub share-share_out-loop-rows-init {𝓁} : share-share_out-loop-rows-init-goal {𝓁}
-share-share_out-loop-rows-init facts =
-    ([], refl,
-      grind (facts.none_gathered-gathered.ensures.value (likeness facts.args.keys.now facts.args.table) facts.args.table))
+pub share-share_out-loop-next-init {𝓁} : share-share_out-loop-next-init-goal {𝓁}
+share-share_out-loop-next-init facts =
+    let args = facts.args in
+    let like = likeness args.keys.now args.table in
+    let nothing : [] ≡ scanned args.filter.now args.table args.from args.from =
+      ap (λ count. keep (λ row. meets args.filter.now (Row.Stored args.table row)) (numbers args.from count)) {x = 0} {y = args.from - args.from} omega in
+    (omega, facts.requires,
+      [], subst (λ rows. HasGroupsOf like args.once rows []) nothing ((λ _. refl), refl),
+      grind (facts.none_gathered-gathered.ensures.value like args.table))
 
-pub share-share_out-loop-rows-preserved {𝓁} : share-share_out-loop-rows-preserved-goal {𝓁}
-share-share_out-loop-rows-preserved facts =
-    let (done, split, gathered) = facts.loop-rows.invariant in
-    let batch = facts.split_at-batch.result.0.now in
-    let rest = facts.split_at-batch.result.1.now in
-    let parts : facts.loop-rows.rows.now ≡ batch ++ rest =
-      grind (take-append-drop facts.least.result facts.loop-rows.rows.now) in
-    (done ++ batch, grind (split, parts, append_assoc done batch rest), facts.gather.ensures.value done gathered)
+pub share-share_out-loop-next-preserved {𝓁} : share-share_out-loop-next-preserved-goal {𝓁}
+share-share_out-loop-next-preserved facts =
+    let args = facts.args in
+    let like = likeness args.keys.now args.table in
+    let filter = args.filter.now in
+    let next = facts.loop-next.next in
+    let end = facts.end.result in
+    let rows = facts.some_rows-rows.result in
+    let (low, _, done, same, gathered) = facts.loop-next.invariant in
+    let further : next ≤ end = grind in
+    (omega only (low, further), grind, done ++ rows,
+      subst (λ all. HasGroupsOf like args.once all (done ++ rows)) (scanned_join filter args.table args.from next end low further)
+        (once_join like (is_likeness args.keys.now args.table).laws args.once (scanned filter args.table args.from next)
+          (scanned filter args.table next end) done rows same facts.some_rows-rows.ensures.value),
+      grind (facts.gather.ensures.value done gathered))
 
-pub share-share_out-loop-rows-2-init {𝓁} : share-share_out-loop-rows-2-init-goal {𝓁}
-share-share_out-loop-rows-2-init facts =
-    let (done, split, gathered) = facts.loop-rows.invariant in
-    let like = likeness facts.args.keys.now facts.args.table in
-    (done, [], grind (split, append-nil done), gathered,
-      (facts.no_buckets-2.ensures.length,
-        λ bucket _. subst (AreListed like none []) (sym (facts.no_buckets-2.ensures.empty bucket)) tt))
-
-pub share-share_out-loop-rows-2-preserved {𝓁} : share-share_out-loop-rows-2-preserved-goal {𝓁}
-share-share_out-loop-rows-2-preserved facts =
-    let like = likeness facts.args.keys.now facts.args.table in
-    let (early, late, split, gathered, listed) = facts.loop-rows-2.invariant in
-    let batch = facts.split_at-batch-2.result.0.now in
-    let rest = facts.split_at-batch-2.result.1.now in
-    let parts : facts.loop-rows-2.rows.now ≡ batch ++ rest =
-      grind (take-append-drop facts.least-2.result facts.loop-rows-2.rows.now) in
-    (early, late ++ batch,
-      grind (split, parts, append_assoc early late batch, append_assoc (early ++ late) batch rest), gathered,
-      facts.spread_rows.ensures.value late batch (grind facts.hash_rows.ensures.value) listed)
-
-pub share-share_out-returns {𝓁} : share-share_out-returns-goal {𝓁}
-share-share_out-returns facts =
-    let (early, late, split, gathered, listed) = facts.loop-rows-2.invariant in
-    let (_, spreads) = facts.spread.ensures.value in
-    (early, late, grind (split, append-nil (early ++ late)), gathered,
-      λ bucket within.
-        grind (spreads bucket (grind (within, facts.no_buckets.ensures.length)), facts.no_buckets.ensures.empty bucket,
-          facts.hashed_places.ensures.value),
-      listed)
-
--- ---- Putting a bucket together
-
-pub share-put_together-loop-share-init {𝓁} : share-put_together-loop-share-init-goal {𝓁}
-share-put_together-loop-share-init facts rows _ it =
-    let like = likeness facts.args.keys.now facts.args.table in
-    ([], rows, refl, grind (facts.none_gathered-gathered.ensures.value like facts.args.table), grind it)
-
-pub share-put_together-loop-share-preserved {𝓁} : share-put_together-loop-share-preserved-goal {𝓁}
-share-put_together-loop-share-preserved facts rows within it =
-    let like = likeness facts.args.keys.now facts.args.table in
-    let aggs = facts.args.aggs.now in
-    let table = facts.args.table in
-    let bucket = facts.args.bucket in
-    let share = facts.in-Some.field-0.now in
-    let (done, left, split, gathered, shares) = facts.loop-share.invariant rows within it in
-    let next : AreSharesOf like aggs table left (share ∷ facts.borrow-next.new) = grind shares in
-    let (here, later, from_left, (early, late, from_here, first_gathered, places, listed), others) = next in
-    let merged = facts.merge.ensures.value bucket (rows_in like bucket done) early (grind (places bucket within)) gathered first_gathered in
-    let all = facts.gather_listed.ensures.value (rows_in like bucket done ++ rows_in like bucket early) (rows_in like bucket late)
-      (grind (listed.1 bucket within)) merged in
-    let joined : (rows_in like bucket done ++ rows_in like bucket early) ++ rows_in like bucket late ≡ rows_in like bucket (done ++ here) =
-      append_assoc (rows_in like bucket done) (rows_in like bucket early) (rows_in like bucket late)
-      ∙ ap (rows_in like bucket done ++◌) (sym (rows_in_join like bucket early late) ∙ ap (rows_in like bucket) (sym from_here))
-      ∙ sym (rows_in_join like bucket done here) in
-    (done ++ here, later, grind (split, from_left, append_assoc done here later),
-      subst (λ rows. AreGathered like aggs table rows facts.borrow-gather_listed.new) joined all, others)
-
-pub share-put_together-returns {𝓁} : share-put_together-returns-goal {𝓁}
-share-put_together-returns facts rows within it =
-    let like = likeness facts.args.keys.now facts.args.table in
-    let aggs = facts.args.aggs.now in
-    let table = facts.args.table in
-    let (done, left, split, gathered, shares) = facts.loop-share.invariant rows within it in
-    let is_empty : AreSharesOf like aggs table left [] = grind shares in
-    let all : done ≡ rows = grind (split, is_empty, append-nil done) in
-    subst (λ rows. AreGathered like aggs table (rows_in like facts.args.bucket rows) facts.loop-share.gathered) all gathered
+pub share-share_out-loop-next-2-preserved {𝓁} : share-share_out-loop-next-2-preserved-goal {𝓁}
+share-share_out-loop-next-2-preserved facts =
+    let args = facts.args in
+    let like = likeness args.keys.now args.table in
+    let filter = args.filter.now in
+    let next = facts.loop-next-2.next in
+    let end = facts.end.result in
+    let rows = facts.some_rows-rows-2.result in
+    let (low, _, early, late, same, gathered, listed) = facts.loop-next-2.invariant in
+    let further : next ≤ end = grind in
+    let all = scanned filter args.table args.from end in
+    (omega only (low, further), grind, early, late ++ rows,
+      subst (HasGroupsOf like args.once all) (append_assoc early late rows)
+        (subst (λ all. HasGroupsOf like args.once all ((early ++ late) ++ rows))
+          (scanned_join filter args.table args.from next end low further)
+          (once_join like (is_likeness args.keys.now args.table).laws args.once (scanned filter args.table args.from next)
+            (scanned filter args.table next end) (early ++ late) rows same facts.some_rows-rows-2.ensures.value)),
+      gathered, facts.spread_rows.ensures.value late rows (grind facts.hash_rows.ensures.value) listed)

@@ -1,0 +1,74 @@
+//! Puts together all that the threads have for a bucket.
+
+use crate::column::Table;
+use crate::expr::Expr;
+use crate::gather::{Gathered, clear, gather_runs, merge, none_gathered};
+use crate::plan::Agg;
+use crate::share::Share;
+use crate::slow::are_slow;
+
+/// What a bucket has.
+fn in_bucket(buckets: &[Vec<(u64, usize)>], bucket: usize) -> &[(u64, usize)]
+    ensures { result.now ≡ specs.in_bucket buckets.now bucket }
+{
+    match buckets.get(bucket) {
+        Some(found) => found,
+        None => &[],
+    }
+}
+
+/// Room for this many groups is enough.
+fn most_groups(shares: &[Share<'_>], bucket: usize) -> usize {
+    let mut most: usize = 0;
+    for share in shares {
+        most = most.saturating_add(in_bucket(&share.places, bucket).len()).saturating_add(in_bucket(&share.rows, bucket).len());
+    }
+    most
+}
+
+/// Takes in what each share has. Unless it `CHECKS` every key that it finds by its hash, this stops if it turns out that
+/// two different keys have the same hash.
+fn take_in<'a, const CHECKS: bool>(
+    gathered: &mut Gathered<'a>, aggs: &'a [Agg], keys: &[&'a Expr], table: &'a Table, shares: &[Share<'a>], bucket: usize,
+) -> bool
+    ensures gathers {
+        let like = specs.likeness keys.now table in
+        (rows : List ℕ)
+        → bucket < 1024
+        → specs.AreGathered like aggs.now table [] gathered.old
+        → specs.AreSharesOf like aggs.now table rows shares.now
+        → result ≡ true
+        → specs.AreGathered like aggs.now table (specs.rows_in like bucket rows) gathered.new
+    }
+    ensures checked { CHECKS ≡ true → result ≡ true }
+{
+    for share in shares {
+        if !merge::<CHECKS>(aggs, keys, table, gathered, &share.gathered, in_bucket(&share.places, bucket))
+            || !gather_runs::<CHECKS>(aggs, keys, table, gathered, in_bucket(&share.rows, bucket))
+        {
+            return false;
+        }
+    }
+    true
+}
+
+/// Puts all the groups of a bucket where those of the last one were.
+pub fn fill<'a>(
+    gathered: &mut Gathered<'a>, aggs: &'a [Agg], keys: &[&'a Expr], table: &'a Table, shares: &[Share<'a>], bucket: usize,
+)
+    ensures {
+        let like = specs.likeness keys.now table in
+        (before rows : List ℕ)
+        → bucket < 1024
+        → specs.AreGathered like aggs.now table before gathered.old
+        → specs.AreSharesOf like aggs.now table rows shares.now
+        → specs.AreGathered like aggs.now table (specs.rows_in like bucket rows) gathered.new
+    }
+{
+    let room = most_groups(shares, bucket);
+    clear(gathered, room);
+    if are_slow(keys) || !take_in::<false>(gathered, aggs, keys, table, shares, bucket) {
+        *gathered = none_gathered(aggs, room);
+        take_in::<true>(gathered, aggs, keys, table, shares, bucket);
+    }
+}

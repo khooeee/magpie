@@ -3,9 +3,10 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Split ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use suc, ◌%◌, ◌+◌, ◌-◌, ◌≤◌
+from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌≤◌
 from Rattle.engine.crate.needs use
-    split-best_groups-returns-goal, split-best_groups-returns-then-is_empty-goal, split-best_in-loop-bucket-preserved-goal,
+    split-best_groups-returns-goal, split-best_groups-returns-then-is_empty-goal, split-best_in-loop-bucket-init-goal,
+    split-best_in-loop-bucket-preserved-goal,
     split-best_in-returns-goal, split-share_rows-returns-goal
 from Rattle.engine.specs.Aggregates use distinct, keep
 from Rattle.engine.specs.Answer use built
@@ -23,8 +24,8 @@ from Rattle.engine.specs.Sharing use AreSharesOf, rows_in
 from Rattle.engine.specs.Tallies use AreGathered
 from Rattle.engine.specs.Splitting use AreBestIn, in_buckets, is_wanted, wanted_in
 from RattleLanguage.Target use address_space
-from std.List use [], ◌++◌, ◌∷◌
-from std.Path use ap, refl, subst, sym, ◌∙◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 pub split-share_rows-returns {𝓁} : split-share_rows-returns-goal {𝓁}
 split-share_rows-returns facts =
@@ -45,26 +46,44 @@ split-share_rows-returns facts =
 
 -- ---- Some buckets
 
+pub split-best_in-loop-bucket-init {𝓁} : split-best_in-loop-bucket-init-goal {𝓁}
+split-best_in-loop-bucket-init facts =
+    let like = likeness facts.args.keys.now facts.args.table in
+    let table = facts.args.table in
+    (grind,
+      (λ _ _ _.
+        ([], subst (λ aggs. AreGathered like aggs table [] facts.none_gathered.result) {x = facts.deref.result.now} grind
+          (facts.none_gathered.ensures.value like table))),
+      grind)
+
 pub split-best_in-loop-bucket-preserved {𝓁} : split-best_in-loop-bucket-preserved-goal {𝓁}
 split-best_in-loop-bucket-preserved facts =
     let query = facts.args.query.now in
     let from = facts.args.from in
     let bucket = facts.loop-bucket.bucket in
     let like = likeness facts.args.keys.now facts.args.table in
-    let aggs = facts.deref.result.now in
-    let (low, best) = facts.loop-bucket.invariant in
-    (grind,
+    let table = facts.args.table in
+    let aggs = facts.args.grouping.now.aggs in
+    let same : aggs ≡ facts.deref-then-to-lt2.result.now = grind in
+    let (low, held, best) = facts.loop-bucket.invariant in
+    let new = facts.borrow-fill.new in
+    let filled : facts.args.to ≤ 1024
+        → (rows : List ℕ)
+        → AreSharesOf like aggs table rows facts.args.shares.now
+        → AreGathered like aggs table (rows_in like bucket rows) new =
+      λ small rows hold.
+        let (before, gathered) = held small rows hold in
+        subst (λ aggs. AreGathered like aggs table (rows_in like bucket rows) new) (sym same)
+          (facts.fill.ensures.value before rows grind
+            (subst (λ aggs. AreGathered like aggs table before facts.loop-bucket.gathered) same gathered)
+            (subst (λ aggs. AreSharesOf like aggs table rows facts.args.shares.now) same hold)) in
+    (grind, (λ small rows hold. (rows_in like bucket rows, filled small rows hold)),
       λ small candidate rows numbered are hold.
         let list = wanted_in query candidate like rows in
-        let gathered = facts.put_together.result in
-        let its_groups = subst (λ aggs. AreGathered like aggs facts.args.table (rows_in like bucket rows) gathered)
-          {x = aggs} {y = facts.args.grouping.now.aggs} grind
-          (facts.put_together.ensures.value rows grind
-            (subst (λ aggs. AreSharesOf like aggs facts.args.table rows facts.args.shares.now)
-              {x = facts.args.grouping.now.aggs} {y = aggs} grind hold)) in
+        let its_groups = filled small rows hold in
         let so_far = in_buckets list from (bucket - from) in
         let before = best small candidate rows numbered are hold in
-        let after = facts.offer_groups.ensures.value candidate so_far numbered (are bucket gathered its_groups) before in
+        let after = facts.offer_groups.ensures.value candidate so_far numbered (are bucket new its_groups) before in
         subst (λ rows. IsBestOf query.order candidate facts.args.count rows facts.borrow-offer_groups.new)
           (ap (λ firsts. so_far ++ keep (is_wanted query candidate) firsts) its_groups.0.0
             ∙ ap (λ at. so_far ++ list at) {x = bucket} {y = from + (bucket - from)} omega
@@ -127,14 +146,14 @@ split-best_groups-returns facts is_grouping =
     let wanted = is_wanted query candidate in
     let hold = subst (λ keys. AreSharesOf (likeness keys table) grouping.aggs table rows shares)
       {x = facts.deref-2.result.now} {y = found} grind facts.share_rows-shares.ensures.value in
-    let best = subst (λ keys. AreBestIn query grouping (likeness keys table) table facts.args.count shares 0 256 facts.best_in.result)
+    let best = subst (λ keys. AreBestIn query grouping (likeness keys table) table facts.args.count shares 0 1024 facts.best_in.result)
       {x = facts.deref-3.result.now} {y = found} grind
-      (subst (λ shares. AreBestIn query grouping (likeness facts.deref-3.result.now table) table facts.args.count shares 0 256 facts.best_in.result)
+      (subst (λ shares. AreBestIn query grouping (likeness facts.deref-3.result.now table) table facts.args.count shares 0 1024 facts.best_in.result)
         {x = facts.deref-4.result.now} {y = shares} grind (facts.best_in.ensures.value omega)) in
     (finishing.values_for query grouping table found tells, keep wanted (distinct like.alike rows),
       rising_kept wanted (distinct like.alike rows)
         (distinct_rise like.alike rows (scanned_rise query table 0 table.now.rows)),
       finishing.all_groups query grouping table found tells some_keys is_grouping,
       seen_otherwise query.order candidate (λ _. refl) facts.args.count _ _ facts.best_in.result
-        (wanted_everywhere (is_likeness found table) wanted rows 256 refl)
+        (wanted_everywhere (is_likeness found table) wanted rows 1024 refl)
         (best candidate rows (λ _. refl) (finishing.its_groups query grouping table found tells) hold))

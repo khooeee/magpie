@@ -61,7 +61,7 @@ one_more bucket count = grind
 not_both : (bucket count : ℕ) → ltb bucket count ≡ true → is_eq (nat_cmp bucket (0 + count)) ≡ false
 not_both bucket count e = grind e
 
-within : (hash count : ℕ) → count ≡ 256 → ltb (bucket_of hash) count ≡ true
+within : (hash count : ℕ) → count ≡ 1024 → ltb (bucket_of hash) count ≡ true
 within hash count e = grind e
 
 mod _ (hash : ℕ → ℕ) (list : List ℕ) where
@@ -82,14 +82,14 @@ mod _ (hash : ℕ → ℕ) (list : List ℕ) where
         (kept_by_either (below count) (goes (0 + count)) (below (suc count)) (λ row. one_more (bucket_of (hash row)) count)
           (λ row. not_both (bucket_of (hash row)) count) list)
 
-  all_buckets : (count : ℕ) → count ≡ 256 → Perm (in_buckets (λ bucket. keep (goes bucket) list) 0 count) list
+  all_buckets : (count : ℕ) → count ≡ 1024 → Perm (in_buckets (λ bucket. keep (goes bucket) list) 0 count) list
   all_buckets count e =
       subst (Perm (in_buckets (λ bucket. keep (goes bucket) list) 0 count))
         (keep_same (below count) (λ _. true) (λ row. within (hash row) count e) list ∙ keep_all list) (first_buckets count)
 
 -- Each group is in one bucket, so taking the groups bucket by bucket only reorders them.
 pub wanted_everywhere : {like : Likeness} → IsLikeness like → (test : ℕ → Bool) (rows : List ℕ) (count : ℕ)
-    → count ≡ 256
+    → count ≡ 1024
     → Perm (in_buckets (λ bucket. keep test (distinct like.alike (rows_in like bucket rows))) 0 count)
         (keep test (distinct like.alike rows))
 wanted_everywhere {like} is_like test rows count e =

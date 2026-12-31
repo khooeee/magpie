@@ -1,0 +1,151 @@
+-- Pairs of rows are compared a key at a time.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Alike ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ
+from Rattle.core.specs.Lemmas.Traits.CmpLists use same_if_list_eq
+from Rattle.core.specs.Lemmas.Traits.Cmp use ties
+from Rattle.core.specs.Sequences.Sorting use Each
+from Rattle.core.specs.Traits.Cmp use is_eq, nat_cmp
+from Rattle.engine.crate.needs use
+    alike-are_alike-loop-key-preserved-goal, alike-are_alike-returns-goal, alike-same_texts-loop-it-2-preserved-goal,
+    alike-same_texts-loop-it-3-preserved-goal, alike-same_texts-loop-it-preserved-goal
+from Rattle.engine.specs.Expressions use eval
+from Rattle.engine.specs.Keys use HaveSameWord, alike_by, hash_by, key_at, likeness
+from Rattle.engine.specs.Lemmas.Lists use each_split
+use Rattle.engine.specs.Lemmas.Order as order
+from Rattle.engine.specs.Lemmas.Telling use word_told
+from Rattle.engine.specs.Running use ArePairsTold, AreTrusted, EachPairIs, is_same_on, is_same_text
+from Rattle.engine.specs.Tables use text_at
+from Rattle.engine.specs.Values use same
+from Rattle.engine.types use column-Table as Table, expr-Expr as Expr, row-Row as Row, value-Value as Value
+from RattleOwnership.References use RefValue
+from std.Bool use true
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use subst, ◌≡◌
+
+-- ---- Texts
+
+same_again : (one other : Value) → one ≡ other → same one other ≡ true
+same_again one other e = subst (λ other. same one other ≡ true) e ((ties order.total).refl one)
+
+pub alike-same_texts-loop-it-preserved {𝓁} : alike-same_texts-loop-it-preserved-goal {𝓁}
+alike-same_texts-loop-it-preserved facts are_left are_later =
+    let texts = facts.args.texts.now in
+    let it = facts.in-Some.field-0.now in
+    let left = facts.loop-it.left in
+    let are_same = EachPairIs (is_same_text texts) in
+    let (before, is) : are_same left × (is_same_text texts it.0 it.1 ≡ true) =
+      elim facts.if-not-have_same_place.branch [
+        | inl way ↦ each_split _ left it (subst are_same (grind (way.left-is, way.push.ensures.value)) are_left)
+        | inr way ↦
+            (subst are_same (grind way.left-is) are_left,
+              same_again (text_at texts it.0) (text_at texts it.1) (grind (facts.have_same_place.ensures.value way.if-not-have_same_place.is)))
+      ] in
+    facts.loop-it.invariant before
+      (subst are_same {x = it ∷ facts.borrow-next.new} {y = facts.loop-it.it-iterator} grind (is, are_later))
+
+pub alike-same_texts-loop-it-2-preserved {𝓁} : alike-same_texts-loop-it-2-preserved-goal {𝓁}
+alike-same_texts-loop-it-2-preserved facts are_found are_later =
+    let texts = facts.args.texts.now in
+    let it = facts.in-Some-next.field-0.now in
+    let x = facts.in-Some-2.field-0 in
+    let y = facts.in-Some-3.field-0 in
+    let (before, is) = each_split (λ it. it.0 ≡ it.1) facts.loop-it-2.found (x, y)
+      (subst (Each λ it. it.0 ≡ it.1) (grind facts.push-in-Some.ensures.value) are_found) in
+    facts.loop-it-2.invariant before
+      (subst (EachPairIs (is_same_text texts)) {x = it ∷ facts.borrow-next-2.new} {y = facts.loop-it-2.it-iterator} grind
+        (same_again (text_at texts it.0) (text_at texts it.1)
+          (grind (facts.at.ensures.value, facts.at-2.ensures.value, facts.in-Some-2.is, facts.in-Some-3.is, is)), are_later))
+
+pub alike-same_texts-loop-it-3-preserved {𝓁} : alike-same_texts-loop-it-3-preserved-goal {𝓁}
+alike-same_texts-loop-it-3-preserved facts are_later =
+    let it = facts.in-Some-next-2.field-0.now in
+    let is : it.0.now ≡ it.1.now =
+      same_if_list_eq (λ x y. is_eq (nat_cmp x y)) it.0.now it.1.now (grind facts.eq.ensures.value) (λ x y e. grind e) in
+    facts.loop-it-3.invariant
+      (subst (Each λ it. it.0 ≡ it.1) {x = it ∷ facts.borrow-next-3.new} {y = facts.loop-it-3.it-iterator} grind
+        (grind is, are_later))
+
+-- ---- Keys
+
+mod _ (table : RefValue Table) where
+  -- Nothing tells rows apart if there are no keys.
+  no_keys : (pairs : List (ℕ × ℕ)) → EachPairIs (alike_by [] table) pairs
+  no_keys [] = tt
+  no_keys (_ ∷ pairs) = (grind, no_keys pairs)
+
+  all_trusted_then : (pairs : List (ℕ × ℕ)) → EachPairIs (alike_by [] table) pairs → AreTrusted (likeness [] table) pairs
+  all_trusted_then [] _ = tt
+  all_trusted_then (_ ∷ pairs) (is, later) = ((λ _. is), all_trusted_then pairs later)
+
+  mod _ (first : RefValue Expr) (rest : List (RefValue Expr)) where
+    both_same : (pairs : List (ℕ × ℕ))
+        → EachPairIs (is_same_on first.now table) pairs
+        → EachPairIs (alike_by rest table) pairs
+        → EachPairIs (alike_by (first ∷ rest) table) pairs
+    both_same [] _ _ = tt
+    both_same (_ ∷ pairs) (is, are) (alike, later) = (grind (is, alike), both_same pairs are later)
+
+    one_trusted : (one other : ℕ)
+        → ((HaveSameWord (eval first.now (Row.Stored table one)) (eval first.now (Row.Stored table other))
+            → is_same_on first.now table one other ≡ true)
+          ⊎ (is_same_on first.now table one other ≡ true))
+        → alike_by rest table one other ≡ true
+        → hash_by (first ∷ rest) table one ≡ hash_by (first ∷ rest) table other
+        → alike_by (first ∷ rest) table one other ≡ true
+    one_trusted one other way rest_alike same_hash =
+        let x = eval first.now (Row.Stored table one) in
+        let y = eval first.now (Row.Stored table other) in
+        let is : is_same_on first.now table one other ≡ true =
+          elim way [
+            | inl told ↦ told (word_told x y (key_at rest table one) (key_at rest table other) same_hash rest_alike)
+            | inr is ↦ is
+          ] in
+        grind (is, rest_alike)
+
+    all_trusted : (pairs : List (ℕ × ℕ))
+        → (ArePairsTold first.now table pairs ⊎ EachPairIs (is_same_on first.now table) pairs)
+        → EachPairIs (alike_by rest table) pairs
+        → AreTrusted (likeness (first ∷ rest) table) pairs
+    all_trusted [] _ _ = tt
+    all_trusted (it ∷ pairs) (inl (told, others)) (alike, later) =
+        (one_trusted it.0 it.1 (inl told) alike, all_trusted pairs (inl others) later)
+    all_trusted (it ∷ pairs) (inr (is, others)) (alike, later) =
+        (one_trusted it.0 it.1 (inr is) alike, all_trusted pairs (inr others) later)
+
+pub alike-are_alike-loop-key-preserved {𝓁} : alike-are_alike-loop-key-preserved-goal {𝓁}
+alike-are_alike-loop-key-preserved facts are_later =
+    let table = facts.args.table in
+    let pairs = facts.args.pairs.now in
+    let key = facts.in-Some-next.field-0.now in
+    let later = facts.borrow-next.new in
+    facts.loop-key.invariant
+      (subst (λ keys. EachPairIs (alike_by keys table) pairs) {x = key ∷ later} {y = facts.loop-key.key-iterator} grind
+        (both_same table key later pairs (facts.all_same-in-Some.ensures.value grind) are_later))
+
+pub alike-are_alike-returns {𝓁} : alike-are_alike-returns-goal {𝓁}
+alike-are_alike-returns facts _ =
+    let table = facts.args.table in
+    let pairs = facts.args.pairs.now in
+    elim facts.match-split_first.branch [
+      | inl way ↦
+          let first = way.in-Some.field-0.0.now in
+          let rest = way.in-Some.field-0.1.now in
+          let are_alike : EachPairIs (alike_by rest table) pairs =
+            way.loop-key.invariant
+              (subst (λ keys. EachPairIs (alike_by keys table) pairs) {x = []} {y = way.loop-key.key-iterator} grind
+                (no_keys table pairs)) in
+          subst (λ keys. AreTrusted (likeness keys table) pairs) {x = first ∷ rest} {y = facts.args.keys.now} grind
+            (all_trusted table first rest pairs
+              (elim way.not-then-not-are_told.branch [
+                | inl told ↦ inl (way.are_told.ensures.value told.if-not-are_told.is)
+                | inr compared ↦ inr (compared.all_same.ensures.value compared.if-not-all_same.is)
+              ])
+              are_alike)
+      | inr way ↦
+          subst (λ keys. AreTrusted (likeness keys table) pairs) {x = []} {y = facts.args.keys.now} grind
+            (all_trusted_then table pairs (no_keys table pairs))
+    ]

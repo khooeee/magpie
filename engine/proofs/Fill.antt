@@ -1,0 +1,35 @@
+-- What each share has of a bucket is taken in.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Fill ⦃this_target : ThisTarget⦄ where
+
+from Rattle.engine.crate.needs use fill-take_in-loop-share-preserved-goal
+from Rattle.engine.specs.Keys use likeness
+from Rattle.engine.specs.Lemmas.Sharing use rows_in_join
+from Rattle.engine.specs.Sharing use AreSharesOf, rows_in
+from Rattle.engine.specs.Tallies use AreGathered
+from Rattle.std.contracts use collections-hash_set-HashSet-read-Hidden
+from std.List use append_assoc, ◌++◌, ◌∷◌
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+
+pub fill-take_in-loop-share-preserved {𝓁} : ⦃the-collections-hash_set-HashSet-read : collections-hash_set-HashSet-read-Hidden {𝓁}⦄ → fill-take_in-loop-share-preserved-goal {𝓁}
+fill-take_in-loop-share-preserved _ facts rows within nothing it =
+    let like = likeness facts.args.keys.now facts.args.table in
+    let aggs = facts.args.aggs.now in
+    let table = facts.args.table in
+    let bucket = facts.args.bucket in
+    let share = facts.in-Some.field-0.now in
+    let (done, left, split, gathered, shares) = facts.loop-share.invariant rows within nothing it in
+    let next : AreSharesOf like aggs table left (share ∷ facts.borrow-next.new) = grind shares in
+    let (here, later, from_left, (early, late, from_here, first_gathered, places, listed), others) = next in
+    let in_done = rows_in like bucket done in
+    let merged = facts.merge.ensures.gathers bucket in_done early (grind (places bucket within)) gathered first_gathered
+      (grind facts.if-not-merge.is) in
+    let all = facts.gather_runs.ensures.gathers (in_done ++ rows_in like bucket early) (rows_in like bucket late)
+      (grind (listed.1 bucket within)) merged (grind facts.if-not-gather_runs.is) in
+    let joined : (in_done ++ rows_in like bucket early) ++ rows_in like bucket late ≡ rows_in like bucket (done ++ here) =
+      append_assoc in_done (rows_in like bucket early) (rows_in like bucket late)
+      ∙ ap (in_done ++◌) (sym (rows_in_join like bucket early late) ∙ ap (rows_in like bucket) (sym from_here))
+      ∙ sym (rows_in_join like bucket done here) in
+    (done ++ here, later, grind (split, from_left, append_assoc done here later),
+      subst (λ rows. AreGathered like aggs table rows facts.borrow-gather_runs.new) joined all, others)

@@ -6,25 +6,28 @@ from Rattle.core.specs.Sequences.Sorting use Each
 from Rattle.core.specs.Traits.Iterator.Counted use firsts
 use Rattle.engine.crate.given {𝓁} as given
 from Rattle.engine.specs use
-    Absorbs, AgreeOn, AnswersToo, AreBestIn, AreFound, AreGathered, AreLinked, AreListed, AreOf, AreMemos, ArePartsOf,
-    AreSharesOf, AreTallies, ArgumentsRead, Feeds, FeedsRows, HasColumnsOf, HasTotal, HaveListed, HaveSameGroups, HaveWritten, IsBestOf,
-    IsCount, IsIndexed, IsKeyIfAny, IsKnown, IsLeft, IsOther, IsSetOf, IsStateOf, IsSum, IsTallyOf, PlacesGroups, PlacesRows,
-    Reads, Spreads, Stops, TakeGroups, TellGroups, TellTests, Writes, alike_by, all_in, among, at, bare, before, built, by_value,
+    Absorbs, AgreeOn, AnswersToo, AreBestIn, AreGathered, AreLinked, AreMemos, AreOf, ArePairsTold, ArePartsOf, AreRuns,
+    AreSharesOf, AreTallies, AreTrusted, ArgumentsRead, CountValuesOnly, EachPairIs, Feeds, FeedsRows, HasColumnsOf,
+    HasGroupsOf, HasTotal, HaveRows, HaveRuns, HaveSameGroups, HaveWritten, IsBestOf, IsCount, IsIndexed, IsKeyIfAny,
+    IsKnown, IsLeft, IsOther, IsSetOf, IsStateOf, IsSum, IsTallyOf, OnlyCount, PlacesGroups, PlacesRows, Reads, Spreads,
+    Stops, TakeGroups, TellGroups, TellTests, TellWords, Writes, alike_by, all_in, among, at, bare, before, built, by_value,
     by_values, eval, eval_all, extract, find, firsts_in, firsts_of, from_anywhere, going_back, has_run, hash_of_key, hashed,
-    have_same, holds_at, in_bucket, in_buckets, in_ranges, is_among, is_like, keep, key_at, known, known_in, known_rows,
-    last_of, likeness, links_of, mark_of, marked, matches, meets, mix_all, mixed, most, no_hash, numbered, numbers,
-    passes_at, place_of, reach, reach_after, result_in, result_of, rows_in, same_key, scanned, skip_character, stored,
+    have_same, holds_at, in_bucket, in_buckets, in_ranges, is_among, is_like, is_same_at, is_same_on, is_same_text, keep,
+    key_at, known, known_in, known_rows, likeness, links_of, mark_of, marked, matches, meets, mix_all, mixed, most, no_hash,
+    numbered, numbers, passes_at, reach, reach_after, result_in, rows_in, same_key, scanned, skip_character, stored,
     stored_candidate, text_at, text_passes_at, values_in, values_of, word_at, word_of, word_on
 from Rattle.engine.types use
     aggregate-Accumulator as Accumulator, best-Candidate as Candidate, expr-Expr as Expr, group-Part as Part, groups-Group as Group,
     like-Tok as Tok, plan-Agg as Agg, plan-OrderKey as OrderKey, row-Row as Row, tally-Tally as Tally,
     value-Value as Value
 from Rattle.engine.specs.Lemmas.Deciding use IsDecided
+from Rattle.std.contracts use collections-hash_set-HashSet-read-Hidden
 from RattleIntegers.Integer use ℤ
 from RattleOwnership.References use RefValue
 from native.List use drop, length, take
 from std.Bool use false, true, ◌||◌
 from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌, ◌≢◌
 from std.Option use none, some
 from std.Path use ◌≡◌
 
@@ -100,24 +103,20 @@ like-has_run = record {
 }
 
 -- Each aggregate that is left would add the state that belongs to it.
+abbrev pub group-count_values_only : given.group-count_values_only-given
+group-count_values_only = record {
+  loop-agg = λ now. CountValuesOnly now.agg-iterator → CountValuesOnly now.args.aggs.now;
+}
+
 abbrev pub group-new_parts : given.group-new_parts-given
 group-new_parts = record {
   loop-agg = λ now.
-      let rows = now.args.rows.now in
-      IsKnown now.args.table rows now.known
+      let rows = scanned now.args.filter.now now.args.table now.args.from now.args.to in
+      IsKnown now.args.table now.rows now.known
+      × (CountValuesOnly now.agg-iterator ⊎ (now.rows ≡ rows))
       × ((later : List Part)
         → ArePartsOf now.agg-iterator now.args.table rows later
         → ArePartsOf now.args.aggs.now now.args.table rows (now.parts ++ later));
-}
-
-abbrev pub distinct-without_repeats : given.distinct-without_repeats-given
-distinct-without_repeats = record {
-  loop-row = λ now.
-      let like = likeness now.args.keys.now now.args.table in
-      (done : List ℕ)
-      × (now.args.rows.now ≡ done ++ now.row-iterator)
-      × HaveSameGroups like done now.kept
-      × ((before : ℕ) → now.last ≡ some before → among like.alike before done ≡ true);
 }
 
 abbrev pub distinct-count_known : given.distinct-count_known-given
@@ -133,8 +132,12 @@ distinct-count_in = record {
       let value = now.args.value.now in
       let table = now.args.table in
       (now.args.from ≤ now.bucket)
+      × (now.args.to ≤ 1024
+        → (rows : List ℕ)
+        → AreSharesOf (by_value value table) [] table rows now.args.shares.now
+        → (before : List ℕ) × AreGathered (by_value value table) [] table before now.gathered)
       × ((rows : List ℕ)
-        → now.args.to ≤ 256
+        → now.args.to ≤ 1024
         → AreSharesOf (by_value value table) [] table rows now.args.shares.now
         → now.count ≡ length (in_buckets (known_in value table rows) now.args.from (now.bucket - now.args.from)));
 }
@@ -189,8 +192,8 @@ aggregate-remember_all = record {
       × ((values : List Value) → IsSetOf values now.args.seen.old → IsSetOf (values ++ done) now.seen.old);
 }
 
-abbrev pub groups-no_groups : given.groups-no_groups-given
-groups-no_groups = record { loop-slots = λ now. 0 < now.slots }
+abbrev pub groups-slots_for : given.groups-slots_for-given
+groups-slots_for = record { loop-slots = λ now. 0 < now.slots }
 
 abbrev pub groups-find : (copy : _) → given.groups-find-given copy
 groups-find _ = record {
@@ -230,7 +233,7 @@ abbrev pub hashes-mix_text : given.hashes-mix_text-given
 hashes-mix_text = record {
   loop-hash = λ now.
       let mix_one = mixed λ row. word_of (text_at now.args.texts.now row) in
-      map mix_one now.args.hashed ≡ now.mixed ++ map mix_one now.hash-iterator;
+      TellWords now.args.texts.now now.known × (map mix_one now.args.hashed ≡ now.mixed ++ map mix_one now.hash-iterator);
 }
 
 abbrev pub hashes-mix_key : given.hashes-mix_key-given
@@ -287,37 +290,141 @@ place-place_rows = record {
 
 -- ---- Rows in buckets
 
-abbrev pub repeats-spread_rows : given.repeats-spread_rows-given
-repeats-spread_rows = record {
+abbrev pub repeats-without_repeats : given.repeats-without_repeats-given
+repeats-without_repeats = record {
+  loop-row = λ now.
+      let like = likeness now.args.keys.now now.args.table in
+      (done : List ℕ)
+      × (now.args.rows.now ≡ done ++ now.row-iterator)
+      × HaveSameGroups like done now.kept
+      × ((before : ℕ) → now.last ≡ some before → among like.alike before done ≡ true);
+}
+
+abbrev pub runs-spread_rows : given.runs-spread_rows-given
+runs-spread_rows = record {
   loop-hash = λ now.
       let like = likeness now.args.keys.now now.args.table in
       (rows more : List ℕ)
       → now.args.hashed ≡ hashed like more
-      → HaveListed like rows now.args.buckets.old
+      → HaveRuns like rows now.args.buckets.old
       → (done left : List ℕ)
         × (more ≡ done ++ left)
         × (now.hash-iterator ≡ hashed like left)
-        × HaveListed like (rows ++ done) now.buckets.old;
+        × HaveRuns like (rows ++ done) now.buckets.old;
 }
 
-abbrev pub repeats-place_listed : given.repeats-place_listed-given
-repeats-place_listed = record {
+-- Without `CHECKS`, the rows are only placed right if the pairs can be trusted.
+abbrev pub place-place_runs : (copy : _) → given.place-place_runs-given copy
+place-place_runs copy = record {
   loop-it = λ now.
       let like = likeness now.args.keys.now now.args.table in
       (now.slow ≡ false → now.key ≡ [])
+      × (copy.CHECKS ≢ 0 → now.pairs ≡ [])
       × ((rows : List ℕ)
-        → AreListed like none rows now.args.bucket.now
+        → AreRuns like rows now.args.runs.now
         → (done left : List ℕ)
+          × (placed : List (ℕ × ℕ))
           × (rows ≡ done ++ left)
-          × AreListed like (last_of none done) left now.it-iterator
-          × PlacesRows like done now.args.groups.old now.groups.old now.placed
-          × ((before : List ℕ) (last : ℕ)
-            → AreFound like before now.args.groups.old
-            → last_of none done ≡ some last
-            → place_of like.alike last (firsts_of now.groups.old.list) ≡ some now.place));
+          × AreRuns like left now.it-iterator
+          × HaveRows now.placed placed
+          × (AreTrusted like now.pairs → PlacesRows like done now.args.groups.old now.groups.old placed));
+}
+
+abbrev pub gather-gather_runs : ⦃the-collections-hash_set-HashSet-read : collections-hash_set-HashSet-read-Hidden {𝓁}⦄ → (copy : _) → given.gather-gather_runs-given copy
+gather-gather_runs copy = record {
+  loop-left = λ now.
+      let like = likeness now.args.keys.now now.args.table in
+      (before rows : List ℕ)
+      → AreRuns like rows now.args.bucket.now
+      → AreGathered like now.args.aggs.now now.args.table before now.args.gathered.old
+      → (done left : List ℕ)
+        × (rows ≡ done ++ left)
+        × AreRuns like left now.left.now
+        × AreGathered like now.args.aggs.now now.args.table (before ++ done) now.gathered.old;
+}
+
+abbrev pub fill-take_in : ⦃the-collections-hash_set-HashSet-read : collections-hash_set-HashSet-read-Hidden {𝓁}⦄ → (copy : _) → given.fill-take_in-given copy
+fill-take_in copy = record {
+  loop-share = λ now.
+      let like = likeness now.args.keys.now now.args.table in
+      let aggs = now.args.aggs.now in
+      (rows : List ℕ)
+      → now.args.bucket < 1024
+      → AreGathered like aggs now.args.table [] now.args.gathered.old
+      → AreSharesOf like aggs now.args.table rows now.args.shares.now
+      → (done left : List ℕ)
+        × (rows ≡ done ++ left)
+        × AreGathered like aggs now.args.table (rows_in like now.args.bucket done) now.gathered.old
+        × AreSharesOf like aggs now.args.table left now.share-iterator;
+}
+
+-- ---- Many pairs of rows
+
+abbrev pub alike-same_whole : (g : _) → given.alike-same_whole-given g
+alike-same_whole g = record {
+  loop-it = λ now.
+      let are_same = EachPairIs (is_same_at g.T-Whole.whole now.args.items.now) in
+      now.same ≡ true → are_same now.it-iterator → are_same now.args.pairs.now;
+}
+
+abbrev pub alike-same_texts : given.alike-same_texts-given
+alike-same_texts = record {
+  loop-it = λ now.
+      let are_same = EachPairIs (is_same_text now.args.texts.now) in
+      are_same now.left → are_same now.it-iterator → are_same now.args.pairs.now;
+  loop-it-2 = λ now.
+      let are_same = EachPairIs (is_same_text now.args.texts.now) in
+      Each (λ it. it.0 ≡ it.1) now.found → are_same now.it-iterator → are_same now.left;
+  loop-it-3 = λ now. Each (λ it. it.0 ≡ it.1) now.it-iterator → Each (λ it. it.0 ≡ it.1) now.found;
+}
+
+abbrev pub alike-all_same : given.alike-all_same-given
+alike-all_same = record {
+  loop-it = λ now.
+      let are_same = EachPairIs (is_same_on now.args.key.now now.args.table) in
+      are_same now.it-iterator → are_same now.args.pairs.now;
+}
+
+abbrev pub alike-are_told : given.alike-are_told-given
+alike-are_told = record {
+  loop-it = λ now.
+      let are_so = ArePairsTold now.args.key.now now.args.table in are_so now.it-iterator → are_so now.args.pairs.now;
+}
+
+abbrev pub alike-are_alike : given.alike-are_alike-given
+alike-are_alike = record {
+  loop-key = λ now.
+      let are_same = λ (keys : List (RefValue Expr)). EachPairIs (alike_by keys now.args.table) now.args.pairs.now in
+      are_same now.key-iterator → are_same now.rest.now;
 }
 
 -- ---- Tallies
+
+abbrev pub feed_runs-only_count : given.feed_runs-only_count-given
+feed_runs-only_count = record {
+  loop-agg = λ now. OnlyCount now.agg-iterator → OnlyCount now.args.aggs.now;
+}
+
+abbrev pub feed_runs-count_runs : given.feed_runs-count_runs-given
+feed_runs-count_runs = record {
+  loop-it = λ now.
+      (length now.counts.old ≡ length now.args.counts.old)
+      × ((source : ℕ → List Value) (rows : List (ℕ × ℕ))
+        → ((row : ℕ) → length (known (source row)) ≡ 1)
+        → HaveRows now.args.placed.now rows
+        → (done left : List (ℕ × ℕ))
+          × (rows ≡ done ++ left)
+          × HaveRows now.it-iterator left
+          × Feeds IsCount source done now.args.counts.old now.counts.old);
+}
+
+abbrev pub feed_runs-rows_of : given.feed_runs-rows_of-given
+feed_runs-rows_of = record {
+  loop-it = λ now.
+      (rows : List (ℕ × ℕ))
+      → HaveRows now.args.placed.now rows
+      → (left : List (ℕ × ℕ)) × (rows ≡ now.rows ++ left) × HaveRows now.it-iterator left;
+}
 
 abbrev pub tally-make_room : given.tally-make_room-given
 tally-make_room = record {
@@ -402,18 +509,19 @@ gather-new_tallies = record {
       → AreTallies now.args.aggs.now (λ _. []) (now.tallies ++ later);
 }
 
-abbrev pub gather-place_groups : given.gather-place_groups-given
-gather-place_groups = record {
+abbrev pub gather-place_groups : (copy : _) → given.gather-place_groups-given copy
+gather-place_groups copy = record {
   loop-it = λ now.
       let like = likeness now.args.keys.now now.args.table in
       let later = now.args.later.now.list in
       (now.slow ≡ false → now.key ≡ [])
+      × (copy.CHECKS ≢ 0 → now.pairs ≡ [])
       × ((firsts : List ℕ)
         → TellGroups like later firsts now.args.told.now
         → (done left : List ℕ)
           × (firsts ≡ done ++ left)
           × TellGroups like later left now.it-iterator
-          × PlacesGroups like later done now.args.groups.old now.groups.old now.moves);
+          × (AreTrusted like now.pairs → PlacesGroups like later done now.args.groups.old now.groups.old now.moves));
 }
 
 abbrev pub share-no_buckets : given.share-no_buckets-given
@@ -437,31 +545,21 @@ share-hashed_places = record {
 
 abbrev pub share-share_out : given.share-share_out-given
 share-share_out = record {
-  loop-rows = λ now.
+  loop-next = λ now.
       let like = likeness now.args.keys.now now.args.table in
-      (done : List ℕ)
-      × (now.args.rows.now ≡ done ++ now.rows.now)
+      (now.args.from ≤ now.next)
+      × (now.next ≤ now.args.to)
+      × (done : List ℕ)
+      × HasGroupsOf like now.args.once (scanned now.args.filter.now now.args.table now.args.from now.next) done
       × AreGathered like now.args.aggs.now now.args.table done now.gathered;
-  loop-rows-2 = λ now.
+  loop-next-2 = λ now.
       let like = likeness now.args.keys.now now.args.table in
-      (early late : List ℕ)
-      × (now.args.rows.now ≡ (early ++ late) ++ now.rows.now)
+      (now.args.from ≤ now.next)
+      × (now.next ≤ now.args.to)
+      × (early late : List ℕ)
+      × HasGroupsOf like now.args.once (scanned now.args.filter.now now.args.table now.args.from now.next) (early ++ late)
       × AreGathered like now.args.aggs.now now.args.table early now.gathered
-      × HaveListed like late now.listed;
-}
-
-abbrev pub share-put_together : given.share-put_together-given
-share-put_together = record {
-  loop-share = λ now.
-      let like = likeness now.args.keys.now now.args.table in
-      let aggs = now.args.aggs.now in
-      (rows : List ℕ)
-      → now.args.bucket < 256
-      → AreSharesOf like aggs now.args.table rows now.args.shares.now
-      → (done left : List ℕ)
-        × (rows ≡ done ++ left)
-        × AreGathered like aggs now.args.table (rows_in like now.args.bucket done) now.gathered
-        × AreSharesOf like aggs now.args.table left now.share-iterator;
+      × HaveRuns like late now.listed;
 }
 
 -- ---- Offering groups
@@ -499,7 +597,11 @@ split-best_in = record {
   loop-bucket = λ now.
       let like = likeness now.args.keys.now now.args.table in
       (now.args.from ≤ now.bucket)
-      × (now.args.to ≤ 256
+      × (now.args.to ≤ 1024
+        → (rows : List ℕ)
+        → AreSharesOf like now.args.grouping.now.aggs now.args.table rows now.args.shares.now
+        → (before : List ℕ) × AreGathered like now.args.grouping.now.aggs now.args.table before now.gathered)
+      × (now.args.to ≤ 1024
         → AreBestIn now.args.query.now now.args.grouping.now like now.args.table now.args.count now.args.shares.now
           now.args.from now.bucket now.best);
 }
@@ -670,8 +772,12 @@ marks-marks_in = record {
   loop-bucket = λ now.
       let like = likeness now.args.keys.now now.args.table in
       (now.args.from ≤ now.bucket)
+      × (now.args.to ≤ 1024
+        → (rows : List ℕ)
+        → AreSharesOf like [] now.args.table rows now.args.shares.now
+        → (before : List ℕ) × AreGathered like [] now.args.table before now.gathered)
       × ((rows : List ℕ)
-        → now.args.to ≤ 256
+        → now.args.to ≤ 1024
         → AreSharesOf like [] now.args.table rows now.args.shares.now
         → all_in now.marks
           ≡ marked (mark_of now.args.value.now now.args.table)
