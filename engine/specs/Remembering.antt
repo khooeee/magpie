@@ -1,8 +1,11 @@
 -- What is remembered of the texts of the last rows.
 
 from Prim.Native.Nat use ℕ
+from Rattle.core.specs.Sequences.Sorting use Each
 from Rattle.engine.specs.Expressions use eval
+from Rattle.engine.specs.Keys use word_of
 from Rattle.engine.specs.Scanning use SameWherePlaced
+from Rattle.engine.specs.Tables use stored_text
 from Rattle.engine.types use
     column-Table as Table, expr-Expr as Expr, listed-Listed as Listed, memo-Memo as Memo, row-Row as Row, value-Value as Value
 from RattleGenerated.Prelude use ⊤
@@ -34,3 +37,7 @@ abbrev pub AreMemos : RefValue Table → (keys : List (RefValue Expr)) → List 
 AreMemos _ [] [] = ⊤
 AreMemos table (key ∷ keys) (memo ∷ rest) = (memo.key ≡ key) × IsMemo table memo × AreMemos table keys rest
 AreMemos _ _ _ = ⊥
+
+-- What is known of stored texts by their places is what they add to the hashes of their keys.
+abbrev pub TellWords : Listed → (known : List (ℕ × ℕ)) → Type 0
+TellWords texts = Each λ it. it.1 ≡ word_of (stored_text texts.bytes texts.ends it.0)

@@ -97,3 +97,10 @@ place_here {alike} laws row found (first ∷ rest) (suc i) it at e =
       (λ is_first.
         absurd (grind (it.0, among_same laws row first rest is_first, present alike row rest i later)))
       λ differs. grind (differs, later)
+
+-- Rows that are alike have the same group.
+pub same_place : {alike : ℕ → ℕ → Bool} → IsEquivalence alike → (one other : ℕ) (firsts : List ℕ)
+    → alike one other ≡ true
+    → place_of alike one firsts ≡ place_of alike other firsts
+same_place _ _ _ [] _ = refl
+same_place laws one other (first ∷ rest) e = grind (laws.congr one other first e, same_place laws one other rest e)

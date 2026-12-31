@@ -17,9 +17,10 @@ pub mod Finding
 pub mod Gathering
 pub mod Placing
 pub mod Tallies
+pub mod Feeding
 pub mod Merging
 pub mod Sharing
-pub mod Listing
+pub mod Running
 pub mod Scanning
 pub mod Reaching
 pub mod Columns

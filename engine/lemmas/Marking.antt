@@ -49,7 +49,7 @@ counted_among : (row : ℕ) (rows : List ℕ) → among eqb row rows ≡ ltb 0 (
 counted_among _ [] = refl
 counted_among row (first ∷ rest) = by_bool (eqb row first) (λ e. grind e) λ e. grind (counted_among row rest, e)
 
-pub in_a_bucket : {like : Likeness} → IsLikeness like → (rows : List ℕ) (count : ℕ) → count ≡ 256 → (row : ℕ)
+pub in_a_bucket : {like : Likeness} → IsLikeness like → (rows : List ℕ) (count : ℕ) → count ≡ 1024 → (row : ℕ)
     → among eqb row (in_buckets (firsts_in like rows) 0 count) ≡ among eqb row (distinct like.alike rows)
 in_a_bucket {like} is_like rows count all row =
     counted_among row (in_buckets (firsts_in like rows) 0 count)

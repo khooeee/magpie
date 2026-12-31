@@ -14,6 +14,12 @@ pub fn are_few(rows: usize, all: usize) -> bool {
     rows < all / SOME
 }
 
+pub fn least(one: usize, other: usize) -> usize
+    ensures { result ≤ other }
+{
+    if one < other { one } else { other }
+}
+
 /// The rows from `from` up to `to` on which the condition is true.
 pub fn scan(filter: &Option<Expr>, table: &Table, from: usize, to: usize) -> Vec<usize>
     requires { from ≤ to }

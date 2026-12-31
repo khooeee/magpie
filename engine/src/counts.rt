@@ -2,7 +2,7 @@
 
 use crate::best::{Best, last_kept};
 use crate::expr::Expr;
-use crate::plan::{Grouping, Query};
+use crate::plan::{Grouping, OrderKey, Query};
 use crate::tally::Tally;
 use crate::value::Value;
 
@@ -25,21 +25,26 @@ pub fn first_counts<'b>(query: &Query, grouping: &Grouping, tallies: &'b [Tally<
     None
 }
 
-/// Are there enough groups with a higher count than the one in this place?
+/// Are there enough groups that go before the one in this place, going by its count and its first row alone? Where the
+/// counts tie, the first rows decide if `ORDER BY` has no other key.
 #[inline]
-pub fn is_low(best: &Best<'_>, count: Option<usize>, counts: Option<&[u64]>, place: usize) -> bool
-    ensures { result ≡ true → (all : _) × (counts ≡ some all) × specs.IsLow count best.now all.now place }
+pub fn is_low(
+    order: &[OrderKey], best: &Best<'_>, count: Option<usize>, counts: Option<&[u64]>, place: usize, first: usize,
+) -> bool
+    ensures { result ≡ true → (all : _) × (counts ≡ some all) × specs.IsLow order.now count best.now all.now place first }
 {
     let its_count = match counts {
         Some(counts) => match counts.get(place) {
-            Some(its_count) => *its_count,
+            Some(its_count) => *its_count as i128,
             None => return false,
         },
         None => return false,
     };
     match last_kept(best, count) {
         Some(last) => match last.keys.get(0) {
-            Some(Value::Int(least)) => (its_count as i128) < *least,
+            Some(Value::Int(least)) => {
+                its_count < *least || its_count == *least && first > last.first && order.len() == 1
+            }
             _ => false,
         },
         None => false,

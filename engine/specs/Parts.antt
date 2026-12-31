@@ -1,5 +1,6 @@
 -- What the aggregates of a query without keys make of some rows. `COUNT(DISTINCT ..)` groups the rows by their values.
 
+from Rattle.core.specs.Sequences.Sorting use Each
 from Rattle.engine.specs.Aggregates use distinct, keep
 from Rattle.engine.specs.Expressions use eval
 from Rattle.engine.specs.Keys use Likeness, likeness
@@ -13,7 +14,7 @@ from Rattle.engine.types use
 from Prim.Native.Nat use ℕ
 from RattleGenerated.Prelude use ⊤
 from RattleOwnership.References use RefValue
-from std.Bool use not
+from std.Bool use Bool, false, not
 from std.List use List, [], map, ◌∷◌
 from std.Logic use ◌≢◌
 from std.Path use ◌≡◌
@@ -25,6 +26,13 @@ by_value value table = likeness [ record { now = value } ] table
 -- These rows make the same groups, with the same first rows.
 abbrev pub HaveSameGroups : Likeness → (rows kept : List ℕ) → Type 0
 HaveSameGroups like rows kept = distinct like.alike kept ≡ distinct like.alike rows
+
+-- Those are all of the rows, unless each group is only wanted once.
+abbrev pub HasGroupsOf : Likeness → (once : Bool) → (rows kept : List ℕ) → Type 0
+HasGroupsOf like once rows kept = (once ≡ false → kept ≡ rows) × HaveSameGroups like rows kept
+
+abbrev pub CountValuesOnly : List Agg → Type 0
+CountValuesOnly = Each λ agg. agg.function ≡ AggFn.CountDistinct
 
 -- The rows whose value isn't null.
 abbrev pub known_rows : Expr → RefValue Table → List ℕ → List ℕ

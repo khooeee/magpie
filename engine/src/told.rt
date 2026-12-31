@@ -27,7 +27,7 @@ fn has_both(column: &Column, one: usize, other: usize) -> bool
 
 /// Do two rows have the same value for this key if what it adds to their hashes is equal?
 #[inline]
-fn is_told(key: &Expr, table: &Table, one: usize, other: usize) -> bool
+pub fn is_told(key: &Expr, table: &Table, one: usize, other: usize) -> bool
     ensures {
         result ≡ true
         → specs.HaveSameWord (specs.eval key.now (types.row-Row.Stored table one)) (specs.eval key.now (types.row-Row.Stored table other))

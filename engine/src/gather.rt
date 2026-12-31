@@ -1,17 +1,24 @@
 //! Groups rows, and keeps what each aggregate knows of the groups.
 
 use crate::absorb::absorb_all;
+use crate::alike::are_alike;
 use crate::column::Table;
 use crate::expr::Expr;
 use crate::feed::feed_all;
-use crate::groups::{Groups, no_groups, place_row};
-use crate::place::place_rows;
+use crate::feed_runs::feed_runs;
+use crate::groups::{Groups, clear_groups, no_groups, place_row};
+use crate::place::{pair_up, place_rows, place_runs};
 use crate::plan::Agg;
-use crate::repeats::place_listed;
+use crate::scan::least;
 use crate::slow::{are_slow, set_key};
-use crate::tally::{Tally, new_tally};
+use crate::tally::{Tally, clear_tally, new_tally};
 
-ghost { from std.Option use none };
+ghost { from std.Bool use true };
+ghost { from std.Logic use ◌≢◌ };
+ghost { from std.Option use none, some };
+
+/// So many runs are handled at a time.
+const BATCH: usize = 1024;
 
 #[derive(Drop)]
 pub struct Gathered<'a> {
@@ -37,6 +44,34 @@ pub fn none_gathered<'a>(aggs: &[Agg], count: usize) -> Gathered<'a>
     Gathered { groups: no_groups(count), tallies: new_tallies(aggs) }
 }
 
+fn clear_tallies<'a>(tallies: &mut [Tally<'a>])
+    ensures {
+        (aggs : List types.plan-Agg) (rows_for : ℕ → List types.row-Row)
+        → specs.AreTallies aggs rows_for tallies.old
+        → specs.AreTallies aggs (λ _. []) tallies.new
+    }
+{
+    match tallies.split_first_mut() {
+        Some((tally, others)) => {
+            clear_tally(tally);
+            clear_tallies(others);
+        }
+        None => {}
+    }
+}
+
+/// Forgets all groups, but keeps their memory for others.
+pub fn clear<'a>(gathered: &mut Gathered<'a>, count: usize)
+    ensures {
+        (like : specs.Likeness) (aggs : List types.plan-Agg) (table : _) (rows : List ℕ)
+        → specs.AreGathered like aggs table rows gathered.old
+        → specs.AreGathered like aggs table [] gathered.new
+    }
+{
+    clear_groups(&mut gathered.groups, count);
+    clear_tallies(&mut gathered.tallies);
+}
+
 /// Takes in rows.
 pub fn gather<'a>(
     aggs: &'a [Agg], keys: &[&'a Expr], table: &'a Table, gathered: &mut Gathered<'a>, rows: &[usize],
@@ -52,35 +87,48 @@ pub fn gather<'a>(
     feed_all(aggs, table, &mut gathered.tallies, gathered.groups.list.len(), &placed);
 }
 
-/// Takes in the rows of a bucket.
-pub fn gather_listed<'a>(
+/// Takes in the runs of a bucket. Without `CHECKS`, this stops if two different keys have the same hash.
+pub fn gather_runs<'a, const CHECKS: bool>(
     aggs: &'a [Agg], keys: &[&'a Expr], table: &'a Table, gathered: &mut Gathered<'a>, bucket: &[(u64, usize)],
-)
-    ensures {
+) -> bool
+    ensures gathers {
         let like = specs.likeness keys.now table in
         (before rows : List ℕ)
-        → specs.AreListed like none rows bucket.now
+        → specs.AreRuns like rows bucket.now
         → specs.AreGathered like aggs.now table before gathered.old
+        → result ≡ true
         → specs.AreGathered like aggs.now table (before ++ rows) gathered.new
     }
+    ensures checked { CHECKS ≡ true → result ≡ true }
 {
-    let placed = place_listed(keys, table, &mut gathered.groups, bucket);
-    feed_all(aggs, table, &mut gathered.tallies, gathered.groups.list.len(), &placed);
+    let mut left = bucket;
+    while !left.is_empty() {
+        let (batch, rest) = left.split_at(least(BATCH, left.len()));
+        match place_runs::<CHECKS>(keys, table, &mut gathered.groups, batch) {
+            Some(placed) => feed_runs(aggs, table, &mut gathered.tallies, gathered.groups.list.len(), &placed),
+            None => return false,
+        }
+        left = rest;
+    }
+    true
 }
 
-/// Where some of the groups of later rows go. We are told their hashes and places.
-fn place_groups<'a>(
+/// Where some of the groups of later rows go. We are told their hashes and places. Without `CHECKS`, there is nothing if two
+/// different keys have the same hash.
+fn place_groups<'a, const CHECKS: bool>(
     keys: &[&'a Expr], table: &'a Table, groups: &mut Groups<'a>, later: &Groups<'a>, told: &[(u64, usize)],
-) -> Vec<(usize, usize)>
-    ensures {
+) -> Option<Vec<(usize, usize)>>
+    ensures places {
         let like = specs.likeness keys.now table in
-        (firsts : List ℕ)
+        (firsts : List ℕ) (moves : List (ℕ × ℕ))
         → specs.TellGroups like later.now.list firsts told.now
-        → specs.PlacesGroups like later.now.list firsts groups.old groups.new result
+        → result ≡ some moves
+        → specs.PlacesGroups like later.now.list firsts groups.old groups.new moves
     }
+    ensures checked { CHECKS ≡ true → result ≢ none }
 {
     let (slow, mut key) = (are_slow(keys), Vec::new());
-    let mut moves = Vec::with_capacity(told.len());
+    let (mut moves, mut pairs) = (Vec::with_capacity(told.len()), Vec::with_capacity(told.len()));
     for it in told {
         let (hash, from) = *it;
         match later.list.get(from) {
@@ -88,29 +136,39 @@ fn place_groups<'a>(
                 if slow {
                     set_key(&mut key, keys, table, group.first);
                 }
-                moves.push((from, place_row(keys, table, groups, hash, group.first, &key)));
+                let place = place_row::<CHECKS>(keys, table, groups, hash, group.first, &key);
+                pair_up::<CHECKS>(&mut pairs, groups, group.first, place);
+                moves.push((from, place));
             }
             None => {}
         }
     }
-    moves
+    if CHECKS || are_alike(keys, table, &pairs) { Some(moves) } else { None }
 }
 
-/// Takes in the groups of later rows that go in a bucket.
-pub fn merge<'a>(
+/// Takes in the groups of later rows that go in a bucket. Without `CHECKS`, this stops if two different keys have the same
+/// hash.
+pub fn merge<'a, const CHECKS: bool>(
     aggs: &'a [Agg], keys: &[&'a Expr], table: &'a Table, gathered: &mut Gathered<'a>, later: &Gathered<'a>,
     told: &[(u64, usize)],
-)
-    ensures {
+) -> bool
+    ensures gathers {
         let like = specs.likeness keys.now table in
         let gathers = specs.AreGathered like aggs.now table in
         (bucket : ℕ) (before more : List ℕ)
         → told.now ≡ specs.going_in bucket (specs.numbered 0 later.now.groups.list)
         → gathers before gathered.old
         → gathers more later.now
+        → result ≡ true
         → gathers (before ++ specs.rows_in like bucket more) gathered.new
     }
+    ensures checked { CHECKS ≡ true → result ≡ true }
 {
-    let moves = place_groups(keys, table, &mut gathered.groups, &later.groups, told);
-    absorb_all(aggs, &mut gathered.tallies, &later.tallies, gathered.groups.list.len(), &moves);
+    match place_groups::<CHECKS>(keys, table, &mut gathered.groups, &later.groups, told) {
+        Some(moves) => {
+            absorb_all(aggs, &mut gathered.tallies, &later.tallies, gathered.groups.list.len(), &moves);
+            true
+        }
+        None => false,
+    }
 }

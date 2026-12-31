@@ -1,11 +1,18 @@
 //! Finds the groups of many rows. Each row comes back with the place of its group.
 
+use crate::alike::are_alike;
 use crate::column::Table;
 use crate::expr::Expr;
 use crate::groups::{Groups, place_row};
 use crate::hashes::hash_rows;
 use crate::memo::{new_memos, recall_all};
+use crate::runs::MOST;
 use crate::slow::{are_slow, hash_key, set_key};
+
+ghost { from native.List use get_elem? };
+ghost { from std.Bool use false, true };
+ghost { from std.Logic use ◌≢◌ };
+ghost { from std.Option use none, some };
 
 /// The places of rows that each come after their hash.
 fn place_hashed<'a>(
@@ -23,7 +30,7 @@ fn place_hashed<'a>(
         if slow {
             set_key(&mut key, keys, table, row);
         }
-        placed.push((row, place_row(keys, table, groups, hash, row, &key)));
+        placed.push((row, place_row::<true>(keys, table, groups, hash, row, &key)));
     }
     placed
 }
@@ -43,7 +50,61 @@ pub fn place_rows<'a>(
     for row in rows {
         key.clear();
         recall_all(&mut key, &mut memos, table, *row);
-        placed.push((*row, place_row(keys, table, groups, hash_key(&key), *row, &key)));
+        placed.push((*row, place_row::<true>(keys, table, groups, hash_key(&key), *row, &key)));
     }
     placed
+}
+
+/// Adds the row and the first one of its group, unless they are the same.
+#[inline]
+pub fn pair_up<const CHECKS: bool>(pairs: &mut Vec<(usize, usize)>, groups: &Groups<'_>, row: usize, place: usize)
+    ensures told {
+        (like : specs.Likeness)
+        → like.alike row row ≡ true
+        → specs.AreTrusted like pairs.new
+        → specs.AreTrusted like pairs.old
+          × ((first : ℕ)
+            → CHECKS ≡ false
+            → get_elem? (specs.firsts_of groups.now.list) place ≡ some first
+            → specs.IsTrusted like (row, first))
+    }
+    ensures kept { CHECKS ≡ true → pairs.new ≡ pairs.old }
+{
+    if !CHECKS {
+        match groups.list.get(place) {
+            Some(group) => if group.first != row { pairs.push((row, group.first)); },
+            None => {}
+        }
+    }
+}
+
+/// The places of runs. Each has the group of its first row.
+///
+/// Unless this `CHECKS` each key, it finds groups by their hashes, and then compares the keys of many rows at once with
+/// those of their groups. There is nothing if two of them differ.
+pub fn place_runs<'a, const CHECKS: bool>(
+    keys: &[&'a Expr], table: &'a Table, groups: &mut Groups<'a>, runs: &[(u64, usize)],
+) -> Option<Vec<(usize, usize)>>
+    ensures places {
+        let like = specs.likeness keys.now table in
+        (rows : List ℕ) (placed : List (ℕ × ℕ))
+        → specs.AreRuns like rows runs.now
+        → result ≡ some placed
+        → specs.PlacesRuns like rows groups.old groups.new placed
+    }
+    ensures checked { CHECKS ≡ true → result ≢ none }
+{
+    let (slow, mut key) = (are_slow(keys), Vec::new());
+    let (mut placed, mut pairs) = (Vec::with_capacity(runs.len()), Vec::with_capacity(runs.len()));
+    for it in runs {
+        let (hash, run) = *it;
+        let row = run / MOST;
+        if slow {
+            set_key(&mut key, keys, table, row);
+        }
+        let place = place_row::<CHECKS>(keys, table, groups, hash, row, &key);
+        pair_up::<CHECKS>(&mut pairs, groups, row, place);
+        placed.push((run, place));
+    }
+    if CHECKS || are_alike(keys, table, &pairs) { Some(placed) } else { None }
 }

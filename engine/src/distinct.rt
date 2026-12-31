@@ -4,40 +4,22 @@ use crate::aggregate::{one_more, plus_count};
 use crate::column::Table;
 use crate::eval::value_of;
 use crate::expr::Expr;
+use crate::fill::fill;
+use crate::gather::none_gathered;
 use crate::groups::Group;
-use crate::keys::have_same_key;
 use crate::row::Row;
-use crate::share::{BUCKETS, Share, put_together, share_out};
+use crate::share::{BUCKETS, Share, share_out};
 use std::thread::join;
 
 ghost { from native.List use length };
 ghost { from std.List use map };
 
-/// Leaves out each row that has the same key as the row before it. Often most rows do.
-pub fn without_repeats(keys: &[&Expr], table: &Table, rows: &[usize]) -> Vec<usize>
-    ensures { specs.HaveSameGroups (specs.likeness keys.now table) rows.now result }
+/// The rows from `from` up to `to`, shared out by the hashes of their values.
+pub fn share_values<'a>(value: &'a Expr, table: &'a Table, filter: &Option<Expr>, from: usize, to: usize) -> Vec<Share<'a>>
+    requires { from ≤ to }
+    ensures { specs.HasValuesOf value.now table (specs.scanned filter.now table from to) result }
 {
-    let mut kept = Vec::with_capacity(rows.len());
-    let mut last = None;
-    for row in rows {
-        let repeats = match last {
-            Some(before) => have_same_key(keys, table, before, *row),
-            None => false,
-        };
-        if !repeats {
-            kept.push(*row);
-        }
-        last = Some(*row);
-    }
-    kept
-}
-
-/// The rows, shared out by the hashes of their values.
-pub fn share_values<'a>(value: &'a Expr, table: &'a Table, rows: &[usize]) -> Vec<Share<'a>>
-    ensures { specs.HasValuesOf value.now table rows.now result }
-{
-    let keys = [value];
-    vec![share_out(&[], &keys, table, &without_repeats(&keys, table, rows))]
+    vec![share_out(&[], &[value], table, filter, from, to, true)]
 }
 
 /// How many of the groups have a value that isn't null.
@@ -58,15 +40,16 @@ fn count_in<'a>(value: &'a Expr, table: &'a Table, shares: &[Share<'a>], from: u
     requires { from ≤ to }
     ensures {
         (rows : List ℕ)
-        → to ≤ 256
+        → to ≤ 1024
         → specs.AreSharesOf (specs.by_value value.now table) [] table rows shares.now
         → result ≡ length (specs.in_buckets (specs.known_in value.now table rows) from (to - from))
     }
 {
     if parts < 2 || to - from < 2 {
-        let mut count = 0;
+        let (mut count, mut gathered) = (0, none_gathered(&[], 0));
         for bucket in from..to {
-            count = plus_count(count, count_known(value, table, &put_together(&[], &[value], table, shares, bucket).groups.list));
+            fill(&mut gathered, &[], &[value], table, shares, bucket);
+            count = plus_count(count, count_known(value, table, &gathered.groups.list));
         }
         return count;
     }
@@ -75,7 +58,7 @@ fn count_in<'a>(value: &'a Expr, table: &'a Table, shares: &[Share<'a>], from: u
         move || requires { from ≤ middle }
         ensures {
             (rows : List ℕ)
-            → middle ≤ 256
+            → middle ≤ 1024
             → specs.AreSharesOf (specs.by_value value.now table) [] table rows shares.now
             → result ≡ length (specs.in_buckets (specs.known_in value.now table rows) from (middle - from))
         }
@@ -83,7 +66,7 @@ fn count_in<'a>(value: &'a Expr, table: &'a Table, shares: &[Share<'a>], from: u
         move || requires { middle ≤ to }
         ensures {
             (rows : List ℕ)
-            → to ≤ 256
+            → to ≤ 1024
             → specs.AreSharesOf (specs.by_value value.now table) [] table rows shares.now
             → result ≡ length (specs.in_buckets (specs.known_in value.now table rows) middle (to - middle))
         }

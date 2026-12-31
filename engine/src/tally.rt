@@ -24,6 +24,21 @@ pub fn new_tally<'a>(function: AggFn) -> Tally<'a>
     }
 }
 
+/// Forgets what is known, but keeps the memory for other groups.
+pub fn clear_tally<'a>(tally: &mut Tally<'a>)
+    ensures {
+        (function : types.plan-AggFn) (values_for : ℕ → List types.value-Value)
+        → specs.IsTallyOf function values_for tally.old
+        → specs.IsTallyOf function (λ _. []) tally.new
+    }
+{
+    match tally {
+        Tally::Counts(counts) => counts.clear(),
+        Tally::Sums(_, sums) => sums.clear(),
+        Tally::States(states) => states.clear(),
+    }
+}
+
 /// Makes sure that there is something for this many groups.
 pub fn make_room<'a>(function: AggFn, tally: &mut Tally<'a>, count: usize)
     ensures {

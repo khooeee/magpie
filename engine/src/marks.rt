@@ -4,15 +4,15 @@
 //! thread than for the others.
 
 use crate::column::Table;
-use crate::distinct::without_repeats;
 use crate::eval::value_of;
 use crate::expr::Expr;
+use crate::fill::fill;
+use crate::gather::none_gathered;
 use crate::groups::Group;
 use crate::row::Row;
-use crate::scan::{FEWEST, scan};
-use crate::share::{BUCKETS, Share, put_together, share_out};
+use crate::scan::FEWEST;
+use crate::share::{BUCKETS, Share, share_out};
 use std::thread::join;
-
 
 /// The rows from `from` up to `to`, shared out by the hashes of their keys.
 fn share_firsts<'a>(
@@ -22,7 +22,7 @@ fn share_firsts<'a>(
     ensures { specs.HaveGroupsOf (specs.likeness keys.now table) table (specs.scanned filter.now table from to) result }
 {
     if parts < 2 || to - from < FEWEST {
-        return vec![share_out(&[], keys, table, &without_repeats(keys, table, &scan(filter, table, from, to)))];
+        return vec![share_out(&[], keys, table, filter, from, to, true)];
     }
     let middle = from + (to - from) / 2;
     let (mut first, mut second) = join(
@@ -56,16 +56,17 @@ fn marks_in<'a>(
     ensures {
         let like = specs.likeness keys.now table in
         (rows : List ℕ)
-        → to ≤ 256
+        → to ≤ 1024
         → specs.AreSharesOf like [] table rows shares.now
         → specs.all_in result
           ≡ specs.marked (specs.mark_of value.now table) (specs.in_buckets (specs.firsts_in like rows) from (to - from))
     }
 {
     if parts < 2 || to - from < 2 {
-        let mut marks = Vec::with_capacity(to - from);
+        let (mut marks, mut gathered) = (Vec::with_capacity(to - from), none_gathered(&[], 0));
         for bucket in from..to {
-            marks.push(marks_of(value, table, &put_together(&[], keys, table, shares, bucket).groups.list));
+            fill(&mut gathered, &[], keys, table, shares, bucket);
+            marks.push(marks_of(value, table, &gathered.groups.list));
         }
         return marks;
     }
@@ -75,7 +76,7 @@ fn marks_in<'a>(
         ensures {
             let like = specs.likeness keys.now table in
             (rows : List ℕ)
-            → middle ≤ 256
+            → middle ≤ 1024
             → specs.AreSharesOf like [] table rows shares.now
             → specs.all_in result
               ≡ specs.marked (specs.mark_of value.now table) (specs.in_buckets (specs.firsts_in like rows) from (middle - from))
@@ -85,7 +86,7 @@ fn marks_in<'a>(
         ensures {
             let like = specs.likeness keys.now table in
             (rows : List ℕ)
-            → to ≤ 256
+            → to ≤ 1024
             → specs.AreSharesOf like [] table rows shares.now
             → specs.all_in result
               ≡ specs.marked (specs.mark_of value.now table) (specs.in_buckets (specs.firsts_in like rows) middle (to - middle))

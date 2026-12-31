@@ -3,16 +3,19 @@
 
 use crate::column::Table;
 use crate::expr::Expr;
-use crate::gather::{Gathered, gather, gather_listed, merge, none_gathered};
+use crate::feed_runs::only_count;
+use crate::gather::{Gathered, gather, none_gathered};
 use crate::groups::Group;
 use crate::hashes::hash_rows;
 use crate::plan::Agg;
-use crate::repeats::spread_rows;
+use crate::repeats::without_repeats;
+use crate::runs::spread_rows;
+use crate::scan::{least, scan};
 use crate::slow::are_slow;
 
 ghost { from native.List use length };
 
-pub const BUCKETS: usize = 256;
+pub const BUCKETS: usize = 1024;
 
 /// So many rows are handled at a time. What is known of them fits in the cache.
 const BATCH: usize = 4096;
@@ -26,7 +29,7 @@ pub struct Share<'a> {
     pub gathered: Gathered<'a>,
     /// By bucket, the places of those groups, each after its hash.
     pub places: Vec<Vec<(u64, usize)>>,
-    /// By bucket, the rows that are yet to be grouped, each after its hash. They are listed as `repeats` says.
+    /// By bucket, the rows that are yet to be grouped, in runs that are listed as `runs` says, each after its hash.
     pub rows: Vec<Vec<(u64, usize)>>,
 }
 
@@ -34,12 +37,12 @@ pub struct Share<'a> {
 pub fn bucket_of(hash: u64) -> usize
     ensures { result ≡ specs.bucket_of hash }
 {
-    (hash >> 56) as usize
+    (hash >> 54) as usize
 }
 
 /// Nothing in any bucket yet, with room for so many in each.
 fn no_buckets(room: usize) -> Vec<Vec<(u64, usize)>>
-    ensures length { length result ≡ 256 }
+    ensures length { length result ≡ 1024 }
     ensures empty { (bucket : ℕ) → specs.in_bucket result bucket ≡ [] }
 {
     let mut buckets = Vec::with_capacity(BUCKETS);
@@ -72,74 +75,51 @@ fn hashed_places(groups: &[Group]) -> Vec<(u64, usize)>
     hashed
 }
 
-fn least(one: usize, other: usize) -> usize
-    ensures { result ≤ other }
-{
-    if one < other { one } else { other }
-}
-
 /// Does it pay to group more of the rows at first? With many groups, most rows would only make a group that is then
 /// taken into another. But a slow key is then worked out only once, which pays unless most rows make a group.
 fn pays(slow: bool, rows: usize, groups: usize) -> bool {
     groups <= MOST || slow && groups <= rows / 2
 }
 
-/// Groups the first of the rows, and spreads what is found and the other rows over the buckets.
-pub fn share_out<'a>(aggs: &'a [Agg], keys: &[&'a Expr], table: &'a Table, mut rows: &[usize]) -> Share<'a>
-    ensures { specs.IsShareOf (specs.likeness keys.now table) aggs.now table rows.now result }
+/// The rows from `from` up to `to` that the filter lets through. If each group is only wanted `once`, this leaves out rows
+/// that have the same key as the row before them.
+fn some_rows(keys: &[&Expr], table: &Table, filter: &Option<Expr>, from: usize, to: usize, once: bool) -> Vec<usize>
+    requires { from ≤ to }
+    ensures { specs.HasGroupsOf (specs.likeness keys.now table) once (specs.scanned filter.now table from to) result }
 {
-    let mut gathered = none_gathered(aggs, MOST);
-    let (slow, all) = (are_slow(keys), rows.len());
-    while !rows.is_empty() && pays(slow, all - rows.len(), gathered.groups.list.len()) {
-        let (batch, rest) = rows.split_at(least(BATCH, rows.len()));
-        gather(aggs, keys, table, &mut gathered, batch);
-        rows = rest;
-    }
-    let (mut places, mut listed) = (no_buckets(0), no_buckets(rows.len() / BUCKETS / 4 * 5));
-    spread(&mut places, hashed_places(&gathered.groups.list));
-    while !rows.is_empty() {
-        let (batch, rest) = rows.split_at(least(BATCH, rows.len()));
-        spread_rows(keys, table, &mut listed, hash_rows(keys, table, batch));
-        rows = rest;
-    }
-    Share { gathered, places, rows: listed }
+    let rows = scan(filter, table, from, to);
+    if once { without_repeats(keys, table, &rows) } else { rows }
 }
 
-/// What a bucket has.
-fn in_bucket(buckets: &[Vec<(u64, usize)>], bucket: usize) -> &[(u64, usize)]
-    ensures { result.now ≡ specs.in_bucket buckets.now bucket }
-{
-    match buckets.get(bucket) {
-        Some(found) => found,
-        None => &[],
-    }
-}
-
-/// Room for this many groups is enough.
-fn most_groups(shares: &[Share<'_>], bucket: usize) -> usize {
-    let mut most: usize = 0;
-    for share in shares {
-        most = most.saturating_add(in_bucket(&share.places, bucket).len()).saturating_add(in_bucket(&share.rows, bucket).len());
-    }
-    most
-}
-
-/// All the groups of a bucket.
-pub fn put_together<'a>(
-    aggs: &'a [Agg], keys: &[&'a Expr], table: &'a Table, shares: &[Share<'a>], bucket: usize,
-) -> Gathered<'a>
+/// Groups the first of the rows from `from` up to `to`, and spreads what is found and the other rows over the buckets. If
+/// each group is only wanted `once`, not all of its rows need be there.
+pub fn share_out<'a>(
+    aggs: &'a [Agg], keys: &[&'a Expr], table: &'a Table, filter: &Option<Expr>, from: usize, to: usize, once: bool,
+) -> Share<'a>
+    requires { from ≤ to }
     ensures {
         let like = specs.likeness keys.now table in
-        (rows : List ℕ)
-        → bucket < 256
-        → specs.AreSharesOf like aggs.now table rows shares.now
-        → specs.AreGathered like aggs.now table (specs.rows_in like bucket rows) result
+        (kept : List ℕ) × specs.HasGroupsOf like once (specs.scanned filter.now table from to) kept
+          × specs.IsShareOf like aggs.now table kept result
     }
 {
-    let mut gathered = none_gathered(aggs, most_groups(shares, bucket));
-    for share in shares {
-        merge(aggs, keys, table, &mut gathered, &share.gathered, in_bucket(&share.places, bucket));
-        gather_listed(aggs, keys, table, &mut gathered, in_bucket(&share.rows, bucket));
+    let mut gathered = none_gathered(aggs, MOST);
+    let (slow, mut next, mut seen) = (are_slow(keys), from, 0);
+    while next < to && pays(slow, seen, gathered.groups.list.len()) {
+        let end = next + least(BATCH, to - next);
+        let rows = some_rows(keys, table, filter, next, end, once);
+        gather(aggs, keys, table, &mut gathered, &rows);
+        next = end;
+        seen = rows.len().saturating_add(seen);
     }
-    gathered
+    let (mut places, mut listed) = (no_buckets(0), no_buckets((to - next) / BUCKETS / 4 * 5));
+    spread(&mut places, hashed_places(&gathered.groups.list));
+    let joins = !slow && only_count(aggs);
+    while next < to {
+        let end = next + least(BATCH, to - next);
+        let rows = some_rows(keys, table, filter, next, end, once);
+        spread_rows(keys, table, &mut listed, hash_rows(keys, table, &rows), joins);
+        next = end;
+    }
+    Share { gathered, places, rows: listed }
 }

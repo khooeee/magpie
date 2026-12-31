@@ -8,8 +8,9 @@ from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
 from Rattle.core.specs.Lemmas.Traits.Clone use equal_copies
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set_other, at_set_same
 from Rattle.engine.crate.needs use
-    marks-mark_rows-loop-found-init-goal, marks-mark_rows-loop-found-preserved-goal, marks-mark_rows-returns-goal, marks-marks_in-loop-bucket-preserved-goal,
-    marks-marks_in-returns-goal, marks-set_marks-loop-it-preserved-goal, marks-share_firsts-returns-goal
+    marks-mark_rows-loop-found-init-goal, marks-mark_rows-loop-found-preserved-goal, marks-mark_rows-returns-goal,
+    marks-marks_in-loop-bucket-init-goal, marks-marks_in-loop-bucket-preserved-goal, marks-marks_in-returns-goal, marks-set_marks-loop-it-preserved-goal,
+    marks-share_firsts-returns-goal
 from Rattle.engine.specs.Grouping use firsts_of
 from Rattle.engine.specs.Keys use likeness
 from Rattle.engine.specs.Lemmas.Counting use shares_join
@@ -22,7 +23,7 @@ from Rattle.engine.specs.Marks use HaveWritten, Writes, all_in, firsts_in, mark_
 from Rattle.engine.specs.Parts use HaveGroupsOf
 from Rattle.engine.specs.Progress use among
 from Rattle.engine.specs.Scanning use scanned
-from Rattle.engine.specs.Sharing use AreSharesOf
+from Rattle.engine.specs.Sharing use AreSharesOf, rows_in
 from Rattle.engine.specs.Splitting use in_buckets
 from RattleIntegers.Integer use ℤ
 from RattleLanguage.Target use address_space
@@ -77,7 +78,7 @@ marks-mark_rows-returns facts row within =
     let mark_for = mark_of args.value.now args.table in
     let is_like = is_likeness args.keys.now args.table in
     let (kept, same, are) = facts.share_firsts-shares.ensures.value in
-    let found = in_buckets (firsts_in like kept) 0 256 in
+    let found = in_buckets (firsts_in like kept) 0 1024 in
     let marks = facts.loop-found.marks in
     let all : HaveWritten args.table.now.rows args.other (all_in facts.marks_in.result) marks =
       subst (λ found. HaveWritten args.table.now.rows args.other (all_in found) marks) {x = facts.into_iter.result} {y = facts.marks_in.result} grind
@@ -87,7 +88,12 @@ marks-mark_rows-returns facts row within =
       (ap (λ found. written found args.other row) (facts.marks_in.ensures.value kept grind (subst (AreSharesOf like [] args.table kept) (sym facts.deref.ensures.value) are))
         ∙ written_marked mark_for found args.other row
         ∙ ap (λ is_there. cond is_there (mark_for row) args.other)
-          (in_a_bucket is_like kept 256 refl row ∙ ap (among eqb row) same))
+          (in_a_bucket is_like kept 1024 refl row ∙ ap (among eqb row) same))
+
+pub marks-marks_in-loop-bucket-init {𝓁} : marks-marks_in-loop-bucket-init-goal {𝓁}
+marks-marks_in-loop-bucket-init facts =
+    let table = facts.args.table in
+    (grind, (λ _ _ _. ([], facts.none_gathered.ensures.value (likeness facts.args.keys.now table) table)), grind)
 
 pub marks-marks_in-loop-bucket-preserved {𝓁} : marks-marks_in-loop-bucket-preserved-goal {𝓁}
 marks-marks_in-loop-bucket-preserved facts =
@@ -96,12 +102,16 @@ marks-marks_in-loop-bucket-preserved facts =
     let mark_for = mark_of args.value.now args.table in
     let bucket = facts.loop-bucket.bucket in
     let marks = facts.loop-bucket.marks in
-    let (low, is) = facts.loop-bucket.invariant in
+    let (low, held, is) = facts.loop-bucket.invariant in
     let count = bucket - args.from in
     let next : (bucket + 1) % address_space facts.target ≡ suc bucket = grind in
     (omega only (low, next),
+      (λ small rows are.
+        let (before, gathered) = held small rows are in
+        (rows_in like bucket rows, facts.fill.ensures.value before rows grind gathered are)),
       λ rows small are.
-        let more = facts.put_together.ensures.value rows grind are in
+        let (before, gathered) = held small rows are in
+        let more = facts.fill.ensures.value before rows grind gathered are in
         let found = in_buckets (firsts_in like rows) args.from count in
         ap all_in facts.push.ensures.value
         ∙ all_in_append marks [ facts.marks_of.result ]

@@ -3,13 +3,13 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Groups ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use suc, ℕ
+from Prim.Native.Nat use suc, ℕ, ◌-◌
 from Rattle.core.specs.Sequences.Slice use LendsAt
 use Rattle.core.specs.Traits.Clone as clones
 from Rattle.engine.crate.needs use
     groups-add_group-returns-clause-keys-goal, groups-add_group-returns-clause-linked-goal, groups-add_group-returns-clause-list-goal,
-    groups-find-loop-left-init-goal, groups-find-loop-left-preserved-goal, groups-find-returns-goal,
-    groups-find-returns-then-has_key-goal, groups-grow-loop-place-init-goal,
+    groups-clear_groups-returns-clause-linked-goal, groups-find-loop-left-init-goal, groups-find-loop-left-preserved-goal,
+    groups-find-returns-goal, groups-find-returns-then-has_key-goal, groups-grow-loop-place-init-goal,
     groups-grow-loop-place-preserved-goal, groups-grow-returns-clause-linked-goal,
     groups-link-returns-clause-linked-goal, groups-no_groups-returns-clause-linked-goal, groups-place_row-returns-goal,
     groups-place_row-returns-in-Some-goal
@@ -20,17 +20,25 @@ from Rattle.engine.specs.Lemmas.Finding use row_known, row_new
 from Rattle.engine.specs.Lemmas.Indexing use found, from_head, from_next, its_hash, none_left, other_hash
 from Rattle.engine.specs.Lemmas.Keys use is_likeness
 from Rattle.engine.specs.Lemmas.Linking use linked, none_linked, one_more_link, slot_fits
-from Rattle.engine.specs.Lemmas.Lists use at_map, map_append
+from Rattle.engine.specs.Lemmas.Lists use at_map, longer, map_append
 from Rattle.engine.specs.Lemmas.Storing use no_more_keys, one_more_key
 from Rattle.engine.types use groups-Group as Group
-from native.List use get_elem?, length, length-map, length-take, set, take, take_of_length-le
+from native.List use get_elem?, length, length-map, length-take, replicate, set, take, take_of_length-le
 from std.List use List, [], map, ◌++◌, ◌∷◌
 from std.Logic use inl, inr
+from std.Bool use true
 from std.Option use none, some
 from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
 
 pub groups-no_groups-returns-clause-linked {𝓁} : groups-no_groups-returns-clause-linked-goal {𝓁}
-groups-no_groups-returns-clause-linked facts = grind (none_linked facts.loop-slots.slots grind)
+groups-no_groups-returns-clause-linked facts = grind (none_linked facts.vec!slots_for.result grind)
+
+pub groups-clear_groups-returns-clause-linked {𝓁} : groups-clear_groups-returns-clause-linked-goal {𝓁}
+groups-clear_groups-returns-clause-linked facts =
+    let heads = facts.args.groups.new.heads in
+    let count = facts.slots_for.result in
+    let made : heads ≡ [] ++ replicate (count - 0) 0 = longer clones.same [] heads 0 count grind (grind facts.resize.ensures.value) in
+    subst (λ heads. AreLinked heads []) {x = replicate count 0} {y = heads} (grind made) (none_linked count grind)
 
 -- ---- Finding a group
 
@@ -45,16 +53,24 @@ groups-find-loop-left-init _ facts indexed is_hash is_key =
     ]
 
 pub groups-find-returns-then-has_key {𝓁} : groups-find-returns-then-has_key-goal {𝓁}
-groups-find-returns-then-has_key _ facts indexed is_hash is_key =
+groups-find-returns-then-has_key _ facts indexed is_hash is_key trust =
+    let like = likeness facts.args.keys.now facts.args.table in
     let is_like = is_likeness facts.args.keys.now facts.args.table in
     let groups = facts.args.groups.now in
     let group = facts.in-Some-get.field-0.now in
     let at : get_elem? groups.list facts.place.result ≡ some group = grind in
     let same_hash = its_hash is_like groups.list facts.place.result group indexed.1 at in
-    grind
-      (found is_like groups facts.args.hash facts.args.row indexed is_hash facts.place.result group at
-        (grind (facts.has_key.ensures.value indexed.3 is_key (at_map (λ (it : Group). it.first) groups.list facts.place.result group at)
-          (grind (same_hash, is_hash)))))
+    let first_at = at_map (λ (it : Group). it.first) groups.list facts.place.result group at in
+    let alike : like.alike group.first facts.args.row ≡ true =
+      elim facts.after-if-not-ne0.branch [
+        | inl way ↦
+            is_like.laws.symm group.first facts.args.row
+            ∙ trust facts.place.result group.first grind grind first_at (grind (same_hash, is_hash))
+        | inr way ↦
+            grind
+              (way.has_key.ensures.value indexed.3 is_key first_at (grind (same_hash, is_hash)), way.if-has_key.is)
+      ] in
+    grind (found is_like groups facts.args.hash facts.args.row indexed is_hash facts.place.result group at alike)
 
 pub groups-find-loop-left-preserved {𝓁} : groups-find-loop-left-preserved-goal {𝓁}
 groups-find-loop-left-preserved _ facts indexed is_hash is_key =
@@ -78,7 +94,7 @@ groups-find-loop-left-preserved _ facts indexed is_hash is_key =
       ])
 
 pub groups-find-returns {𝓁} : groups-find-returns-goal {𝓁}
-groups-find-returns _ facts indexed is_hash is_key =
+groups-find-returns _ facts indexed is_hash is_key _ =
     let is_like = is_likeness facts.args.keys.now facts.args.table in
     let nothing : facts.loop-left.left ≡ 0 = grind in
     grind
@@ -196,20 +212,24 @@ groups-add_group-returns-clause-keys facts like before is_key =
 -- ---- The group of one more row
 
 pub groups-place_row-returns-in-Some {𝓁} : groups-place_row-returns-in-Some-goal {𝓁}
-groups-place_row-returns-in-Some facts is_hash is_key rows before =
+groups-place_row-returns-in-Some _ facts is_hash is_key rows before trust =
     let old = facts.args.groups.old in
     let row = facts.args.row in
     let is_like = is_likeness facts.args.keys.now facts.args.table in
     let there : place_of (likeness facts.args.keys.now facts.args.table).alike row (firsts_of old.list) ≡ some facts.in-Some.field-0 =
-      grind (facts.find.ensures.value before.1 is_hash grind) in
+      grind
+        (facts.find.ensures.value before.1 is_hash (grind is_key)
+          λ place first unchecked is_found at. trust first unchecked (grind (is_found, at))) in
     grind (row_known is_like rows row old facts.in-Some.field-0 before there, there)
 
 pub groups-place_row-returns {𝓁} : groups-place_row-returns-goal {𝓁}
-groups-place_row-returns facts is_hash is_key rows before =
+groups-place_row-returns _ facts is_hash is_key rows before _ =
     let like = likeness facts.args.keys.now facts.args.table in
     let old = facts.args.groups.old in
     let row = facts.args.row in
-    let lacks : place_of like.alike row (firsts_of old.list) ≡ none = grind (facts.find.ensures.value before.1 is_hash grind) in
+    let lacks : place_of like.alike row (firsts_of old.list) ≡ none =
+      grind
+        (facts.find.ensures.value before.1 is_hash (grind is_key) λ place first _ is_found _. absurd (grind is_found)) in
     grind
       (row_new (is_likeness facts.args.keys.now facts.args.table) rows row old facts.args.groups.new facts.args.hash before is_hash lacks
         facts.add_group.ensures.list (facts.add_group.ensures.linked before.1.2)

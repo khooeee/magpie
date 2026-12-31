@@ -8,6 +8,7 @@ use crate::slow::are_same;
 use crate::told::have_same_rest;
 use crate::value::Value;
 
+ghost { from std.Bool use false };
 ghost { from std.List use map };
 ghost { from native.List use get_elem?, length };
 ghost { from std.Option use some };
@@ -33,17 +34,35 @@ pub struct Groups<'a> {
     pub keys: Vec<Vec<Value<'a>>>,
 }
 
+fn slots_for(count: usize) -> usize
+    ensures { 0 < result }
+{
+    let mut slots: usize = 16;
+    while slots < count {
+        slots = slots.saturating_mul(2);
+    }
+    slots
+}
+
 /// No groups yet, and slots for so many.
 pub fn no_groups<'a>(count: usize) -> Groups<'a>
     ensures list { result.list ≡ [] }
     ensures linked { specs.AreLinked result.heads [] }
     ensures keys { result.keys ≡ [] }
 {
-    let mut slots: usize = 16;
-    while slots < count {
-        slots = slots.saturating_mul(2);
-    }
-    Groups { list: Vec::new(), heads: vec![0; slots], keys: Vec::new() }
+    Groups { list: Vec::new(), heads: vec![0; slots_for(count)], keys: Vec::new() }
+}
+
+/// Forgets the groups, but keeps their memory for others.
+pub fn clear_groups<'a>(groups: &mut Groups<'a>, count: usize)
+    ensures list { groups.new.list ≡ [] }
+    ensures linked { specs.AreLinked groups.new.heads [] }
+    ensures keys { groups.new.keys ≡ [] }
+{
+    groups.list.clear();
+    groups.keys.clear();
+    groups.heads.clear();
+    groups.heads.resize(slots_for(count), 0);
 }
 
 #[inline]
@@ -76,10 +95,12 @@ fn has_key<'a>(
     have_same_rest(keys, table, first, row)
 }
 
-/// Where the group with this row's key is. `ADDS` says whether the caller adds a group if there is none. That gives each
-/// caller a function of its own, which is faster, as only a function that is called once is built into its caller.
+/// Where the group with this row's key is. Unless this `CHECKS` the key, it goes by the hash alone.
+///
+/// `ADDS` says whether the caller adds a group if there is none. That gives each caller a function of its own, which is
+/// faster, as only a function that is called once is built into its caller.
 #[inline]
-pub fn find<'a, const ADDS: bool>(
+pub fn find<'a, const ADDS: bool, const CHECKS: bool>(
     keys: &[&Expr], table: &Table, groups: &Groups<'a>, hash: u64, row: usize, key: &[Value<'_>],
 ) -> Option<usize>
     ensures {
@@ -87,6 +108,11 @@ pub fn find<'a, const ADDS: bool>(
         specs.IsIndexed like groups.now
         → hash ≡ like.hash row
         → specs.IsKeyIfAny like row key.now
+        → ((place first : ℕ)
+          → CHECKS ≡ false
+          → result ≡ some place
+          → get_elem? (specs.firsts_of groups.now.list) place ≡ some first
+          → specs.IsTrusted like (row, first))
         → result ≡ specs.place_of like.alike row (specs.firsts_of groups.now.list)
     }
 {
@@ -98,7 +124,7 @@ pub fn find<'a, const ADDS: bool>(
         let place = left - 1;
         match groups.list.get(place) {
             Some(group) => {
-                if group.hash == hash && has_key(keys, table, groups, place, group.first, row, key) {
+                if group.hash == hash && (!CHECKS || has_key(keys, table, groups, place, group.first, row, key)) {
                     return Some(place);
                 }
                 left = group.next;
@@ -175,7 +201,7 @@ fn add_group<'a>(groups: &mut Groups<'a>, mut group: Group, key: &Vec<Value<'a>>
 
 /// The place of the group with this row's key, which is a new one if there was none.
 #[inline]
-pub fn place_row<'a>(
+pub fn place_row<'a, const CHECKS: bool>(
     keys: &[&Expr], table: &Table, groups: &mut Groups<'a>, hash: u64, row: usize, key: &Vec<Value<'a>>,
 ) -> usize
     ensures {
@@ -184,11 +210,15 @@ pub fn place_row<'a>(
         → specs.IsKeyIfAny like row key.now
         → (rows : List ℕ)
         → specs.AreFound like rows groups.old
+        → ((first : ℕ)
+          → CHECKS ≡ false
+          → get_elem? (specs.firsts_of groups.new.list) result ≡ some first
+          → specs.IsTrusted like (row, first))
         → specs.AreFound like (rows ++ [ row ]) groups.new
           × (specs.place_of like.alike row (specs.firsts_of groups.new.list) ≡ some result)
     }
 {
-    match find::<true>(keys, table, groups, hash, row, key) {
+    match find::<true, CHECKS>(keys, table, groups, hash, row, key) {
         Some(place) => return place,
         None => {}
     }

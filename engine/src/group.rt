@@ -19,17 +19,30 @@ pub enum Part<'a> {
     Values(Vec<Share<'a>>),
 }
 
-/// What each aggregate makes of these rows.
-fn new_parts<'a>(aggs: &'a [Agg], table: &'a Table, rows: &[usize]) -> Vec<Part<'a>>
-    ensures { specs.ArePartsOf aggs.now table rows.now result }
+fn count_values_only(aggs: &[Agg]) -> bool
+    ensures { result ≡ true → specs.CountValuesOnly aggs.now }
+{
+    for agg in aggs {
+        if agg.function != AggFn::CountDistinct {
+            return false;
+        }
+    }
+    true
+}
+
+/// What each aggregate makes of the rows from `from` up to `to`.
+fn new_parts<'a>(aggs: &'a [Agg], filter: &Option<Expr>, table: &'a Table, from: usize, to: usize) -> Vec<Part<'a>>
+    requires { from ≤ to }
+    ensures { specs.ArePartsOf aggs.now table (specs.scanned filter.now table from to) result }
 {
     let (mut parts, mut known) = (Vec::with_capacity(aggs.len()), Known::Nothing);
+    let rows = if count_values_only(aggs) { Vec::new() } else { scan(filter, table, from, to) };
     for agg in aggs {
         match agg.function {
-            AggFn::CountDistinct => parts.push(Part::Values(share_values(&agg.argument, table, rows))),
+            AggFn::CountDistinct => parts.push(Part::Values(share_values(&agg.argument, table, filter, from, to))),
             _ => {
                 let mut state = Accumulator::new(agg.function);
-                add_rows(agg, &mut state, table, rows, &mut known);
+                add_rows(agg, &mut state, table, &rows, &mut known);
                 parts.push(Part::State(state));
             }
         }
@@ -67,7 +80,7 @@ fn group_rows<'a>(
     ensures { specs.ArePartsOf aggs.now table (specs.scanned filter.now table from to) result }
 {
     if parts < 2 || to - from < FEWEST {
-        return new_parts(aggs, table, &scan(filter, table, from, to));
+        return new_parts(aggs, filter, table, from, to);
     }
     let middle = from + (to - from) / 2;
     let (mut first, mut second) = join(

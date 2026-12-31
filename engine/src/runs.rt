@@ -1,0 +1,79 @@
+//! A row often has the same key as the row before it in its bucket. If a query only counts rows, the row is then added to
+//! that one's run, so that its group needn't be looked for. This is seen when it goes in the bucket, while both rows are
+//! at hand.
+//!
+//! A run is listed as 4,096 times the number of its first row, and how many more rows it has.
+
+use crate::column::Table;
+use crate::expr::Expr;
+use crate::share::bucket_of;
+use crate::told::have_same_rest;
+
+ghost { from Prim.Native.Nat use suc, ◌*◌ };
+
+/// No run has more rows than this.
+pub const MOST: usize = 4096;
+
+/// A row by itself.
+#[inline]
+fn run_of(row: usize) -> usize
+    ensures { result ≡ row * 4096 }
+{
+    match row.checked_mul(MOST) {
+        Some(run) => run,
+        None => panic!("a table has too many rows"),
+    }
+}
+
+/// The run with one more row.
+#[inline]
+fn longer(run: usize) -> usize
+    ensures { result ≡ suc run }
+{
+    match run.checked_add(1) {
+        Some(more) => more,
+        None => panic!("a table has too many rows"),
+    }
+}
+
+/// Lists a row in the bucket of its hash.
+#[inline]
+fn add_row(keys: &[&Expr], table: &Table, bucket: &mut Vec<(u64, usize)>, hash: u64, row: usize, joins: bool)
+    ensures {
+        let like = specs.likeness keys.now table in
+        (rows : List ℕ)
+        → hash ≡ like.hash row
+        → specs.AreRuns like rows bucket.old
+        → specs.AreRuns like (rows ++ [ row ]) bucket.new
+    }
+{
+    if joins {
+        if let Some(last) = bucket.last_mut() {
+            if last.0 == hash && last.1 % MOST < MOST - 1 && have_same_rest(keys, table, last.1 / MOST, row) {
+                last.1 = longer(last.1);
+                return;
+            }
+        }
+    }
+    bucket.push((hash, run_of(row)));
+}
+
+/// Lists each row in the bucket of its hash. If it `joins` them, rows with the same key may end up in one run.
+pub fn spread_rows(
+    keys: &[&Expr], table: &Table, buckets: &mut Vec<Vec<(u64, usize)>>, hashed: Vec<(u64, usize)>, joins: bool,
+)
+    ensures {
+        let like = specs.likeness keys.now table in
+        (rows more : List ℕ)
+        → hashed ≡ specs.hashed like more
+        → specs.HaveRuns like rows buckets.old
+        → specs.HaveRuns like (rows ++ more) buckets.new
+    }
+{
+    for (hash, row) in hashed {
+        match buckets.get_mut(bucket_of(hash)) {
+            Some(bucket) => add_row(keys, table, bucket, hash, row, joins),
+            None => {}
+        }
+    }
+}

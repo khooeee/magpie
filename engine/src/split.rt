@@ -3,12 +3,14 @@
 use crate::best::{Best, join_best, none_yet};
 use crate::column::Table;
 use crate::expr::Expr;
+use crate::fill::fill;
+use crate::gather::none_gathered;
 use crate::group::group_all;
 use crate::keys::deciding;
 use crate::offer::{offer_groups, offer_only};
 use crate::plan::{Grouping, Query};
-use crate::scan::{FEWEST, scan};
-use crate::share::{BUCKETS, Share, put_together, share_out};
+use crate::scan::FEWEST;
+use crate::share::{BUCKETS, Share, share_out};
 use std::thread::join;
 
 ghost { from std.Option use some };
@@ -24,7 +26,7 @@ fn share_rows<'a>(
     }
 {
     if parts < 2 || to - from < FEWEST {
-        return vec![share_out(&grouping.aggs, keys, table, &scan(&query.filter, table, from, to))];
+        return vec![share_out(&grouping.aggs, keys, table, &query.filter, from, to, false)];
     }
     let middle = from + (to - from) / 2;
     let (mut first, mut second) = join(
@@ -52,13 +54,14 @@ fn best_in<'a>(
 ) -> Best<'a>
     requires { from ≤ to }
     ensures {
-        to ≤ 256 → specs.AreBestIn query.now grouping.now (specs.likeness keys.now table) table count shares.now from to result
+        to ≤ 1024 → specs.AreBestIn query.now grouping.now (specs.likeness keys.now table) table count shares.now from to result
     }
 {
     if parts < 2 || to - from < 2 {
-        let mut best = none_yet();
+        let (mut best, mut gathered) = (none_yet(), none_gathered(&grouping.aggs, 0));
         for bucket in from..to {
-            offer_groups(query, grouping, table, &mut best, &put_together(&grouping.aggs, keys, table, shares, bucket), count);
+            fill(&mut gathered, &grouping.aggs, keys, table, shares, bucket);
+            offer_groups(query, grouping, table, &mut best, &gathered, count);
         }
         return best;
     }
@@ -66,13 +69,13 @@ fn best_in<'a>(
     let (first, second) = join(
         move || requires { from ≤ middle }
         ensures {
-            middle ≤ 256
+            middle ≤ 1024
             → specs.AreBestIn query.now grouping.now (specs.likeness keys.now table) table count shares.now from middle result
         }
         { best_in(query, grouping, keys, table, shares, from, middle, count, parts / 2) },
         move || requires { middle ≤ to }
         ensures {
-            to ≤ 256
+            to ≤ 1024
             → specs.AreBestIn query.now grouping.now (specs.likeness keys.now table) table count shares.now middle to result
         }
         { best_in(query, grouping, keys, table, shares, middle, to, count, parts / 2) },

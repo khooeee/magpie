@@ -1,11 +1,14 @@
 pub mod Absorb
 pub mod Aggregate
+pub mod Alike
 pub mod Best
 pub mod Choose
 pub mod Conditions
 pub mod Counts
 pub mod Distinct
 pub mod Feed
+pub mod Feed_runs
+pub mod Fill
 pub mod First
 pub mod Gather
 pub mod Group
@@ -24,6 +27,7 @@ pub mod Recount
 pub mod Regex
 pub mod Repeats
 pub mod Run
+pub mod Runs
 pub mod Same
 pub mod Scan
 pub mod Share

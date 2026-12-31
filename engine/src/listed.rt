@@ -34,6 +34,13 @@ impl Listed {
         }
     }
 
+    /// The text that is stored in this place.
+    pub fn stored(&self, place: usize) -> Option<&[u8]>
+        ensures { specs.text_or_null result ≡ specs.stored_text self.now.bytes self.now.ends place }
+    {
+        stored_at(&self.bytes, &self.ends, place)
+    }
+
     /// The text of a row, or nothing past the end.
     #[inline]
     pub fn at(&self, row: usize) -> Option<&[u8]>

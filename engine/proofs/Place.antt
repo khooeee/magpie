@@ -3,15 +3,24 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Place ⦃this_target : ThisTarget⦄ where
 
+from Prim.Native.Nat use ◌/◌
 from Rattle.engine.crate.needs use
-    place-place_hashed-loop-it-preserved-goal, place-place_hashed-returns-goal, place-place_rows-loop-row-preserved-goal,
-    place-place_rows-returns-goal, place-place_rows-returns-then-not-are_slow-goal
+    place-pair_up-returns-clause-told-goal, place-place_hashed-loop-it-preserved-goal, place-place_hashed-returns-goal,
+    place-place_rows-loop-row-preserved-goal, place-place_rows-returns-goal, place-place_rows-returns-then-not-are_slow-goal,
+    place-place_runs-loop-it-init-goal, place-place_runs-loop-it-preserved-goal, place-place_runs-returns-clause-places-goal
 from Rattle.engine.specs.Keys use IsKeyIfAny, likeness
+from Rattle.engine.specs.Lemmas.Indexing use from_map
 from Rattle.engine.specs.Lemmas.Keys use is_likeness
+from Rattle.engine.specs.Lemmas.Lists use at_map, each_split
 from Rattle.engine.specs.Lemmas.Placing use hashed_first, one_placed
+from Rattle.engine.specs.Lemmas.Running use rows_join, run_placed, run_rows
+from Rattle.engine.specs.Running use AreRuns, AreTrusted, IsTrusted, all_at
+from Rattle.engine.types use groups-Group as Group
+from native.List use get_elem?, get_elem?-eq-none
 from std.List use [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Logic use inl, inr
-from std.Path use refl, ◌≡◌
+from std.Option use none
+from std.Path use refl, subst, sym, ◌≡◌
 
 pub place-place_hashed-loop-it-preserved {𝓁} : place-place_hashed-loop-it-preserved-goal {𝓁}
 place-place_hashed-loop-it-preserved facts =
@@ -33,7 +42,8 @@ place-place_hashed-loop-it-preserved facts =
           grind
             (one_placed (λ item row. item ≡ row) is_like done first (row, facts.place_row.result) facts.loop-it.placed
               facts.args.groups.old facts.loop-it.groups facts.borrow-place_row.new places (grind is_first)
-              λ rows found. grind (facts.place_row.ensures.value (grind is_first) is_key rows found, is_first))))
+              λ rows found.
+                grind (facts.place_row.ensures.value (grind is_first) is_key rows found (λ _ checks. absurd (grind checks)), is_first))))
 
 pub place-place_hashed-returns {𝓁} : place-place_hashed-returns-goal {𝓁}
 place-place_hashed-returns facts rows is_hashed =
@@ -53,9 +63,100 @@ place-place_rows-loop-row-preserved facts =
       grind
         (one_placed (λ item row. item ≡ row) is_like done row (row, facts.place_row.result) facts.loop-row.placed
           facts.args.groups.old facts.loop-row.groups facts.borrow-place_row.new places refl
-          λ rows found. facts.place_row.ensures.value (grind is_key) (λ _. grind is_key) rows found))
+          λ rows found. facts.place_row.ensures.value (grind is_key) (λ _. grind is_key) rows found λ _ checks. absurd (grind checks)))
 
 pub place-place_rows-returns {𝓁} : place-place_rows-returns-goal {𝓁}
 place-place_rows-returns facts =
     let (_, done, split, places) = facts.loop-row.invariant in
     grind (places, split, append-nil done)
+
+-- ---- Runs
+
+pub place-pair_up-returns-clause-told {𝓁} : place-pair_up-returns-clause-told-goal {𝓁}
+place-pair_up-returns-clause-told _ facts like is_same trusted =
+    let old = facts.args.pairs.old in
+    let list = facts.args.groups.now.list in
+    let row = facts.args.row in
+    let place = facts.args.place in
+    elim facts.if-not-ne0.branch [
+      | inl way ↦
+          elim way.match-get.branch [
+            | inl there ↦
+                let group = there.in-Some.field-0.now in
+                let at = at_map (λ (it : Group). it.first) list place group grind in
+                elim there.if-first-row.branch [
+                  | inl differs ↦
+                      let (before, last) = each_split (IsTrusted like) old (row, group.first)
+                        (subst (AreTrusted like) (grind differs.push.ensures.value) trusted) in
+                      (before, λ first _ first_at. subst (λ first. IsTrusted like (row, first)) (grind (at, first_at)) last)
+                  | inr same ↦
+                      (subst (AreTrusted like) (grind same.end-pairs) trusted,
+                        λ first _ first_at _. grind (at, first_at, same.if-first-row.is, is_same))
+                ]
+            | inr lacks ↦
+                (subst (AreTrusted like) (grind lacks.end-pairs) trusted,
+                  λ first _ first_at.
+                    let (group, at, _) = from_map (λ (it : Group). it.first) list place first first_at in
+                    let nothing : get_elem? list place ≡ none = get_elem?-eq-none list (grind lacks.in-None.is) in
+                    absurd (grind (at, nothing)))
+          ]
+      | inr way ↦ (subst (AreTrusted like) (grind way.end-pairs) trusted, λ _ checks. absurd (grind (checks, way.if-not-ne0.is)))
+    ]
+
+pub place-place_runs-loop-it-init {𝓁} : place-place_runs-loop-it-init-goal {𝓁}
+place-place_runs-loop-it-init _ facts =
+    let like = likeness facts.args.keys.now facts.args.table in
+    ((λ _. grind), (λ _. grind),
+      λ rows are.
+        ([], rows, [], refl, subst (AreRuns like rows) {x = facts.args.runs.now} {y = facts.into_iter.result} grind are, grind,
+          λ _ before found. grind (found, append-nil before)))
+
+pub place-place_runs-loop-it-preserved {𝓁} : place-place_runs-loop-it-preserved-goal {𝓁}
+place-place_runs-loop-it-preserved _ facts =
+    let (no_key, no_pairs, before) = facts.loop-it.invariant in
+    let like = likeness facts.args.keys.now facts.args.table in
+    let is_like = is_likeness facts.args.keys.now facts.args.table in
+    let it = facts.in-Some.field-0.now in
+    let row = facts.row.result in
+    let place = facts.place_row-place.result in
+    let is_key : IsKeyIfAny like row facts.if-slow.key =
+      elim facts.if-slow.branch [
+        | inl way ↦ λ _. grind way.set_key.ensures.value
+        | inr way ↦ λ some_key. absurd (some_key (grind no_key))
+      ] in
+    (elim facts.if-slow.branch [ | inl way ↦ λ e. absurd (grind e) | inr way ↦ λ e. grind (no_key e) ],
+      λ checks. grind (facts.pair_up.ensures.kept (grind checks), no_pairs checks),
+      λ rows are.
+        let (done, left, placed, split, they_left, have, places) = before rows are in
+        let (here, later, parts, is, are_later) =
+          subst (AreRuns like left) {x = facts.loop-it.it-iterator} {y = it ∷ facts.borrow-next.new} grind they_left in
+        let (others, is_here, is_hash, count, alike) = run_rows like here it is in
+        let run = it.1 / 4096 ∷ others in
+        (done ++ here, later, placed ++ all_at place run, grind (split, parts, append_assoc done here later), are_later,
+          grind
+            (rows_join facts.loop-it.placed [ (it.1, place) ] placed (all_at place run) have
+              (others, [], sym (append-nil (all_at place run)), count, refl)),
+          λ trusted.
+            let (earlier, last) = facts.pair_up.ensures.told like (is_like.laws.refl row) trusted in
+            grind
+              (run_placed is_like done others row place placed facts.args.groups.old facts.loop-it.groups
+                  facts.borrow-place_row.new (places earlier) (grind alike)
+                  (λ rows found. facts.place_row-place.ensures.value (grind is_hash) (grind is_key) rows found last),
+                is_here)))
+
+pub place-place_runs-returns-clause-places {𝓁} : place-place_runs-returns-clause-places-goal {𝓁}
+place-place_runs-returns-clause-places _ facts rows placed are is_result =
+    let (_, no_pairs, before) = facts.loop-it.invariant in
+    let like = likeness facts.args.keys.now facts.args.table in
+    let (done, left, its_rows, split, they_left, have, places) = before rows are in
+    let nothing : left ≡ [] = subst (AreRuns like left) {x = facts.loop-it.it-iterator} {y = []} grind they_left in
+    let trusted : AreTrusted like facts.loop-it.pairs =
+      elim facts.after-if-ne0.branch [
+        | inl way ↦
+            elim way.after-if-ne0-2.branch [
+              | inl checked ↦ subst (AreTrusted like) (sym (no_pairs (grind checked.if-ne0.is))) tt
+              | inr compared ↦ grind (compared.are_alike.ensures.value grind)
+            ]
+        | inr way ↦ absurd (grind is_result)
+      ] in
+    (its_rows, grind (have, is_result), grind (places trusted, split, nothing, append-nil done))
